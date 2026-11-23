@@ -12,6 +12,7 @@
  *    hands it a command as that game's program would, and what it plays is mixed in here.
  */
 #include "game/data.h"
+#include "tmnt/machine.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -82,8 +83,8 @@ void mod_sound_load(const char *folder)
    argument): 0 when that board is not here to play it */
 int mod_sound_command(unsigned word)
 {
-	if (getenv("TMNT_MOD_VOICES"))
-		fprintf(stderr, "sound command %04x\n", word);
+	if (getenv("TMNT_SOUND_LOG"))    /* (for tests; TMNT_MOD_VOICES is a file the sound is written into) */
+		fprintf(stderr, "sound command %04x (frame %llu)\n", word, (unsigned long long)tmnt_board.frame);
 	return mod_simpsons_sound_command(word);
 }
 
@@ -91,16 +92,27 @@ int mod_sound_command(unsigned word)
    music is quiet (its FM chip's music channels: mod_music_gain, which the sound board asks for each sample and
    which goes down or comes back over a fraction of a second; its sound effects stay as they are). Nothing changes without that game's sound board. */
 static int g_tune;
+static unsigned g_tune_word;    /* (the tune asked for last, while one is: mod_music_now) */
 
 void mod_music(unsigned word)
 {
 	if (word != 0u)
+	{
 		g_tune = mod_sound_command(word);
+		g_tune_word = g_tune ? word : 0u;
+	}
 	else if (g_tune)
 	{
 		mod_sound_command(0u);
 		g_tune = 0;
+		g_tune_word = 0u;
 	}
+}
+
+/* the other game's tune playing now (its sound command), 0 none */
+unsigned mod_music_now(void)
+{
+	return g_tune ? g_tune_word : 0u;
 }
 
 float mod_music_gain(void)
@@ -144,7 +156,7 @@ void mod_sound_play(unsigned sample)
 	chosen->rate = read32(12u + 12u * sample);
 	chosen->sample = sample;
 	chosen->started = ++g_starts;
-	if (getenv("TMNT_MOD_VOICES"))
+	if (getenv("TMNT_SOUND_LOG"))
 		fprintf(stderr, "voice %u\n", sample);
 }
 

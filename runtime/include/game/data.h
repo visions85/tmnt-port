@@ -231,6 +231,7 @@ void mod_food_jumps_out_as(uint32_t object, unsigned which);
 uint32_t mod_give_thing(uint32_t at, unsigned what, unsigned player, unsigned up);
 const mod_stage_view *mod_stage(void);
 void mod_music(unsigned word);
+unsigned mod_music_now(void);
 float mod_music_gain(void);
 void mod_goon_frame(void);
 int mod_animal_take(uint32_t turtle);

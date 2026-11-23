@@ -25,6 +25,7 @@
 #include "tmnt/machine.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define SCREEN_WIDTH        320
@@ -1330,6 +1331,18 @@ void menu_frame(uint32_t pressed, const uint32_t player_pressed[CONSOLE_PLAYERS]
 	console_wide_menus();
 	if (console.page == PAGE_CHOICE || console.page == PAGE_STARTING)
 		draw_pictures();
+	/* MOD: the choice with one of the other game's stages to start on (OPTIONS > MOD > STAGE): that game's theme, its
+	   attract's song (80), the coin's screen's quiet under it (mod_music), until the stage's own tune; off again back in
+	   the menus */
+	{
+		const bool theme = (console.page == PAGE_CHOICE || console.page == PAGE_STARTING) && mod_stage_chosen() != 0u
+			&& !getenv("TMNT_GOONS_NO_TUNE");
+
+		if (theme && console.page == PAGE_CHOICE && mod_music_now() != 0x8000u)
+			mod_music(0x8000u);
+		else if (!theme && mod_music_now() == 0x8000u)
+			mod_music(0u);
+	}
 	/* the menus' song, but on the coin's screen (its own) and from the game's start (the game's own: the menus'
 	   song again after it) */
 	if (console.page == PAGE_SOUND_TEST)

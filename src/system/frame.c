@@ -490,6 +490,7 @@ void CONSOLE_ORIGINAL(run_attract)(void)
 /* the game's frame by its scene */
 void run_game(void)
 {
+	mod_music_frame();    /* MOD: the other game's continue, GAME OVER and name entry tunes on its stages */
 	switch (scene)
 	{
 	case 0:

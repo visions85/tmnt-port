@@ -502,6 +502,7 @@ void leave_ranking(void)
 /* the game over, back to the attract mode's first step */
 void back_to_attract(void)
 {
+	mod_music_game_over();    /* MOD */
 	game_state = 1u;
 	game_step = 0u;
 	scene = 0u;

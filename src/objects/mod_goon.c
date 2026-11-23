@@ -10500,13 +10500,23 @@ uint32_t mod_springfield_take(unsigned number)
 
 /* each frame of the stage (objects/spawns.c): its start (its tune), its floor, its list (the stage engine's), its
    boss once the screen is at its end, and its closing scene */
+/* A pause of more than 60 frames in the stage's frames is its start (a new game's, the next stage's), but for a
+   continue's countdown, which is longer: after one the stage goes on (once it began again, its boss's tune the stage's
+   and its boss to come again). mod_music_frame notes a continue, a new game or the attract forgets it. */
+static bool g_spring_continued;
+
+void mod_springfield_continued(int continued)
+{
+	g_spring_continued = continued != 0;
+}
+
 void mod_springfield_spawns(void)
 {
 	static uint64_t last_frame;
 
 	if (!mod_stage())
 		return;
-	if (tmnt_board.frame > last_frame + 60u || last_frame == 0u)   /* (the stage starts: its tune) */
+	if ((tmnt_board.frame > last_frame + 60u && !g_spring_continued) || last_frame == 0u)   /* (the stage starts: its tune) */
 	{
 		g_spring_closing = 0u;
 		g_spring_boss = false;
@@ -10519,6 +10529,7 @@ void mod_springfield_spawns(void)
 			mod_music(mod_krustyland() ? 0x8200u : 0x8100u);    /* (each stage's tune: its stage_music_lists) */
 	}
 	last_frame = tmnt_board.frame;
+	g_spring_continued = false;
 	mod_springfield_floor();
 	springfield_closing();
 	krusty_closing();
@@ -10536,6 +10547,58 @@ void mod_springfield_spawns(void)
 		g_spring_boss = true;
 		springfield_put(50u, 0x100, 0x2C, 0u, 0u, 0u, 0u);
 	}
+}
+
+/* The other game's music past its stages' play, on them (that game's songs, its music.txt): CONTINUE to its continue
+   tune (A1, when the last player's last life is lost), GAME OVER to its game over (92), and the ranking's name entry
+   to its name entry (90); the turtle game's own music quiet meanwhile, as with every tune of that game's (mod_music),
+   and back at the ranking's table before a name is entered. A continue taken: the tune that played before it again
+   (the stage's, or its boss's). Each frame of a game (system/frame.c, run_game); back to the attract, none
+   (scenes/ranking.c, back_to_attract). TMNT_GOONS_NO_TUNE=1 leaves these out with the rest. */
+static int g_end_tune;          /* 0 none; 1 the continue's; 2 GAME OVER's; 3 the name entry's */
+static unsigned g_tune_before;  /* (the one before the continue) */
+
+void mod_music_frame(void)
+{
+	int now = 0;
+
+	if (scene == 7u)
+		mod_springfield_continued(1);    /* (the stage, if it goes on, goes on as it was) */
+	else if (scene == 0u)
+		mod_springfield_continued(0);    /* (a new game: its stage from its start) */
+	if (!mod_springfield() || getenv("TMNT_GOONS_NO_TUNE"))
+		now = 0;
+	else if (scene == 7u && scene_step == 1u)
+		now = 1;
+	else if (scene == 7u && scene_step == 2u)
+		now = scene_substep >= 2u ? 2 : g_end_tune;    /* (from its box on, as the turtle game's own sound) */
+	else if (scene == 8u)
+		now = scene_step >= 5u ? 3 : 0;
+	if (now == g_end_tune)
+		return;
+	if (now == 1)
+	{
+		g_tune_before = mod_music_now();
+		mod_music(0xA100u);
+	}
+	else if (now == 2)
+		mod_music(0x9200u);
+	else if (now == 3)
+		mod_music(0x9000u);
+	else if (g_end_tune == 1 && scene == 4u && g_tune_before)
+		mod_music(g_tune_before);       /* (a continue taken: the play goes on to its tune) */
+	else
+		mod_music(0u);
+	g_end_tune = now;
+}
+
+/* the game over: none of these tunes on (scenes/ranking.c, back_to_attract; the console's quitting a game) */
+void mod_music_game_over(void)
+{
+	mod_springfield_continued(0);
+	if (g_end_tune)
+		mod_music(0u);
+	g_end_tune = 0;
 }
 
 /* The robot's tune, as there (its sound command 9B, which its setup queues): it starts when a robot comes in and

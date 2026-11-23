@@ -845,6 +845,7 @@ void console_quit_game(void)
 	players_joining = 0u;
 	queue_sound_command(TITLE_MUSIC_STOP);
 	queue_sound_command(SOUND_SILENCE);
+	mod_music(0u);    /* (MOD: the other game's tune too, its stage's) */
 	back_to_attract();
 }
 

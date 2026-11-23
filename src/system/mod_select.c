@@ -870,7 +870,7 @@ void mod_pizza_taken(uint32_t pizza)
 			least = distance;
 		}
 	}
-	if (getenv("TMNT_MOD_VOICES"))
+	if (getenv("TMNT_SOUND_LOG"))
 		fprintf(stderr, "pizza taken, nearest player %d\n", nearest);
 	if (nearest >= 0)
 		mod_voice((unsigned)nearest, MOD_VOICE_EATING);
