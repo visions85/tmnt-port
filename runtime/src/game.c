@@ -12,6 +12,7 @@
 #include "game/game.h"
 
 #include "game/assets.h"
+#include "game/data.h"
 #include "tmnt/machine.h"
 #include "tmnt/program.h"
 #include "tmnt/sound_board.h"
@@ -48,10 +49,16 @@ const char *game_load(const char *place)
 {
 	const size_t length = strlen(place), tail = sizeof(GAME_PACK_EXTENSION) - 1;
 
-	/* (a pack, tmnt.assets, or a folder of assets) */
+	const char *problem;
+
+	/* (a pack, tmnt.assets, or a folder of assets; MOD: the extra characters' data only from a folder's simpsons/) */
 	if (length > tail && !strcmp(place + length - tail, GAME_PACK_EXTENSION))
-		return assets_load_pack(place);
-	return assets_load(place);
+		problem = assets_load_pack(place);
+	else
+		problem = assets_load(place);
+	if (!problem)
+		mod_characters_from_environment();    /* MOD */
+	return problem;
 }
 
 const char *game_reset(bool service, bool draw)

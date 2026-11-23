@@ -19,6 +19,7 @@ void hide_all_sprites(void)
 	uint32_t sprite_place = 0;
 	uint16_t t1 = 0;
 
+	mod_pictures_hidden();    /* MOD */
 	sprite_place = SPRITE_RAM;
 	count = 0x7Fu;
 	priority = 0x4Fu;
@@ -32,13 +33,58 @@ void hide_all_sprites(void)
 	} while (t1 != 0xFFFFu);
 }
 
+/* MOD: an object into the draw list by its depth, or its animation stepped on when it is not drawn (the loop's
+   body of build_draw_list, for its objects and players 5 to 8's) */
+static void draw_list_take(uint32_t object, uint8_t *drawn_count, uint16_t *first_slot, uint32_t *next_object)
+{
+	uint16_t draw_depth = 0, draw_next = 0;
+	uint32_t frame = 0, object_2 = 0;
+
+	if ((int8_t)OBJECT(object)->flags >= 0)
+	{
+		if (OBJECT(object)->flags != 0u)
+		{
+			frame = OBJECT(object)->frame;
+			step_animation(object, frame);
+		}
+		return;
+	}
+	OBJECT(object)->draw_next = 0u;
+	draw_depth = (uint16_t)(OBJECT(object)->depth + OBJECT(object)->screen_y + 0x38u);
+	if (mod_object_in_front(object))        /* MOD: one drawn in front of every other, wherever it is */
+		draw_depth = 0u;
+	if (draw_depth >= 0x180u)
+	{
+		frame = OBJECT(object)->frame;
+		step_animation(object, frame);
+		return;
+	}
+	(*drawn_count)++;
+	draw_depth &= ~1u;
+	if (draw_depth < *first_slot)
+		*first_slot = (uint16_t)draw_depth;
+	if (RAM16(draw_list_ADDRESS + (uint32_t)(int16_t)draw_depth) == 0u)
+		RAM16(draw_list_ADDRESS + (uint32_t)(int16_t)draw_depth) = (uint16_t)object;
+	else
+	{
+		*next_object = (*next_object & ~0xFFFFu) | RAM16(draw_list_ADDRESS + (uint32_t)(int16_t)draw_depth);
+		do
+		{
+			object_2 = *next_object;
+			draw_next = OBJECT(object_2)->draw_next;
+			*next_object = (*next_object & ~0xFFFFu) | draw_next;
+		} while (draw_next != 0u);
+		OBJECT(object_2)->draw_next = (uint16_t)object;
+	}
+}
+
 /* every frame: the objects drawn sorted by their depth on the screen into the draw list */
 uint32_t build_draw_list(void)
 {
 	uint8_t drawn_count = 0;
-	uint16_t count = 0, draw_depth = 0, first_slot = 0;
-	uint32_t draw_list_place = 0, frame = 0, next_object = 0, object = 0, object_2 = 0;
-	uint16_t draw_next = 0, t1 = 0;
+	uint16_t count = 0, first_slot = 0;
+	uint32_t draw_list_place = 0, next_object = 0, object = 0;
+	uint16_t t1 = 0;
 
 	count = 0x31u;
 	offset_high_word = 0x31u;
@@ -47,46 +93,22 @@ uint32_t build_draw_list(void)
 	object = OBJECT_ADDRESS(0);
 	draw_list_place = draw_list_ADDRESS;
 	next_object = OBJECT_ADDRESS(0);
+	(void)draw_list_place;
+	/* (MOD: players 5 to 8's turtles first, in the second bank: the 16 bits the list keeps of an object are its
+	   place there as well, the work RAM's 060000 implied) */
+	for (unsigned seat = 4; seat < SEATS; seat++)
+		draw_list_take(SEAT_OBJECT(seat), &drawn_count, &first_slot, &next_object);
+	for (unsigned seat = 4; seat < SEATS; seat++)   /* (and their markers, while their turtles are there) */
+	{
+		const uint32_t marker = mod_seat_marker_object(seat);
+
+		if (OBJECT(SEAT_OBJECT(seat))->flags == 0u)
+			OBJECT(marker)->flags = 0u;
+		draw_list_take(marker, &drawn_count, &first_slot, &next_object);
+	}
 	do
 	{
-		if ((int8_t)OBJECT(object)->flags >= 0)
-		{
-			if (OBJECT(object)->flags != 0u)
-			{
-				frame = OBJECT(object)->frame;
-				step_animation(object, frame);
-			}
-		}
-		else
-		{
-			OBJECT(object)->draw_next = 0u;
-			draw_depth = (uint16_t)(OBJECT(object)->depth + OBJECT(object)->screen_y + 0x38u);
-			if (draw_depth >= 0x180u)
-			{
-				frame = OBJECT(object)->frame;
-				step_animation(object, frame);
-			}
-			else
-			{
-				drawn_count++;
-				draw_depth &= ~1u;
-				if (draw_depth < first_slot)
-					first_slot = (uint16_t)draw_depth;
-				if (RAM16(draw_list_ADDRESS + (uint32_t)(int16_t)draw_depth) == 0u)
-					RAM16(draw_list_ADDRESS + (uint32_t)(int16_t)draw_depth) = object;
-				else
-				{
-					next_object = (next_object & ~0xFFFFu) | RAM16(draw_list_ADDRESS + (uint32_t)(int16_t)draw_depth);
-					do
-					{
-						object_2 = next_object;
-						draw_next = OBJECT(object_2)->draw_next;
-						next_object = (next_object & ~0xFFFFu) | draw_next;
-					} while (draw_next != 0u);
-					OBJECT(object_2)->draw_next = object;
-				}
-			}
-		}
+		draw_list_take(object, &drawn_count, &first_slot, &next_object);
 		t1 = count - 1u;
 		count = t1;
 		object += 0x50u;
@@ -128,18 +150,57 @@ uint32_t CONSOLE_ORIGINAL(draw_sprites)(uint32_t object)
 			do
 			{
 				size = sprite_sizes_ADDRESS + ((SPRITE(sprite)->size_code & 0xE0u) >> 2);
+				/* MOD: the other game's zoom of the object (40 its own size, a smaller number bigger; 0 when it is its
+				   own), and that game's program's step for it, in 256ths: how far from the object's place the middle of
+				   a sprite goes for each pixel it is from it at its own size */
+				static const uint8_t mod_heights[8] = { 16, 16, 32, 32, 32, 64, 64, 128 };
+				const int mod_zoom = (int)mod_object_zoom(object), mod_step = mod_zoom ? (int)mod_zoom_step((unsigned)mod_zoom) : 0;
+				/* (... and up and down, when that is not the same: 0 the same) */
+				const int mod_zoom_y = mod_zoom ? (int)mod_object_zoom_y(object) : 0;
+				const int mod_step_y = mod_zoom_y ? (int)mod_zoom_step((unsigned)mod_zoom_y) : mod_step;
+				const int mod_height = mod_heights[(SPRITE(sprite)->size_code & 0xE0u) >> 5];
+				/* (a sprite of that game's that is two or four here, side by side or one above another: which of them
+				   this is, in the low bits of its flips (mod/tools/build_simpsons.py, convert_list), so that zoomed
+				   they are placed and drawn as the one sprite they are there, about its middle) */
+				const unsigned mod_piece = mod_zoom ? SPRITE(sprite)->flips & 0x0Fu : 0u;
+				const int mod_count = !mod_piece ? 1 : (mod_piece & 7u) >= 3u ? 4 : 2;
+				const bool mod_down = (mod_piece & 8u) != 0u;
+				int mod_index = !mod_piece ? 0 : (int)(mod_piece & 7u) - (mod_count == 4 ? 3 : 1);
+
 				left = (uint16_t)SPRITE(sprite)->x;
 				t1 = (uint32_t)OBJECT(object)->flags << 1;
 				flip = t1;
 				if ((int8_t)t1 < 0)
+				{
 					left = (uint16_t)(0u - left - SPRITE_SIZE(size)->width);
+					if (!mod_down)          /* MOD: (the other way round on the screen) */
+						mod_index = mod_count - 1 - mod_index;
+				}
+				if (mod_zoom)           /* MOD: its middle as much further from the object's place, or nearer */
+				{
+					/* (the middle of the whole sprite this one is a piece of) */
+					const int middle = (int16_t)left + (mod_down ? SPRITE_SIZE(size)->width : (mod_count - 2 * mod_index) * SPRITE_SIZE(size)->width) / 2;
+
+					left = (uint16_t)((middle < 0 ? -((mod_step * -middle) >> 8) : (mod_step * middle) >> 8) - SPRITE_SIZE(size)->width / 2);
+				}
 				left += OBJECT(object)->screen_x;
 				screen_x_high = left;
-				if ((int16_t)left < 0x1A0 && SPRITE_SIZE(size)->left < (int16_t)left)
+				/* (MOD: a zoomed one is drawn about its middle, and may reach the screen from further off) */
+				if (mod_zoom ? (int16_t)left + SPRITE_SIZE(size)->width / 2 > 0 && (int16_t)left + SPRITE_SIZE(size)->width / 2 < 0x200
+					: (int16_t)left < 0x1A0 && SPRITE_SIZE(size)->left < (int16_t)left)
 				{
 					t2 = OBJECT(object)->height_whole + SPRITE(sprite)->y + OBJECT(object)->screen_y;
+					if (mod_zoom)
+					{
+						/* (how far above the object's place the whole sprite's middle is) */
+						const int middle = SPRITE(sprite)->y - (mod_down ? (mod_count - 2 * mod_index) * mod_height : mod_height) / 2;
+
+						t2 = (uint16_t)(OBJECT(object)->height_whole + (middle < 0 ? -((mod_step_y * -middle) >> 8) : (mod_step_y * middle) >> 8)
+							+ mod_height / 2 + OBJECT(object)->screen_y);
+					}
 					bottom = t2;
-					if ((int16_t)t2 >= 0 && (int16_t)bottom < SPRITE_SIZE(size)->bottom)
+					if (mod_zoom ? (int16_t)t2 - mod_height / 2 > -0x80 && (int16_t)t2 - mod_height / 2 < 0x180
+						: (int16_t)t2 >= 0 && (int16_t)bottom < SPRITE_SIZE(size)->bottom)
 					{
 						left &= 0x1FFu;
 						screen_x_high = left;
@@ -160,11 +221,18 @@ uint32_t CONSOLE_ORIGINAL(draw_sprites)(uint32_t object)
 						if ((int8_t)colour < 0 || SPRITE(sprite)->colour == 0xFu)
 							io_write8(sprite_place + 3u, SPRITE(sprite)->colour);
 						else
-							io_write8(sprite_place + 3u, object_colour | (SPRITE(sprite)->colour & 0x90u));
+							io_write8(sprite_place + 3u, object_colour | (SPRITE(sprite)->colour & 0xF0u));    /* MOD: bits 5 and 6, the extra bank */
+						left |= (uint16_t)((mod_zoom >> 2) << 10);      /* MOD: the chip's zoom bits (runtime/src/video.c, draw_zoomed) */
+						bottom |= (uint16_t)(((mod_zoom & 3) << 10)
+							| ((mod_piece ? (mod_down ? 8 : 0) | (1 + (mod_count == 4 ? 2 + mod_index : mod_index)) : 0) << 12));
+						if (!mod_zoom && mod_object_behind(object))     /* MOD: behind the front layer (video.c, draw_sprites) */
+							bottom |= 0x8000u;
 						io_write16(sprite_place + 6u, left);
 						io_write8(sprite_place + 7u, (uint8_t)left);
 						io_write16(sprite_place + 4u, bottom);
 						io_write8(sprite_place + 5u, (uint8_t)bottom);
+						if (mod_zoom)   /* MOD: its zoom up and down, and whether it is behind the front layer */
+							mod_sprite_extra((sprite_place - SPRITE_RAM) / 8u, (unsigned)mod_zoom_y, mod_object_behind(object));
 						sprite_place += 8u;
 					}
 				}
@@ -294,7 +362,7 @@ void check_attacks(void)
 	if ((frame_count & 1u) != 0u)
 		first_enemy = OBJECT_ADDRESS(5);
 	turtle = OBJECT_ADDRESS(0);
-	count = 3u;
+	count = 7u;             /* (MOD: the eight seats, 7 down to 0: players 5 to 8's in the second bank) */
 	do
 	{
 		if ((OBJECT(turtle)->flags & 4u) != 0u)
@@ -339,19 +407,24 @@ void check_attacks(void)
 										OBJECT(object_2)->flags &= ~2u;
 										OBJECT(object_2)->hit = OBJECT(turtle)->attack;
 										health_bars = (((uint32_t)OBJECT(object_2)->health_bars << 8u) | OBJECT(object_2)->health);
-										t4 = (uint8_t)OBJECT(turtle)->damage;
+										t4 = (uint8_t)mod_player_damage(turtle, object_2, OBJECT(turtle)->damage);        /* MOD: on the other game's stages its blow there */
 										t5 = (uint8_t)health_bars;
 										health_bars = (uint16_t)((health_bars & ~0xFFu) | (uint8_t)(t5 - t4));
 										if (t5 <= t4)
 										{
-											health_bars = (uint16_t)((health_bars & ~0xFFu) | (uint8_t)OBJECT(turtle)->damage);
-											damage = OBJECT(turtle)->damage;
+											health_bars = (uint16_t)((health_bars & ~0xFFu) | (uint8_t)mod_player_damage(turtle, object_2, OBJECT(turtle)->damage));
+											damage = mod_player_damage(turtle, object_2, OBJECT(turtle)->damage);
 											t6 = health_bars;
 											health_bars = (uint16_t)(t6 - damage);
 											if (t6 <= damage)
 											{
-												job = (uint16_t)(0x400u | TABLE8(attack_hit_jobs, (uint32_t)(int16_t)count));
-												queue_job(job);
+												if (count >= 4u)        /* (MOD: the four's point by the game's job; players 5 to 8's straight to their scores) */
+												{
+													job = (uint16_t)(0x400u | TABLE8(attack_hit_jobs, (uint32_t)(int16_t)(count - 4u)));
+													queue_job(job);
+												}
+												else
+													add_point_to_score(SEAT_RECORD(7u - count) + 6u);
 												health_bars = 0u;
 											}
 										}
@@ -370,19 +443,24 @@ void check_attacks(void)
 									OBJECT(object_2)->flags &= ~2u;
 									OBJECT(object_2)->hit = OBJECT(turtle)->attack;
 									health_bars = (((uint32_t)OBJECT(object_2)->health_bars << 8u) | OBJECT(object_2)->health);
-									t4 = (uint8_t)OBJECT(turtle)->damage;
+									t4 = (uint8_t)mod_player_damage(turtle, object_2, OBJECT(turtle)->damage);
 									t5 = (uint8_t)health_bars;
 									health_bars = (uint16_t)((health_bars & ~0xFFu) | (uint8_t)(t5 - t4));
 									if (t5 <= t4)
 									{
-										health_bars = (uint16_t)((health_bars & ~0xFFu) | (uint8_t)OBJECT(turtle)->damage);
-										damage = OBJECT(turtle)->damage;
+										health_bars = (uint16_t)((health_bars & ~0xFFu) | (uint8_t)mod_player_damage(turtle, object_2, OBJECT(turtle)->damage));
+										damage = mod_player_damage(turtle, object_2, OBJECT(turtle)->damage);
 										t6 = health_bars;
 										health_bars = (uint16_t)(t6 - damage);
 										if (t6 <= damage)
 										{
-											job = (uint16_t)(0x400u | TABLE8(attack_hit_jobs, (uint32_t)(int16_t)count));
-											queue_job(job);
+											if (count >= 4u)        /* (MOD: the four's point by the game's job; players 5 to 8's straight to their scores) */
+											{
+												job = (uint16_t)(0x400u | TABLE8(attack_hit_jobs, (uint32_t)(int16_t)(count - 4u)));
+												queue_job(job);
+											}
+											else
+												add_point_to_score(SEAT_RECORD(7u - count) + 6u);
 											health_bars = 0u;
 										}
 									}
@@ -401,6 +479,8 @@ void check_attacks(void)
 		t8 = count - 1u;
 		count = t8;
 		turtle += 0x50u;
+		if (turtle == OBJECT_ADDRESS(4))
+			turtle = OBJECT_ADDRESS(0) + SEAT_BANK;
 	} while (t8 != 0xFFFFu);
 	object = first_enemy;
 	count = 0x11u;
@@ -412,7 +492,7 @@ void check_attacks(void)
 			if (ATTACK_FRAME(attack)->attack_depth >= 0)
 			{
 				turtle_2 = OBJECT_ADDRESS(0);
-				count_2 = 3u;
+				count_2 = 7u;   /* (MOD: the eight seats: players 5 to 8's in the second bank) */
 				do
 				{
 					if ((OBJECT(turtle_2)->flags & 2u) != 0u)
@@ -498,6 +578,8 @@ void check_attacks(void)
 					t15 = count_2 - 1u;
 					count_2 = t15;
 					turtle_2 += 0x50u;
+					if (turtle_2 == OBJECT_ADDRESS(4))
+						turtle_2 = OBJECT_ADDRESS(0) + SEAT_BANK;
 				} while (t15 != 0xFFFFu);
 			}
 		}
@@ -902,6 +984,18 @@ void start_player_slots(void)
 	PLAYER_SLOT(PLAYER_SLOT_ADDRESS(3))->mouser_sides = 0u;
 	AT32(PLAYER_SLOT(PLAYER_SLOT_ADDRESS(3))->grab_time, -3) = 0u;
 	PLAYER_SLOT(PLAYER_SLOT_ADDRESS(3))->unused = 0u;
+	for (unsigned seat = 4; seat < SEATS; seat++)      /* (MOD: players 5 to 8's slots, in the second bank) */
+	{
+		const uint32_t slot = PLAYER_SLOT_ADDRESS(seat & 3u) + SEAT_BANK;
+
+		PLAYER_SLOT(slot)->turtle = SEAT_OBJECT(seat);
+		PLAYER_SLOT(slot)->enemies = 0u;
+		PLAYER_SLOT(slot)->sides = 0u;
+		PLAYER_SLOT(slot)->rodney_sides = 0u;
+		PLAYER_SLOT(slot)->mouser_sides = 0u;
+		AT32(PLAYER_SLOT(slot)->grab_time, -3) = 0u;
+		PLAYER_SLOT(slot)->unused = 0u;
+	}
 	nearest_slot = PLAYER_SLOT_ADDRESS(0);
 	nearest_turtle = OBJECT_ADDRESS(0);
 	stairs_top_height = area_stairs_top_heights[area & 0xFu];
@@ -921,8 +1015,12 @@ void run_objects(void)
 	{
 		if (OBJECT(object)->flags != 0u)
 		{
-			routine_offset = (uint16_t)((uint32_t)OBJECT(object)->routine << 2);
-			routine_entry = ROUTINE_ENTRY(object_routine_tables[OBJECT(object)->kind & 0x7Fu] + (routine_offset / 4u) * 0x4u);
+			routine_entry = 0u;
+			if (!mod_goon_run(object))    /* MOD: an enemy of a kind of the mod's own; else the game's */
+			{
+				routine_offset = (uint16_t)((uint32_t)OBJECT(object)->routine << 2);
+				routine_entry = ROUTINE_ENTRY(object_routine_tables[OBJECT(object)->kind & 0x7Fu] + (routine_offset / 4u) * 0x4u);
+			}
 			switch (routine_entry)
 			{
 			case krang_appear_ADDRESS:
@@ -2102,10 +2200,27 @@ void update_player_slots(void)
 	uint32_t per_turtle = 0, player_slot = 0, turtle = 0;
 	uint16_t t1 = 0;
 
-	player_slot = PLAYER_SLOT_ADDRESS(0);
-	count = 3u;
 	turtle_count = 0u;
 	enemies = 0xFFu;
+	for (unsigned seat = 4; seat < SEATS; seat++)      /* (MOD: players 5 to 8's slots first, in the second bank) */
+	{
+		player_slot = PLAYER_SLOT_ADDRESS(seat & 3u) + SEAT_BANK;
+		turtle = PLAYER_SLOT(player_slot)->turtle;
+		if (turtle != 0u && OBJECT(turtle)->flags != 0u)
+		{
+			OBJECT(turtle)->turtle.enemy_behind = 0u;
+			turtle_count++;
+			if (PLAYER_SLOT(player_slot)->enemies < (uint8_t)enemies)
+			{
+				enemies = PLAYER_SLOT(player_slot)->enemies;
+				least_crowded_slot = player_slot;
+				if (PLAYER_SLOT(player_slot)->grab_time != 0u)
+					PLAYER_SLOT(player_slot)->grab_time--;
+			}
+		}
+	}
+	player_slot = PLAYER_SLOT_ADDRESS(0);
+	count = 3u;
 	do
 	{
 		turtle = PLAYER_SLOT(player_slot)->turtle;
@@ -2126,7 +2241,7 @@ void update_player_slots(void)
 		player_slot += 0x10u;
 	} while (t1 != 0xFFFFu);
 	per_turtle = 0u;
-	turtles_in_play = (uint8_t)turtle_count;
+	turtles_in_play = (uint8_t)(turtle_count < 4u ? turtle_count : 4u);    /* (MOD: the game's tables by it stop at four) */
 	if ((uint8_t)turtle_count == 0u)
 	{
 		enemies_per_turtle = per_turtle;
@@ -2157,7 +2272,8 @@ void CONSOLE_ORIGINAL(update_object_screen_place)(uint32_t object)
 		screen_y = (uint16_t)(((int32_t)(OBJECT(object)->y - (spawn_y & ~0xFFu)) >> 8) + 0x100u);
 		OBJECT(object)->screen_y = screen_y;
 		OBJECT(object)->flags &= 0xDFu;
-		margin = spawn_offsets_ADDRESS + (int16_t)((uint32_t)(int8_t)OBJECT(object)->kind << 2);
+		/* MOD: the mod's own kinds of object (7D, 7E), which the table has no margins for, take a Foot soldier's */
+		margin = spawn_offsets_ADDRESS + (int16_t)((uint32_t)(int8_t)((OBJECT(object)->kind & 0x7Fu) >= 0x7Du ? 0u : OBJECT(object)->kind) << 2);
 		edge_x = (uint16_t)screen_x;
 		if ((int16_t)(screen_x - SCREEN_MARGIN(margin)->x) >= 0x1C0 || (int16_t)(edge_x + SCREEN_MARGIN(margin)->x) < 0x40 || (int16_t)screen_y >= 0x120 || (int16_t)(screen_y + SCREEN_MARGIN(margin)->y) < -0x20)
 		{
@@ -2171,6 +2287,9 @@ void CONSOLE_ORIGINAL(update_object_screen_place)(uint32_t object)
    animation delay */
 uint32_t set_animation(uint32_t kept_bits, uint32_t object, uint32_t animation)
 {
+	/* MOD: a player's turtle shows its character's animation */
+	if (is_seat_object(object))     /* (the eight seats: players 5 to 8's in the second bank) */
+		animation = mod_animation(seat_of(object), animation);
 	kept_bits = (kept_bits & ~0xFFu) | ANIMATION_FRAME(animation)->time;
 	kept_bits = (kept_bits & ~0xFFu) | (uint8_t)(kept_bits + OBJECT(object)->animation_delay);
 	OBJECT(object)->frame_time = kept_bits;

@@ -92,6 +92,9 @@ void ym2151_timer_expired(ym2151 *chip, int timer);
 
 /* The next sample: left and right, 16 bits each, as the chip's DAC gives them */
 void ym2151_generate(ym2151 *chip, int32_t out[2]);
+/* MOD: a sample in two parts, the channels of 'apart' (bit n channel n) on their own, so that they can be made
+   quieter than the others (the turtle game's music while the other game's board plays a tune of its own) */
+void ym2151_generate_split(ym2151 *chip, uint32_t apart, int32_t rest[2], int32_t those[2]);
 
 #ifdef __cplusplus
 }

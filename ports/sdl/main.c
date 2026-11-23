@@ -44,8 +44,8 @@
  *      5, 6, 7, 8                     coins 1-4      9                 service 1
  *      Escape                         quit           F11 or Alt+Enter  full screen
  *      F3                             smooth or sharp pixels
- *    Game controllers, players 1 to 4 in the order they are plugged: the pad or the left stick moves, A
- *    attacks, B jumps, X does both at once, Back is the coin.
+ *    Game controllers, players 1 to 8 in the order they are plugged (MOD: eight players; the cabinet's four
+ *    and four more): the pad or the left stick moves, A attacks, B jumps, X does both at once, Back is the coin.
  *    TMNT: no coins; Enter (player 1) and a controller's Start are START, which brings a player in; in the
  *    menus the arrows move, attack (Z, A) picks, jump (X, B) or Escape goes back; F3 the next kind of pixels.
  */
@@ -113,7 +113,7 @@
 #define SHOWN_LEFT          0
 #endif
 #define SHOWN_WIDTH         (TMNT_VIDEO_WIDTH - SHOWN_LEFT)
-#define PLAYERS             4
+#define PLAYERS             8          /* (MOD: eight players; the cabinet has four) */
 #define WINDOW_SCALE        3
 #define STICK_DEAD_ZONE     8000
 #define QUEUE_FRAMES_MAX    6          /* sound queued beyond this many frames is dropped */
@@ -1255,7 +1255,7 @@ static void read_coins(void)
 	for (int player = 0; player < PLAYERS; player++)
 	{
 		SDL_Gamepad *pad = controllers[player];
-		const bool coin = keys[SDL_SCANCODE_5 + player]
+		const bool coin = (player < 4 && keys[SDL_SCANCODE_5 + player])    /* (MOD: 5 to 8, their controllers' alone) */
 			|| (pad && !is_remote(pad) && SDL_GetGamepadButton(pad, SDL_GAMEPAD_BUTTON_BACK));
 
 		if (coin && !held[player] && console_coins_on())
@@ -1455,7 +1455,7 @@ static bool button(SDL_Gamepad *pad, SDL_GamepadButton which)
 static void read_controls(void)
 {
 	const bool *keys = SDL_GetKeyboardState(NULL);
-	uint8_t coins = 0xFF;
+	uint8_t coins = 0xFF, coins_2 = 0xFF;
 
 	for (int player = 0; player < PLAYERS; player++)
 	{
@@ -1493,8 +1493,10 @@ static void read_controls(void)
 			pressed |= touch_controls();
 #endif
 		tmnt_board.players[player] = (uint8_t)~pressed;
-		if (keys[SDL_SCANCODE_5 + player] || button(pad, SDL_GAMEPAD_BUTTON_BACK))
+		if (player < 4 && (keys[SDL_SCANCODE_5 + player] || button(pad, SDL_GAMEPAD_BUTTON_BACK)))
 			coins &= (uint8_t)~(TMNT_COIN1 << player);
+		if (player >= 4 && button(pad, SDL_GAMEPAD_BUTTON_BACK))    /* (MOD: players 5 to 8's coins, the mod's port) */
+			coins_2 &= (uint8_t)~(TMNT_COIN1 << (player - 4));
 #ifdef TMNT_TOUCH
 		if (player == 0 && touch_start())
 			coins &= (uint8_t)~TMNT_COIN1;    /* (TMNT Arcade's touch screen: COIN) */
@@ -1503,6 +1505,7 @@ static void read_controls(void)
 	if (keys[SDL_SCANCODE_9])
 		coins &= (uint8_t)~TMNT_SERVICE1;
 	tmnt_board.coins = coins;
+	tmnt_board.coins_2 = coins_2;
 }
 #endif
 
@@ -1524,6 +1527,8 @@ static void save_settings(void)
 		console_wide_names[settings->wide], settings->vsync, settings->volume, settings->fps,
 		console_press_start_names[settings->press_start], settings->region, settings->coins, settings->dsw[0],
 		settings->dsw[1], settings->dsw[2], settings->name);
+	fprintf(output, "mod_stage=%d\ncross_game_enemies=%d\nmod_hud=%s\n", settings->mod_stage, settings->cross_enemies,
+		settings->minimal_hud ? "minimal" : "full");    /* MOD */
 	fclose(output);
 }
 
@@ -1553,6 +1558,12 @@ static void load_settings(void)
 			settings->fps = number != 0;
 		else if (sscanf(line, "coins=%d", &number) == 1)
 			settings->coins = number != 0;
+		else if (sscanf(line, "mod_stage=%d", &number) == 1 && number >= 0 && number <= 2)    /* MOD */
+			settings->mod_stage = number;
+		else if (sscanf(line, "cross_game_enemies=%d", &number) == 1)
+			settings->cross_enemies = number != 0;
+		else if (sscanf(line, "mod_hud=%31s", text) == 1)
+			settings->minimal_hud = strcmp(text, "minimal") == 0;
 		else if (sscanf(line, "vsync=%d", &number) == 1)
 			settings->vsync = number != 0;
 		else if (sscanf(line, "integer_scale=%d", &number) == 1)

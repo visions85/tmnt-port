@@ -32,7 +32,8 @@ static const char *const control_names[CONTROLS] = {
 
 /* MAME's keys for the four players: player 1 the arrows, Z or Left Ctrl attack, X or Left Alt jump, Enter or 1;
    player 2 R F D G, A, S, 2; player 3 I K J L, Right Ctrl, Right Shift, 3; player 4 the keypad's 8 2 4 6, 0 and its
-   point, 4. SPECIAL (attack and jump at once) beside them: C for player 1, Q for player 2 */
+   point, 4. SPECIAL (attack and jump at once) beside them: C for player 1, Q for player 2. (MOD: players 5 to 8 no
+   keys, their game controllers alone) */
 static const SDL_Scancode default_keys[CONTROL_PLAYERS][CONTROLS][CONTROL_KEYS] = {
 	{
 		[CONTROL_UP] = { SDL_SCANCODE_UP }, [CONTROL_DOWN] = { SDL_SCANCODE_DOWN },

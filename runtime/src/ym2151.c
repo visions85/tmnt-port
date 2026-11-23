@@ -883,3 +883,19 @@ void ym2151_generate(ym2151 *chip, int32_t out[2])
 	out[0] = roundtrip_fp(out[0]);
 	out[1] = roundtrip_fp(out[1]);
 }
+
+void ym2151_generate_split(ym2151 *chip, uint32_t apart, int32_t rest[2], int32_t those[2])
+{
+	clock_chip(chip);
+
+	const uint32_t channels = ALL_CHANNELS & chip->active_channels;
+
+	rest[0] = rest[1] = those[0] = those[1] = 0;
+	for (uint32_t index = 0; index < YM2151_CHANNELS; index++)
+		if (channels & (1u << index))
+			channel_output(chip, index, &chip->channels[index], (apart & (1u << index)) ? those : rest);
+	rest[0] = roundtrip_fp(rest[0]);
+	rest[1] = roundtrip_fp(rest[1]);
+	those[0] = roundtrip_fp(those[0]);
+	those[1] = roundtrip_fp(those[1]);
+}

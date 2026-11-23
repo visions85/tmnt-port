@@ -87,6 +87,7 @@ void update_game_inputs(void)
 	turtle_presses(1) = player_presses(1);
 	turtle_presses(2) = player_presses(2);
 	turtle_presses(3) = player_presses(3);
+	mod_seats_game_inputs();        /* MOD: players 5 to 8's */
 }
 
 /* Unused: the four players' inputs recorded as a demo's streams, an input and its frames at a time */

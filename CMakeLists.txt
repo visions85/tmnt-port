@@ -79,8 +79,33 @@ add_library(tmnt_runtime STATIC
 	runtime/src/assets.c
 	runtime/src/music.c
 	runtime/src/png.c
+	runtime/src/mod_characters.c
+	runtime/src/mod_sound.c
+	runtime/src/mod_stage.c
+	runtime/src/mod_hud.c
 )
 target_include_directories(tmnt_runtime PUBLIC runtime/include PRIVATE runtime/src)
+
+# MOD: the other game's sound board beside this one's, so that its sounds are made as it makes them: the Simpsons
+# decompilation's sound program and chips (its sources, where setup.sh cloned it beside this one) with
+# runtime/src/mod_simpsons_board.c, in a library of their own whose names stay inside it (the two games' sound
+# programs have many in common); without that decompilation the game is built without it, and plays its own sounds
+# in their place
+set(MOD_SIMPSONS_DECOMP ${CMAKE_SOURCE_DIR}/../simpsons-decomp CACHE PATH "The Simpsons decompilation, for its sound board")
+if(EXISTS ${MOD_SIMPSONS_DECOMP}/src/sound/main.c AND NOT MSVC)
+	file(GLOB MOD_SIMPSONS_SOUND_PROGRAM CONFIGURE_DEPENDS ${MOD_SIMPSONS_DECOMP}/src/sound/*.c)
+	add_library(mod_simpsons_sound SHARED runtime/src/mod_simpsons_board.c
+		${MOD_SIMPSONS_DECOMP}/runtime/src/sound_cpu.c ${MOD_SIMPSONS_DECOMP}/runtime/src/sound_board.c
+		${MOD_SIMPSONS_DECOMP}/runtime/src/ym2151.c ${MOD_SIMPSONS_DECOMP}/runtime/src/k053260.c
+		${MOD_SIMPSONS_SOUND_PROGRAM})
+	target_include_directories(mod_simpsons_sound PRIVATE ${MOD_SIMPSONS_DECOMP}/runtime/include
+		${MOD_SIMPSONS_DECOMP}/runtime/src ${MOD_SIMPSONS_DECOMP}/src/sound)
+	set_target_properties(mod_simpsons_sound PROPERTIES C_VISIBILITY_PRESET hidden
+		LIBRARY_OUTPUT_DIRECTORY ${TMNT_BIN_DIR} BUILD_RPATH_USE_ORIGIN ON)
+	target_compile_definitions(tmnt_runtime PRIVATE MOD_SIMPSONS_SOUND=1)
+	target_link_libraries(tmnt_runtime PUBLIC mod_simpsons_sound)
+	set(CMAKE_BUILD_RPATH_USE_ORIGIN ON)
+endif()
 
 # The reader of the player's ROM set: for the tools that run the original code, and for the game's first run,
 # which takes the assets out of it once (the game never runs on it)

@@ -341,7 +341,7 @@ static void dump_video(void)
 /* The board's memories into dump_dir, a file each, as kref --dump writes them */
 static void dump_memories(void)
 {
-	uint8_t work_ram[TMNT_WORK_RAM_SIZE];
+	uint8_t work_ram[TMNT_BOARD_WORK_RAM_SIZE];      /* (the board's: as kref has it) */
 	const struct { const char *name; const uint8_t *data; size_t size; } memories[] = {
 		{ "work_ram", work_ram, sizeof(work_ram) },
 		{ "palette", tmnt_board.palette, sizeof(tmnt_board.palette) },
@@ -349,7 +349,7 @@ static void dump_memories(void)
 		{ "sprite_ram", tmnt_board.sprite_ram, sizeof(tmnt_board.sprite_ram) },
 	};
 
-	for (uint32_t offset = 0; offset < TMNT_WORK_RAM_SIZE; offset++)
+	for (uint32_t offset = 0; offset < TMNT_BOARD_WORK_RAM_SIZE; offset++)
 		work_ram[offset] = *tmnt_work_ram_byte(TMNT_WORK_RAM + offset);
 	for (size_t index = 0; index < sizeof(memories) / sizeof(memories[0]); index++)
 	{

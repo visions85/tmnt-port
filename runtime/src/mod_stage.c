@@ -1,0 +1,524 @@
+/**
+ *    Name:        mod_stage.c
+ *    Description: MOD: the other game's first stage's backdrop, and the choice of a stage
+ *
+ *    The players choose a stage where they choose their characters (src/system/mod_select.c): the turtle game's
+ *    own stages, or the other game's first, Springfield's downtown, which is played on the first area's machinery
+ *    (src/objects/mod_goon.c, its Springfield section) and after which the turtle game's stages follow. Here are
+ *    the choice and the backdrop: that game's two scrolling layers, as its program lays them out, converted from
+ *    the player's ROM set (mod/tools/build_stage.py writes stage.bin beside the other converted data). The video
+ *    draws them where it draws the area's own two (video.c, draw_stage_layer), at the place the game's back layer
+ *    is at, which the game gives each frame (mod_stage_camera).
+ */
+#include "game/data.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <stdbool.h>
+#include <string.h>
+
+/* the other game's stages: 0 its first, Springfield (stage.bin), 1 its second, Krustyland (stage2.bin) */
+static uint8_t *g_files[2];
+static mod_stage_view g_views[2];
+#define g_file g_files[0]
+#define g_view g_views[0]
+
+/* The boss's palette effects (mod/tools/build_stage.py, shade_block): his colours by the fifths of his life left
+   (0 to 5), and the others his program asks for (MOD_BOSS_), each its steps of so many frames of the same few
+   colours, of the extra palette's page or of the backdrop. They run as that game's palette jobs: a few at once, a
+   step's colours each so many frames, one that goes round for ever until it is replaced, one that stops leaving its
+   last colours. His colours' job is the first; mod_boss_shade runs them all, a frame each call. */
+enum { SHADE_EFFECTS = 16, SHADE_JOBS = 6, SHADE_PLACES = 8 };
+typedef struct
+{
+	unsigned count, loops, steps;
+	uint16_t places[SHADE_PLACES];
+	const uint8_t *first;
+} shade_effect;
+static struct
+{
+	unsigned page, effects;
+	shade_effect effect[SHADE_EFFECTS];
+	struct { int effect; unsigned step, wait; } job[SHADE_JOBS];
+	uint8_t kept[SHADE_EFFECTS][SHADE_PLACES][2];   /* (each place's colour as loaded, for mod_boss_reset) */
+	bool have_kept;
+} g_shades[2];                  /* (each stage's boss's: Springfield's wrestler, Krustyland's balloon) */
+unsigned mod_stage_chosen(void);
+static unsigned g_shade_which;  /* (whose: the stage being played's, or the one being loaded) */
+#define g_shade g_shades[g_shade_which]
+
+/* the stage being played's boss's colours from here on */
+static void shade_of_stage(void)
+{
+	g_shade_which = mod_stage_chosen() == 2u ? 1u : 0u;
+}
+
+/* Krustyland's pit ('PIT1': mod/tools/build_stage.py, pit_block): layer B's columns drawn again after its boss, its
+   stage broken open (that game's stage_2_after_boss), and those columns as loaded, to put back at the stage's start */
+static struct
+{
+	const uint8_t *cells;
+	unsigned first, columns, rows;
+	uint8_t *kept;
+	bool on;
+} g_pit;
+
+/* (the 'SHD2' block's: the extra palette's page, how many effects, then each) */
+static void shade_load(const uint8_t *at, size_t left)
+{
+	const uint8_t *const end = at + left;
+
+	memset(&g_shade, 0, sizeof(g_shade));
+	for (unsigned job = 0; job < SHADE_JOBS; job++)
+		g_shade.job[job].effect = -1;
+	if (left < 2u || at[1] > SHADE_EFFECTS)
+		return;
+	g_shade.page = at[0];
+	g_shade.effects = at[1];
+	at += 2;
+	for (unsigned number = 0; number < g_shade.effects; number++)
+	{
+		shade_effect *effect = &g_shade.effect[number];
+
+		if (at >= end || at[0] == 0u || at[0] > SHADE_PLACES || (size_t)(end - at) < 3u + 2u * at[0])
+		{
+			g_shade.effects = 0;
+			return;
+		}
+		effect->count = at[0];
+		for (unsigned place = 0; place < effect->count; place++)
+			effect->places[place] = (uint16_t)(at[1 + 2 * place] << 8 | at[2 + 2 * place]);
+		at += 1 + 2 * effect->count;
+		effect->loops = at[0];
+		effect->steps = at[1];
+		effect->first = at + 2;
+		at += 2;
+		if (effect->steps == 0u || (size_t)(end - at) < effect->steps * (1u + 2u * effect->count))
+		{
+			g_shade.effects = 0;
+			return;
+		}
+		at += effect->steps * (1u + 2u * effect->count);
+	}
+}
+
+/* a place's colour: of the extra palette's page (as the palette RAM's words), or of the backdrop (as red, green,
+   blue: the word turned as mod/tools/simpstage.py turns them) */
+static uint8_t *shade_place(uint16_t place, bool *backdrop)
+{
+	*backdrop = (place & 0x8000u) != 0u;
+	if (*backdrop)
+		return (place & 0x7FFFu) < 16u * (unsigned)g_views[g_shade_which].rows
+			? (uint8_t *)g_views[g_shade_which].palette + 3u * (place & 0x7FFFu) : NULL;
+	return (g_shade.page * 256u + place) * 2u + 1u < sizeof(mod_palette) ? mod_palette + (g_shade.page * 256u + place) * 2u : NULL;
+}
+
+static void shade_set(uint16_t place, unsigned word)
+{
+	bool backdrop;
+	uint8_t *at = shade_place(place, &backdrop);
+
+	if (!at)
+		return;
+	if (backdrop)
+	{
+		for (unsigned part = 0; part < 3u; part++)
+		{
+			const unsigned five = (word >> (5u * part)) & 31u;
+
+			at[part] = (uint8_t)(five << 3 | five >> 2);
+		}
+		return;
+	}
+	at[0] = (uint8_t)(word >> 8);
+	at[1] = (uint8_t)word;
+}
+
+/* each place's colour as it was loaded: kept the first time, put back by mod_boss_reset */
+static void shade_keep(void)
+{
+	if (g_shade.have_kept)
+		return;
+	g_shade.have_kept = true;
+	for (unsigned number = 0; number < g_shade.effects; number++)
+		for (unsigned place = 0; place < g_shade.effect[number].count; place++)
+		{
+			bool backdrop;
+			const uint8_t *at = shade_place(g_shade.effect[number].places[place], &backdrop);
+
+			if (at && backdrop)
+			{
+				g_shade.kept[number][place][0] = (uint8_t)((at[0] >> 3) | (at[1] >> 3) << 5);
+				g_shade.kept[number][place][1] = (uint8_t)((at[1] >> 6) | (at[2] >> 3) << 2);
+			}
+			else if (at)
+			{
+				g_shade.kept[number][place][0] = at[1];
+				g_shade.kept[number][place][1] = at[0];
+			}
+		}
+}
+
+static void shade_start(unsigned job, unsigned number)
+{
+	if (number >= g_shade.effects || job >= SHADE_JOBS)
+		return;
+	g_shade.job[job].effect = (int)number;
+	g_shade.job[job].step = 0;
+	g_shade.job[job].wait = 0;
+}
+
+/* the boss's colours as loaded, and no effects running (at his coming in, and the stage's start) */
+void mod_boss_reset(void)
+{
+	shade_of_stage();
+	shade_keep();
+	for (unsigned job = 0; job < SHADE_JOBS; job++)
+		g_shade.job[job].effect = -1;
+	for (unsigned number = 0; number < g_shade.effects; number++)
+		for (unsigned place = 0; place < g_shade.effect[number].count; place++)
+			shade_set(g_shade.effect[number].places[place], (unsigned)g_shade.kept[number][place][1] << 8 | g_shade.kept[number][place][0]);
+}
+
+/* one of the effects his program asks for (MOD_BOSS_), in a free job (or the one already running it) */
+void mod_boss_effect(unsigned which)
+{
+	const unsigned number = 6u + which;
+	unsigned job, free_job = SHADE_JOBS;
+
+	shade_of_stage();
+
+	for (job = 1; job < SHADE_JOBS; job++)
+	{
+		if (g_shade.job[job].effect == (int)number)
+			break;
+		if (g_shade.job[job].effect < 0 && free_job == SHADE_JOBS)
+			free_job = job;
+	}
+	shade_start(job < SHADE_JOBS ? job : free_job, number);
+}
+
+/* each frame of the boss's: his colours' level (a new one starts its effect in the first job), and a frame of
+   every job */
+void mod_boss_shade(unsigned level)
+{
+	shade_of_stage();
+	if (level < 6u && g_shade.job[0].effect != (int)level)
+		shade_start(0, level);
+	for (unsigned job = 0; job < SHADE_JOBS; job++)
+	{
+		const shade_effect *effect;
+		const uint8_t *step;
+
+		if (g_shade.job[job].effect < 0)
+			continue;
+		if (g_shade.job[job].wait != 0u && --g_shade.job[job].wait != 0u)
+			continue;
+		effect = &g_shade.effect[g_shade.job[job].effect];
+		if (g_shade.job[job].step >= effect->steps)
+		{
+			if (!effect->loops)
+			{
+				g_shade.job[job].effect = -1;   /* (stopped: its last colours stay) */
+				continue;
+			}
+			g_shade.job[job].step = 0;
+		}
+		step = effect->first + g_shade.job[job].step * (1u + 2u * effect->count);
+		for (unsigned place = 0; place < effect->count; place++)
+			shade_set(effect->places[place], (unsigned)step[1 + 2 * place] << 8 | step[2 + 2 * place]);
+		g_shade.job[job].wait = step[0];
+		g_shade.job[job].step++;
+	}
+}
+
+/* one stage's file (mod/tools/build_stage.py): its backdrop, then that game's list of the stage (how many, then
+   MOD_STAGE_RECORD bytes each), then its blocks, each its tag, its length (32 bits) and what it holds: the boss's
+   colours ('SHD2', Springfield's), the floor ('FLR1'), the camera ('CAM1') and the waves ('WAV1', Krustyland's) */
+static void load_one(const char *path, unsigned which)
+{
+	FILE *file = fopen(path, "rb");
+	mod_stage_view *view = &g_views[which];
+	uint8_t *data;
+	long size;
+
+	if (!file)
+		return;
+	fseek(file, 0, SEEK_END);
+	size = ftell(file);
+	fseek(file, 0, SEEK_SET);
+	data = (uint8_t *)malloc((size_t)(size > 0 ? size : 1));
+	if (!data || size < 12 || fread(data, 1, (size_t)size, file) != (size_t)size || memcmp(data, "STG1", 4) != 0)
+	{
+		free(data);
+		fclose(file);
+		return;
+	}
+	fclose(file);
+	memset(view, 0, sizeof(*view));
+	view->width = data[4] << 8 | data[5];
+	view->height = data[6] << 8 | data[7];
+	view->tiles = data[8] << 8 | data[9];
+	view->rows = data[10] << 8 | data[11];
+	view->palette = data + 12;
+	view->cells = view->palette + 48 * view->rows;
+	view->layer[0] = view->cells + 64 * view->tiles;
+	view->layer[1] = view->layer[0] + 2 * view->width * view->height;
+	if (view->rows > MOD_STAGE_ROWS || (size_t)size < (size_t)(view->layer[1] - data) + 2u * (size_t)view->width * (size_t)view->height)
+	{
+		free(data);
+		return;
+	}
+	g_files[which] = data;
+	{
+		const uint8_t *after = view->layer[1] + 2 * view->width * view->height;
+		const size_t left = (size_t)size - (size_t)(after - data);
+		const uint8_t *rest;
+		size_t rest_left;
+
+		view->spawn_count = left >= 2u ? after[0] << 8 | after[1] : 0;
+		view->spawns = after + 2;
+		if (left < 2u + MOD_STAGE_RECORD * (size_t)view->spawn_count)
+		{
+			view->spawn_count = 0;
+			return;
+		}
+		rest = view->spawns + MOD_STAGE_RECORD * view->spawn_count;
+		rest_left = (size_t)(data + size - rest);
+		while (rest_left >= 8u)
+		{
+			const size_t length = (size_t)rest[4] << 24 | (size_t)rest[5] << 16 | (size_t)rest[6] << 8 | rest[7];
+			const uint8_t *const payload = rest + 8;
+
+			if (length > rest_left - 8u)
+				break;
+			if (memcmp(rest, "SHD2", 4) == 0)
+			{
+				g_shade_which = which;
+				shade_load(payload, length);
+			}
+			else if (memcmp(rest, "FLR1", 4) == 0 && length >= 3u && length >= 3u + (size_t)(payload[0] << 8 | payload[1]) * payload[2])
+			{
+				view->floor_columns = payload[0] << 8 | payload[1];
+				view->floor_rows = payload[2];
+				view->floor = payload + 3;
+			}
+			else if (memcmp(rest, "CAM1", 4) == 0 && length >= MOD_CAMERA_HEAD + 1u
+				&& length >= MOD_CAMERA_HEAD + 1u + (size_t)payload[MOD_CAMERA_HEAD] * MOD_CAMERA_ENTRY)
+				view->camera = payload;
+			else if (memcmp(rest, "CLF1", 4) == 0 && length >= 2u)
+			{
+				const uint8_t *at = payload + 2;
+				const unsigned count = payload[0] << 8 | payload[1];
+
+				for (unsigned picture = 0; picture < count && picture < 2u; picture++)
+				{
+					const unsigned wide = at[0] << 8 | at[1], high = at[2] << 8 | at[3];
+
+					if ((size_t)(at + 4 + 2u * wide * high - payload) > length)
+						break;
+					view->picture[picture] = at + 4;
+					view->picture_width[picture] = (int)wide;
+					view->picture_height[picture] = (int)high;
+					at += 4 + 2u * wide * high;
+				}
+			}
+			else if (memcmp(rest, "PIT1", 4) == 0 && which == 1u && length >= 6u)
+			{
+				g_pit.first = payload[0] << 8 | payload[1];
+				g_pit.columns = payload[2] << 8 | payload[3];
+				g_pit.rows = payload[4] << 8 | payload[5];
+				if (length >= 6u + 2u * (size_t)g_pit.columns * g_pit.rows && g_pit.first + g_pit.columns <= (unsigned)view->width
+					&& g_pit.rows <= (unsigned)view->height)
+					g_pit.cells = payload + 6;
+			}
+			else if (memcmp(rest, "WAV1", 4) == 0 && length >= 1u)
+			{
+				view->waves = payload;
+				view->waves_length = (int)length;
+			}
+			rest += 8u + length;
+			rest_left -= 8u + length;
+		}
+	}
+}
+
+void mod_stage_load(const char *folder)
+{
+	char path[1024];
+
+	if (g_file || !folder)
+		return;
+	snprintf(path, sizeof(path), "%s/simpsons/stage.bin", folder);
+	load_one(path, 0u);
+	if (!g_file)
+		return;
+	snprintf(path, sizeof(path), "%s/simpsons/stage2.bin", folder);
+	load_one(path, 1u);
+}
+
+/* The stage the players chose before the game started (system/mod_select.c): 0 the turtle game's own stages, 1 the
+   other game's first, Springfield's downtown, 2 its second, Krustyland. TMNT_STAGE=1 or 2 chooses it from the
+   start, for tests. Only the stages whose data is there can be chosen. */
+static int g_chosen = -1;
+
+unsigned mod_stage_count(void)
+{
+	return !g_files[0] ? 1u : !g_files[1] ? 2u : 3u;
+}
+
+unsigned mod_stage_chosen(void)
+{
+	if (g_chosen < 0)
+		g_chosen = getenv("TMNT_STAGE") ? atoi(getenv("TMNT_STAGE")) : 0;
+	return (unsigned)g_chosen < mod_stage_count() ? (unsigned)g_chosen : 0u;
+}
+
+void mod_stage_choose(unsigned stage)
+{
+	g_chosen = (int)(stage % mod_stage_count());
+}
+
+/* the game's side, each frame: whether the backdrop is to be shown, and where the area's back layer is, in pixels */
+static unsigned g_shake;
+
+/* the backdrop shaken up and down for some frames (as that game's screen shakes when its boss lands) */
+void mod_stage_shake(unsigned frames)
+{
+	g_shake = frames;
+}
+
+void mod_stage_camera(int on, int x, int y)
+{
+	const unsigned which = mod_stage_chosen() == 2u ? 1u : 0u;
+	mod_stage_view *const view = &g_views[which];
+
+	g_views[1u - which].on = 0;
+	view->shake = g_shake ? ((g_shake & 2u) ? 3 : -3) : 0;
+	if (g_shake)
+		g_shake--;
+	if (getenv("TMNT_STAGE_LOG"))
+	{
+		static int count;
+
+		if (count++ % 600 == 0)
+			fprintf(stderr, "stage: wanted %d, loaded %d, the layer at %d, %d\n", on, g_files[which] != NULL, x, y);
+	}
+	view->on = on && g_files[which] != NULL;
+	view->x = x;
+	view->y = y;
+}
+
+/* the view of the stage being played (or chosen) */
+/* a picture of the stage's shown in its layers' place (1 or 2: Krustyland's cliff scene's), scrolled up so far, or
+   none (0); and everything darker by so many steps */
+void mod_stage_picture(int which, int scroll_y)
+{
+	mod_stage_view *const view = &g_views[mod_stage_chosen() == 2u ? 1u : 0u];
+
+	view->picture_on = which >= 1 && which <= 2 && view->picture[which - 1] ? which : 0;
+	view->picture_y = scroll_y;
+	if (!view->picture_on)
+		view->fade = 0;
+}
+
+void mod_stage_fade(int steps)
+{
+	g_views[mod_stage_chosen() == 2u ? 1u : 0u].fade = steps < 0 ? 0 : steps > 31 ? 31 : steps;
+}
+
+/* Krustyland's stage broken open after its boss (its pit's columns over layer B), or as it was */
+void mod_stage_pit(int on)
+{
+	uint8_t *layer = (uint8_t *)g_views[1].layer[1];
+
+	if (!g_pit.cells || !layer || (on != 0) == g_pit.on)
+		return;
+	if (!g_pit.kept && (g_pit.kept = (uint8_t *)malloc(2u * g_pit.columns * g_pit.rows)) == NULL)
+		return;
+	for (unsigned column = 0; column < g_pit.columns; column++)
+		for (unsigned row = 0; row < g_pit.rows; row++)
+		{
+			uint8_t *at = layer + 2u * ((size_t)row * (unsigned)g_views[1].width + g_pit.first + column);
+			uint8_t *kept = g_pit.kept + 2u * (column * g_pit.rows + row);
+
+			if (on)
+			{
+				memcpy(kept, at, 2u);
+				memcpy(at, g_pit.cells + 2u * (column * g_pit.rows + row), 2u);
+			}
+			else
+				memcpy(at, kept, 2u);
+		}
+	g_pit.on = on != 0;
+}
+
+const mod_stage_view *mod_stage(void)
+{
+	const unsigned which = mod_stage_chosen() == 2u ? 1u : 0u;
+
+	return g_files[which] ? &g_views[which] : NULL;
+}
+
+/* The backdrop's map's column at the board's screen's first (runtime/src/video.c, draw_stage_layer): the area's back
+   layer's place less 32, kept within the map */
+int mod_stage_scroll_x(const mod_stage_view *stage)
+{
+	const int wide = 8 * stage->width;
+
+	return stage->x - 32 < 0 ? 0 : stage->x - 32 > wide - 320 ? wide - 320 : stage->x - 32;
+}
+
+/* WIDE (the console version's): how far the backdrop's map goes past the board's 320 columns at its left and its
+   right now, for the sides the console shows (console/wide.c); 0 when not on the backdrop's map (a scene's picture:
+   the board's 320) */
+int mod_stage_room(int *left, int *right)
+{
+	const mod_stage_view *stage = mod_stage();
+
+	*left = *right = 0;
+	if (!stage || !stage->on)
+		return 0;
+	if (!stage->picture_on)
+	{
+		const int most = mod_simpsons_camera_most();    /* (the camera's furthest: past it, nothing of the stage) */
+		const int end = most >= 0 && most < 8 * stage->width - 320 ? most : 8 * stage->width - 320;
+
+		*left = mod_stage_scroll_x(stage);
+		*right = end - *left > 0 ? end - *left : 0;
+	}
+	return 1;
+}
+
+/* WIDE's sides now (console/wide.c sets them each frame; TMNT Arcade none): where the screen's edges are for what
+   comes in and goes off on the other game's stages */
+static int g_wide_left, g_wide_right;
+
+void mod_set_wide_sides(int left, int right)
+{
+	g_wide_left = left > 0 ? left : 0;
+	g_wide_right = right > 0 ? right : 0;
+}
+
+int mod_wide_left(void)
+{
+	return g_wide_left;
+}
+
+int mod_wide_right(void)
+{
+	return g_wide_right;
+}
+
+/* the floor of the stage being played: the cell 'row' rows below its floor's top line (the map's line 128) of the
+   column of 8 pixels 'column' across its map: 0xFF a wall, else the floor's height in eights; -1 where the stage
+   gives none */
+int mod_stage_floor(int column, int row)
+{
+	const mod_stage_view *view = mod_stage();
+
+	if (!view || !view->floor || row < 0 || row >= view->floor_rows)
+		return -1;
+	column = column < 0 ? 0 : column >= view->floor_columns ? view->floor_columns - 1 : column;
+	return view->floor[column * view->floor_rows + row];
+}

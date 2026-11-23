@@ -181,7 +181,7 @@ void scene_area_title(void)
 /* in a game's first area the intro, by its steps; else straight to its end */
 void area_title_intro(void)
 {
-	if (area != 0u || game_on == 0u)
+	if (area != 0u || game_on == 0u || mod_springfield())   /* MOD: the other game's stage has no story of this one's */
 	{
 		area_title_intro_end();
 		return;
@@ -312,7 +312,10 @@ void area_title_start_text(void)
 		return;
 	}
 	text = area_title_texts[stage];
-	ignored = start_typed_text_at_once(text);
+	if (mod_springfield())          /* MOD: the other game's stage's own title */
+		mod_springfield_title();
+	else
+		ignored = start_typed_text_at_once(text);
 	game_scene_timer = 0xB4u;
 	box_flags = 0xB7Fu;
 	offset_high_word = box_flags;
@@ -608,10 +611,10 @@ void play_frame(void)
 		scene_subsubstep = 0u;
 		return;
 	}
-	if (area_cleared == 0u || ((players_knocked_out | players_out_of_lives) & 0xFu) != 0u)
+	if (area_cleared == 0u || ((players_knocked_out | players_out_of_lives) & 0xFFu) != 0u)    /* MOD: players 5 to 8 too */
 		return;
 	scene = 5u;
-	scene_step = 0u;
+	scene_step = mod_springfield() ? 2u : 0u;  /* MOD: the other game's stage has its own end: on to the next at once */
 	scene_substep = 0u;
 	scene_subsubstep = 0u;
 }
@@ -748,6 +751,16 @@ void area_exit_next_area(void)
 	if (stage == 9u)
 	{
 		scene++;
+		scene_step = 0u;
+		return;
+	}
+	if (mod_springfield())          /* MOD: after the other game's first stage its second (when its data is there), and
+	                                   after that the turtle game's own from its first area */
+	{
+		mod_stage_choose(mod_stage_chosen() == 1u && mod_stage_count() > 2u ? 2u : 0u);
+		mod_music(0u);
+		area_cleared = 0u;
+		scene = 2u;
 		scene_step = 0u;
 		return;
 	}

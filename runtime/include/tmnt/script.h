@@ -21,7 +21,7 @@
  *      dip BANK SWITCH on|off          DIP switch 1-8 of bank 1-3 (MAME's SW1-SW3); the test mode is 3 3
  *      poke ADDRESS VALUE              writes a byte through the bus (hexadecimal address and value)
  *      end                             the run ends with this frame
- *    INPUT: coin1-coin4, service1-service4, and for players 1-4 leftN rightN upN downN attackN jumpN
+ *    INPUT: coin1-coin8, service1-service4, and for players 1-8 leftN rightN upN downN attackN jumpN (MOD: 5 to 8)
  */
 #ifndef TMNT_SCRIPT_H
 #define TMNT_SCRIPT_H

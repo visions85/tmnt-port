@@ -756,6 +756,7 @@ void pizza_wait(uint16_t on_right, uint32_t object)
 			OBJECT(object)->flags &= ~4u;
 			sound = 0x19u;
 			queue_sound(sound);
+			mod_pizza_taken(object);    /* MOD */
 			OBJECT(object)->routine++;
 		}
 		return;
@@ -778,6 +779,7 @@ void pizza_wait(uint16_t on_right, uint32_t object)
 		OBJECT(object)->flags &= ~4u;
 		sound = 0x19u;
 		queue_sound(sound);
+		mod_pizza_taken(object);    /* MOD */
 		OBJECT(object)->routine++;
 	}
 }

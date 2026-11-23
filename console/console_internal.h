@@ -38,6 +38,7 @@ enum
 	                          the area to start in, infinite lives */
 	PAGE_OPTIONS,          /* over BEST 10 PLAYERS' picture: the DIP switches, the region, the volume, its pages */
 	PAGE_VIDEO,            /* OPTIONS > VIDEO: the window's size, full screen, the pixels, WIDE */
+	PAGE_MOD,              /* MOD: OPTIONS > MOD: the stage, the cross-game enemies */
 	PAGE_SOUND_TEST,       /* OPTIONS > SOUND TEST: the songs by name, the effects, the voices */
 	PAGE_CONTROLS,         /* OPTIONS > CONTROLS: each player's keys and game controller buttons */
 	PAGE_LAN,              /* the menu's LAN (guideline 20, lan.c): HOST, JOIN, NAME, BACK, over the same picture */

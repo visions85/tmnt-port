@@ -26,6 +26,7 @@
 #include "tmnt/machine.h"
 
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #define JOIN_COIN_FRAMES    2      /* the coin held this long */
@@ -43,12 +44,12 @@
 #define SOUND_SILENCE       0xFFu
 
 console_state console = { .last_presser = 0 };
-int console_slot_of[CONSOLE_PLAYERS] = { -1, -1, -1, -1 };
+int console_slot_of[CONSOLE_PLAYERS] = { -1, -1, -1, -1, -1, -1, -1, -1 };
 int console_same_turtle = -1;
 int console_coins_put[CONSOLE_PLAYERS];
 
 console_settings_t console_settings = { .window_scale = 3, .pixels = PIXELS_SHARP, .volume = 5, .vsync = true,
-	.dsw = { TMNT_DSW1_DEFAULT, TMNT_DSW2_DEFAULT, TMNT_DSW3_DEFAULT } };
+	.dsw = { TMNT_DSW1_DEFAULT, TMNT_DSW2_DEFAULT, TMNT_DSW3_DEFAULT }, .cross_enemies = true };
 
 const char *const console_pixel_names[PIXELS_KINDS] = { "sharp", "smooth", "bilinear", "crt" };
 const char *const console_wide_names[WIDE_KINDS] = { "off", "16:9", "20:9", "16:10" };
@@ -59,15 +60,24 @@ static struct
 {
 	int frames;
 	bool coin;
-} joins[CONSOLE_PLAYERS] = { { -1, false }, { -1, false }, { -1, false }, { -1, false } };
+} joins[CONSOLE_PLAYERS] = { { -1, false }, { -1, false }, { -1, false }, { -1, false }, { -1, false }, { -1, false }, { -1, false },
+	{ -1, false } };
 
 static uint8_t controls_last[CONSOLE_PLAYERS];    /* each player's controls at the last frame */
 static void level_select_frame(void);
 static bool arcade_test;                          /* console_arcade_test */
 
+void console_mod_settings(void)
+{
+	mod_set_cross_enemies(console_settings.cross_enemies);
+	if (!getenv("TMNT_STAGE"))
+		mod_stage_choose((unsigned)console_settings.mod_stage);
+}
+
 void console_arcade_test(void)
 {
 	arcade_test = true;
+	mod_select_fixed(false);    /* (MOD: the arcade's own choice on its coin's screen) */
 	console.powered_on = true;
 }
 
@@ -96,6 +106,8 @@ void console_power_on(bool lan_game)
 	wide_turtles_power_on();
 	modes_power_on();
 	draw_power_on();
+	mod_select_fixed(true);    /* MOD: the characters from the choice, the stage from OPTIONS > MOD */
+	console_mod_settings();
 }
 
 /* ---- the DIP switches and the lives ---- */
@@ -138,7 +150,7 @@ static bool start_open(int slot)
 {
 	if (console.ronin && console.page == PAGE_GAME && console_slot_of[console.chooser] != slot)
 		return false;    /* (RONIN: its one player alone, the other boxes' lines cleared) */
-	if (PLAYER(PLAYER_ADDRESS(slot))->lives != 0u)
+	if (PLAYER(SEAT_RECORD(slot))->lives != 0u)
 		return true;
 	return console.mode != MODE_SPLINTER_WAY
 		|| console_coins_put[slot] <= (console.boss_rush ? BOSS_RUSH_CONTINUES : SPLINTER_WAY_CONTINUES);
@@ -147,7 +159,7 @@ static bool start_open(int slot)
 /* ---- COINS (players' issue 17) ---- */
 
 static bool coin_starts[CONSOLE_PLAYERS];    /* this frame's coins (console_coin): their players' START, with a credit */
-static int coin_frames[CONSOLE_PLAYERS] = { -1, -1, -1, -1 };    /* a playing turtle's coin going in: its lives more */
+static int coin_frames[CONSOLE_PLAYERS] = { -1, -1, -1, -1, -1, -1, -1, -1 };    /* a playing turtle's coin going in: its lives more */
 
 bool console_coins_on(void)
 {
@@ -162,7 +174,7 @@ void console_coin(int player)
 		return;
 	slot = console_slot_of[player];
 	if (console.page == PAGE_GAME && slot >= 0 && (players_in_play & (1u << slot)) != 0u
-		&& PLAYER(PLAYER_ADDRESS(slot))->lives != 0u)
+		&& PLAYER(SEAT_RECORD(slot))->lives != 0u)
 	{
 		if (coin_frames[slot] < 0)
 			coin_frames[slot] = 0;    /* (his turtle playing: the coin's lives, as at the cabinet) */
@@ -184,7 +196,7 @@ static uint8_t coin_gated_starts(uint8_t starts)
 		if (coin_starts[player])
 			starts |= (uint8_t)(1u << player);
 		else if (console_coins_on() && console.page == PAGE_GAME && (starts & (1u << player))
-			&& (slot < 0 || PLAYER(PLAYER_ADDRESS(slot))->lives == 0u))
+			&& (slot < 0 || PLAYER(SEAT_RECORD(slot))->lives == 0u))
 			starts &= (uint8_t)~(1u << player);
 	}
 	return starts;
@@ -192,7 +204,7 @@ static uint8_t coin_gated_starts(uint8_t starts)
 
 void console_join(int slot)
 {
-	const bool coin = PLAYER(PLAYER_ADDRESS(slot))->lives == 0u;
+	const bool coin = PLAYER(SEAT_RECORD(slot))->lives == 0u;
 
 	if (slot < 0 || slot >= CONSOLE_PLAYERS || joins[slot].frames >= 0 || !start_open(slot))
 		return;
@@ -218,30 +230,35 @@ static bool turtle_change_allowed(void)
 	return !console.ronin && !console.boss_rush && console_same_turtle < 0;
 }
 
-/* Whether 'player' may move to 'slot' */
-static bool slot_free_for(int player, int slot)
+/* MOD: whether 'player' may take 'character' (of the mod's eight: its turtles and the other game's family): no other
+   player plays it, comes in on it, or waits with lives on it */
+static bool character_free_for(int player, int character)
 {
-	if (((players_in_play | players_joining) & (1u << slot)) != 0u || joins[slot].frames >= 0)
-		return false;
 	for (int other = 0; other < CONSOLE_PLAYERS; other++)
-		if (other != player && console_slot_of[other] == slot)
+		if (other != player && mod_player_character[other] == character
+			&& (((players_in_play | players_joining) & (1u << other)) != 0u || joins[other].frames >= 0
+				|| PLAYER(SEAT_RECORD(other))->lives != 0u))
 			return false;
 	return true;
 }
 
-/* 'slot', or the next free one for 'player' in the direction 'by' (+1, -1); -1 for none */
-static int free_slot_for(int player, int slot, int by)
+/* 'character', or the next free one for 'player' in the direction 'by' (+1, -1); -1 for none */
+static int free_character_for(int player, int character, int by)
 {
-	for (int tries = 0; tries < CONSOLE_PLAYERS; tries++, slot = (slot + by + CONSOLE_PLAYERS) % CONSOLE_PLAYERS)
-		if (slot_free_for(player, slot))
-			return slot;
+	const int count = mod_character_count();
+
+	for (int tries = 0; tries < count; tries++, character = (character + by + count) % count)
+		if (character_free_for(player, character))
+			return character;
 	return -1;
 }
 
-/* A frame of 'player''s turtle change: his controls newly pressed ('fresh') and his START */
+/* A frame of 'player''s change (MOD: of his character, on his own seat): his controls newly pressed ('fresh') and his
+   START */
 static void turtle_change_frame(int player, uint8_t fresh, bool start)
 {
-	int turtle = console.turtle_change[player] - 1;
+	const int count = mod_character_count();
+	int character = console.turtle_change[player] - 1;
 
 	if (fresh & TMNT_JUMP)
 	{
@@ -252,65 +269,54 @@ static void turtle_change_frame(int player, uint8_t fresh, bool start)
 	{
 		const int by = (fresh & TMNT_LEFT) ? -1 : 1;
 
-		turtle = free_slot_for(player, (turtle + by + CONSOLE_PLAYERS) % CONSOLE_PLAYERS, by);
+		character = free_character_for(player, (character + by + count) % count, by);
 	}
-	else if (!slot_free_for(player, turtle))
-		turtle = free_slot_for(player, turtle, 1);    /* (another player came in on it meanwhile) */
-	if (turtle < 0)
+	else if (!character_free_for(player, character))
+		character = free_character_for(player, character, 1);    /* (another player came in on it meanwhile) */
+	if (character < 0)
 	{
 		console.turtle_change[player] = 0;
 		return;
 	}
 	if ((fresh & TMNT_ATTACK) || start)
 	{
-		const int old = console_slot_of[player];
-
 		console.turtle_change[player] = 0;
-		if (turtle != old)
-		{
-			console_coins_put[turtle] = console_coins_put[old];    /* (his continues go with him) */
-			console_coins_put[old] = 0;
-			console_slot_of[player] = turtle;
-		}
-		console_join(turtle);
+		mod_set_player_character((unsigned)player, (unsigned)character);
+		console_slot_of[player] = player;
+		console_join(player);
 		return;
 	}
-	console.turtle_change[player] = turtle + 1;
+	console.turtle_change[player] = character + 1;
 }
 
-/* A START in a game: the player on his slot (the first free one when he has none), unless his turtle plays; with
-   no lives left, his turtle chosen again first (turtle_change_frame) */
+/* A START in a game: the player on his own seat (MOD: the mod's seats are the players'), unless he plays; with no
+   lives left, his character chosen again first (turtle_change_frame) */
 static void start_pressed(int player)
 {
 	int slot = console_slot_of[player];
 
 	if (game_state != GAME_STATE_GAME || (console.ronin && slot < 0))
 		return;    /* (RONIN: its one player alone) */
-	if (slot >= 0 && PLAYER(PLAYER_ADDRESS(slot))->lives == 0u && turtle_change_allowed() && start_open(slot)
+	if (slot >= 0 && PLAYER(SEAT_RECORD(slot))->lives == 0u && turtle_change_allowed() && start_open(slot)
 		&& (players_in_play & (1u << slot)) == 0u && (players_joining & (1u << slot)) == 0u && joins[slot].frames < 0)
 	{
-		const int first = free_slot_for(player, slot, 1);
+		const int first = free_character_for(player, (int)mod_player_character[player], 1);
 
 		if (first >= 0)
 		{
-			console.turtle_change[player] = first + 1;    /* (a continue: his turtle chosen again) */
+			console.turtle_change[player] = first + 1;    /* (a continue: his character chosen again) */
 			return;
 		}
 	}
 	if (slot < 0)
 	{
-		for (int free_slot = 0; free_slot < CONSOLE_PLAYERS && slot < 0; free_slot++)
-		{
-			bool taken = (players_in_play & (1u << free_slot)) != 0u || joins[free_slot].frames >= 0;
+		const int character = free_character_for(player, (int)mod_player_character[player], 1);
 
-			for (int other = 0; other < CONSOLE_PLAYERS; other++)
-				taken = taken || console_slot_of[other] == free_slot;
-			if (!taken)
-				slot = free_slot;
-		}
-		if (slot < 0)
-			return;
+		if (character < 0)
+			return;    /* (every character played) */
+		slot = player;
 		console_slot_of[player] = slot;
+		mod_set_player_character((unsigned)player, (unsigned)character);    /* (MOD: his last, or the next free one) */
 	}
 	if ((players_in_play & (1u << slot)) != 0u || (players_joining & (1u << slot)) != 0u)
 		return;
@@ -319,8 +325,8 @@ static void start_pressed(int player)
 
 void console_controls(const uint8_t pressed[CONSOLE_PLAYERS], uint8_t starts)
 {
-	uint8_t slots[CONSOLE_PLAYERS] = { 0, 0, 0, 0 };
-	uint8_t coins = 0;
+	uint8_t slots[CONSOLE_PLAYERS] = { 0 };
+	uint8_t coins = 0, coins_2 = 0;    /* (MOD: 1 to 4's coins, and 5 to 8's: tmnt_board.coins_2) */
 
 	console_keep_sprites();
 	level_select_frame();
@@ -387,7 +393,7 @@ void console_controls(const uint8_t pressed[CONSOLE_PLAYERS], uint8_t starts)
 		if (frame < 0)
 			continue;
 		if (joins[slot].coin && frame < JOIN_COIN_FRAMES)
-			coins |= (uint8_t)(TMNT_COIN1 << slot);
+			*(slot < 4 ? &coins : &coins_2) |= (uint8_t)(TMNT_COIN1 << (slot & 3));
 		if (frame < JOIN_ATTACK_FROM)
 			slots[slot] &= (uint8_t)~(TMNT_ATTACK | TMNT_JUMP);    /* (let go, for the attack's press to be new) */
 		else if (frame < JOIN_ATTACK_FROM + JOIN_ATTACK_FRAMES)
@@ -400,7 +406,7 @@ void console_controls(const uint8_t pressed[CONSOLE_PLAYERS], uint8_t starts)
 		if (coin_frames[slot] < 0)
 			continue;
 		if (coin_frames[slot] < JOIN_COIN_FRAMES)
-			coins |= (uint8_t)(TMNT_COIN1 << slot);
+			*(slot < 4 ? &coins : &coins_2) |= (uint8_t)(TMNT_COIN1 << (slot & 3));
 		if (++coin_frames[slot] >= JOIN_FRAMES)
 			coin_frames[slot] = -1;
 	}
@@ -408,6 +414,7 @@ void console_controls(const uint8_t pressed[CONSOLE_PLAYERS], uint8_t starts)
 	for (int slot = 0; slot < CONSOLE_PLAYERS; slot++)
 		tmnt_board.players[slot] = (uint8_t)~slots[slot];
 	tmnt_board.coins = (uint8_t)~coins;
+	tmnt_board.coins_2 = (uint8_t)~coins_2;
 	boss_rush_frame();    /* (BOSS RUSH's crossing: its turtles' controls over the players') */
 }
 
@@ -435,6 +442,7 @@ void console_back_to_lan_page(void)
 		console.player_pressed[slot] = 0;
 	}
 	tmnt_board.coins = 0xFFu;
+	tmnt_board.coins_2 = 0xFFu;
 	console.pressed = 0;
 	if (console.page == PAGE_GAME)
 	{
@@ -536,9 +544,9 @@ static void level_select_frame(void)
 		console.level_pending = false;
 	}
 	for (int slot = 0; slot < CONSOLE_PLAYERS && console.infinite_lives && console.level_select; slot++)
-		if ((players_in_play & (1u << slot)) != 0u && PLAYER(PLAYER_ADDRESS(slot))->lives < SPLINTER_WAY_LIVES)
+		if ((players_in_play & (1u << slot)) != 0u && PLAYER(SEAT_RECORD(slot))->lives < SPLINTER_WAY_LIVES)
 		{
-			PLAYER(PLAYER_ADDRESS(slot))->lives = SPLINTER_WAY_LIVES;
+			PLAYER(SEAT_RECORD(slot))->lives = SPLINTER_WAY_LIVES;
 			players_credited |= (uint8_t)(1u << slot);
 		}
 	/* HEALTH INFINITE: each turtle in play with its health full before every frame, as turtle_refill_health leaves it.
@@ -593,6 +601,17 @@ void run_attract(void)
 		}
 		pressed = 0;
 		memset(player_pressed, 0, sizeof(player_pressed));
+	}
+	{
+		static bool mod_applied;    /* MOD: the characters from the choice, the stage from OPTIONS > MOD (not in
+		                               the arcade's own test, console_arcade_test) */
+
+		if (!mod_applied)
+		{
+			mod_applied = true;
+			mod_select_fixed(!arcade_test);
+			console_mod_settings();
+		}
 	}
 	if (!console.powered_on)
 	{
@@ -712,7 +731,8 @@ static void press_start_still(uint8_t player_message, uint32_t player, uint32_t 
    game's play as OPTIONS > VIDEO > PRESS START says (a LAN game's, the game's own: the devices' boards the same) */
 void message_insert_coin(uint8_t player_message, uint32_t player, uint32_t *p_colour, uint32_t *p_text_number)
 {
-	const int slot = (int)((player - PLAYER_ADDRESS(0)) / 8u) & 3;
+	/* (MOD: 5 to 8's records in the second bank) */
+	const int slot = (int)((((player - PLAYER_ADDRESS(0)) & ~SEAT_BANK) / 8u) & 3u) + (player >= PLAYER_ADDRESS(0) + SEAT_BANK ? 4 : 0);
 	const int kind = console.page != PAGE_GAME || scene == SCENE_CONTINUE || console_lan_playing()
 		? PRESS_START_BLINK : console_settings.press_start;
 
@@ -833,7 +853,8 @@ void console_restart_game(void)
 {
 	for (int player = 0; player < CONSOLE_PLAYERS; player++)
 	{
-		console.choice_turtle[player] = console_slot_of[player];
+		/* (MOD: the character he plays) */
+		console.choice_turtle[player] = console_slot_of[player] >= 0 ? (int)mod_player_character[console_slot_of[player]] : -1;
 		console.choice_picked[player] = console_slot_of[player] >= 0;
 	}
 	console_quit_game();
@@ -849,7 +870,9 @@ void console_controls_held(const uint8_t pressed[CONSOLE_PLAYERS])
 void console_describe(char *text, size_t size)
 {
 	static const char *const pages[] = { "presentation", "attract", "menu", "splinter way", "level select", "options",
-		"video", "sound test", "controls", "lan", "lan name", "lan rooms", "lan room", "choice", "starting", "game" };
+		"video", "mod", "sound test", "controls", "lan", "lan name", "lan rooms", "lan room", "choice", "starting", "game" };
+
+	size_t length;
 
 	snprintf(text, size, "page %s, mode %s, turtle %d, slots %d %d %d %d, coins %d %d %d %d, lives %X, area %u, difficulty %u%s%s%s%s%s",
 		pages[console.page],
@@ -859,4 +882,9 @@ void console_describe(char *text, size_t size)
 		console.level_select ? (console.infinite_lives ? ", level select, infinite lives" : ", level select") : "",
 		console.level_select && console.infinite_health ? ", infinite health" : "",
 		console.level_select && console.original_turtles ? ", original turtles" : "", console_same_turtle >= 0 ? ", same turtle" : "", console.ronin ? ", ronin" : console.boss_rush ? (console.rush_crossing ? ", boss rush, crossing" : ", boss rush") : "");
+	length = strlen(text);
+	if (length < size)    /* (MOD: its settings, and players 5 to 8's slots) */
+		snprintf(text + length, size - length, ", slots 5-8 %d %d %d %d, stage %u, cross-game enemies %s", console_slot_of[4],
+			console_slot_of[5], console_slot_of[6], console_slot_of[7], mod_stage_chosen(), mod_goons_wanted() ? "on"
+			: mod_foot_wanted() ? "foot only" : "off");
 }

@@ -279,6 +279,7 @@ void vblank_interrupt(void)
 	{
 		update_coins();
 		bank_bits = add_credit_lives();
+		mod_seats_credits();    /* MOD: players 5 to 8's coins, credits and lives */
 	}
 	run_palette_requests((uint16_t)bank_bits);
 	step_palette_effects();
@@ -340,6 +341,7 @@ uint32_t read_inputs(uint32_t kept_bits)
 	io_write8(TILES_106401, kept_bits);
 	kept_bits = (kept_bits & ~0xFFFFu) | ((uint16_t)kept_bits >> 8);
 	io_write8(TILES_106403, kept_bits);
+	mod_seats_read_inputs();        /* MOD: players 5 to 8's, and their coins */
 	return kept_bits;
 }
 
@@ -599,17 +601,22 @@ void check_starts(void)
 	uint32_t inputs = 0, player = 0;
 	uint8_t t1 = 0;
 
+	mod_choose_characters();    /* MOD */
 	scratch_byte = 0u;
 	player_number = 0u;
 	player = PLAYER_ADDRESS(0);
 	inputs = player_inputs_ADDRESS;
 	do
 	{
-		if (PLAYER(player)->lives != 0u && (player_inputs(player_number) & 0x30u) != 0u && (player_inputs_last_frame(player_number) & 0x30u) == 0u)
+		/* (MOD: the eight seats, players 5 to 8's in the second bank) */
+		const uint32_t bank = SEAT_BANK_OF(player_number);
+
+		player = SEAT_RECORD(player_number);
+		if (PLAYER(player)->lives != 0u && (RAM8(player_inputs_ADDRESS + bank + (player_number & 3u)) & 0x30u) != 0u
+			&& (RAM8(player_inputs_last_frame_ADDRESS + bank + (player_number & 3u)) & 0x30u) == 0u)
 			scratch_byte |= shl32(1u, (int)(player_number & 7u));
 		player_number = (uint8_t)(player_number + 1u);
-		player += 8u;
-	} while (player_number < 4u);
+	} while (player_number < SEATS);
 	t1 = scratch_byte;
 	players = t1;
 	if (t1 != 0u)
@@ -631,22 +638,27 @@ void check_joins(void)
 
 	if (game_on == 0u)
 		return;
+	mod_choose_characters();    /* MOD */
 	scratch_byte = 0u;
 	player_number = 0u;
 	player = PLAYER_ADDRESS(0);
 	inputs = player_inputs_ADDRESS;
 	do
 	{
+		/* (MOD: the eight seats, players 5 to 8's in the second bank) */
+		const uint32_t bank = SEAT_BANK_OF(player_number);
+
+		player = SEAT_RECORD(player_number);
 		if ((players_in_play & shl32(1u, (int)(player_number & 7u))) == 0u)
 		{
 			lives = PLAYER(player)->lives;
 			screen_x_high = lives;
-			if (lives != 0u && (player_inputs(player_number) & 0x30u) != 0u && (player_inputs_last_frame(player_number) & 0x30u) == 0u)
+			if (lives != 0u && (RAM8(player_inputs_ADDRESS + bank + (player_number & 3u)) & 0x30u) != 0u
+				&& (RAM8(player_inputs_last_frame_ADDRESS + bank + (player_number & 3u)) & 0x30u) == 0u)
 				scratch_byte |= shl32(1u, (int)(player_number & 7u));
 		}
 		player_number = (uint8_t)(player_number + 1u);
-		player += 8u;
-	} while (player_number < 4u);
+	} while (player_number < SEATS);
 	t1 = scratch_byte;
 	players = t1;
 	if (t1 != 0u)
@@ -820,7 +832,10 @@ void join_players(void)
 		use_life_player_3();
 	if ((players_joining & 8u) != 0u)
 		use_life_player_4();
-	box_flags = (uint16_t)(0xB00u | players_joining);
+	for (unsigned seat = 4; seat < SEATS; seat++)      /* MOD: players 5 to 8 */
+		if ((players_joining & (1u << seat)) != 0u)
+			use_life((uint8_t)seat, SEAT_RECORD(seat));
+	box_flags = (uint16_t)(0xB00u | (players_joining & 0xFu));     /* (MOD: the four's boxes: bits 4 and 5 are flags here) */
 	box_flags = (uint16_t)(box_flags | 0x30u);
 	draw_player_boxes(box_flags, &ignored, &ignored_2, &ignored_3);
 	players_joining = 0u;
@@ -843,9 +858,12 @@ void respawn_players(void)
 		use_life_player_3();
 	if ((players_knocked_out & 8u) != 0u)
 		use_life_player_4();
+	for (unsigned seat = 4; seat < SEATS; seat++)      /* MOD: players 5 to 8 */
+		if ((players_knocked_out & (1u << seat)) != 0u)
+			use_life((uint8_t)seat, SEAT_RECORD(seat));
 	players = players_in_play & players_knocked_out;
 	turtle_respawn(players);
-	box_flags = (uint16_t)(0xB00u | players_knocked_out);
+	box_flags = (uint16_t)(0xB00u | (players_knocked_out & 0xFu)); /* (MOD: the four's boxes: bits 4 and 5 are flags here) */
 	box_flags = (uint16_t)(box_flags | 0x30u);
 	draw_player_boxes(box_flags, &ignored, &ignored_2, &ignored_3);
 	players_knocked_out = 0u;

@@ -48,6 +48,15 @@ void CONSOLE_ORIGINAL(spawn_enemies)(void)
 	if ((int8_t)SPAWN_DIRECTION(directions)->y < 0)
 		y_step = (uint16_t)(0u - y_step);
 	spawn_y += (int16_t)y_step;
+	if (!mod_springfield())         /* MOD: the other game's enemies on this area, on their own timing, from the sides */
+		mod_turtle_arrivals(SPAWN_RECORD(spawn_next)->x == 0xFFFFu);
+	if (!mod_springfield())         /* MOD: and the things to pick up that lie in its stages, met as the screen moves on */
+		mod_things_placed(SPAWN_RECORD(spawn_next)->x == 0xFFFFu);
+	if (mod_springfield())          /* MOD: the other game's stage has its own enemies, and none of this area's things */
+	{
+		mod_springfield_spawns();
+		return;
+	}
 	spawn_record = spawn_next;
 	if (SPAWN_RECORD(spawn_record)->x == 0xFFFFu || (int16_t)(spawn_x >> 8) < (int16_t)SPAWN_RECORD(spawn_record)->x)
 		return;

@@ -221,7 +221,11 @@ void start_layers_building(void)
 		if (floor_place >= OBJECT_ADDRESS(0))
 			break;
 	}
+	mod_springfield_floor();        /* MOD: the other game's stage's street in its place, when that is played */
+	if (mod_springfield())
+		mod_boss_reset();       /* MOD: and its boss's colours and its arena's lights as they were */
 	start_scroll_segment();
+	mod_simpsons_stage_start();     /* MOD: the other game's stage's camera at its start, the layer with it */
 	load_layer_b();
 	tile_place = TILE_RAM + 0x4000u;
 	draw_whole_layer(tile_place);
@@ -843,7 +847,8 @@ void update_area_layers(void)
 	else
 	{
 		hurry_time++;
-		if (enemies_on_screen >= 3u)
+		/* MOD: the mod's enemies count too; the other game's stage has no arrow */
+		if (enemies_on_screen + mod_enemies_about() >= 3u || mod_springfield())
 		{
 			hurry_time = 0u;
 			OBJECT(OBJECT_ADDRESS(49))->flags = 0u;
@@ -869,7 +874,7 @@ void update_area_layers(void)
 				animation = hurry_arrow_down_animation_ADDRESS;
 			set_animation(0u, object, animation);
 		}
-		if (enemies_on_screen != 0u)
+		if (enemies_on_screen + mod_enemies_about() != 0u)
 		{
 			hurry_time = 0x100u;
 			return;
@@ -925,7 +930,7 @@ void update_layers_building(uint16_t on_right)
 	draw_new_row_and_column();
 	save_layer_b();
 	set_layers_scroll();
-	if (floor_end_walled != 0u || LAYER(LAYER_B)->x < 0x3C000u)
+	if (floor_end_walled != 0u || LAYER(LAYER_B)->x < 0x3C000u || mod_springfield())        /* MOD: (no building's end there) */
 		return;
 	wall_column = floor_map_ADDRESS + 0x24u;
 	columns_left = 0xCu;

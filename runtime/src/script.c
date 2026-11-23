@@ -30,7 +30,8 @@ enum
 	ACTION_END
 };
 
-/* The controls: their port (0 the coins and service buttons, 1-4 the players) and bit, active low */
+/* The controls: their port (0 the coins and service buttons, 1-8 the players, 9 the coins of 5 to 8) and bit,
+   active low */
 typedef struct control
 {
 	const char *name;
@@ -50,7 +51,17 @@ static const control controls[] =
 	{ "left3", 3, TMNT_LEFT }, { "right3", 3, TMNT_RIGHT }, { "up3", 3, TMNT_UP }, { "down3", 3, TMNT_DOWN },
 	{ "attack3", 3, TMNT_ATTACK }, { "jump3", 3, TMNT_JUMP },
 	{ "left4", 4, TMNT_LEFT }, { "right4", 4, TMNT_RIGHT }, { "up4", 4, TMNT_UP }, { "down4", 4, TMNT_DOWN },
-	{ "attack4", 4, TMNT_ATTACK }, { "jump4", 4, TMNT_JUMP }
+	{ "attack4", 4, TMNT_ATTACK }, { "jump4", 4, TMNT_JUMP },
+	/* MOD: players 5 to 8, and their coins (port 9) */
+	{ "left5", 5, TMNT_LEFT }, { "right5", 5, TMNT_RIGHT }, { "up5", 5, TMNT_UP }, { "down5", 5, TMNT_DOWN },
+	{ "attack5", 5, TMNT_ATTACK }, { "jump5", 5, TMNT_JUMP },
+	{ "left6", 6, TMNT_LEFT }, { "right6", 6, TMNT_RIGHT }, { "up6", 6, TMNT_UP }, { "down6", 6, TMNT_DOWN },
+	{ "attack6", 6, TMNT_ATTACK }, { "jump6", 6, TMNT_JUMP },
+	{ "left7", 7, TMNT_LEFT }, { "right7", 7, TMNT_RIGHT }, { "up7", 7, TMNT_UP }, { "down7", 7, TMNT_DOWN },
+	{ "attack7", 7, TMNT_ATTACK }, { "jump7", 7, TMNT_JUMP },
+	{ "left8", 8, TMNT_LEFT }, { "right8", 8, TMNT_RIGHT }, { "up8", 8, TMNT_UP }, { "down8", 8, TMNT_DOWN },
+	{ "attack8", 8, TMNT_ATTACK }, { "jump8", 8, TMNT_JUMP },
+	{ "coin5", 9, TMNT_COIN1 }, { "coin6", 9, TMNT_COIN2 }, { "coin7", 9, TMNT_COIN3 }, { "coin8", 9, TMNT_COIN4 }
 };
 #define CONTROL_COUNT (sizeof(controls) / sizeof(controls[0]))
 
@@ -77,7 +88,7 @@ struct tmnt_script
 
 static uint8_t *control_port(int port)
 {
-	return port == 0 ? &tmnt_board.coins : &tmnt_board.players[port - 1];
+	return port == 0 ? &tmnt_board.coins : port == 9 ? &tmnt_board.coins_2 : &tmnt_board.players[port - 1];
 }
 
 static void set_control(int index, bool pressed)

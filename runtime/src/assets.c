@@ -476,6 +476,54 @@ static int read_program_data(const char *folder)
 		ok = read_sections(&g_program, text, path);
 		free(text);
 	}
+	/* MOD: the extra characters' data, one piece at MOD_DATA, their cells and their palette rows; all optional */
+	if (ok)
+	{
+		char full[1024];
+		size_t size = 0;
+		uint8_t *data;
+
+		snprintf(full, sizeof(full), "%s/simpsons/data.bin", folder);
+		if ((data = (uint8_t *)read_file(full, &size)) != NULL)
+		{
+			piece *extra;
+
+			g_program.pieces = realloc(g_program.pieces, (g_program.count + 1) * sizeof(*g_program.pieces));
+			extra = &g_program.pieces[g_program.count++];
+			memset(extra, 0, sizeof(*extra));
+			extra->name = "simpsons_data";
+			extra->group = "simpsons";
+			extra->address = MOD_DATA;
+			extra->data = data;
+			extra->size = size;
+			extra->texted = 1;
+			mod_sound_load(folder);
+			mod_stage_load(folder);         /* (a trial: the other game's first stage's backdrop) */
+			mod_hud_load(folder);           /* (that game's players' panels) */
+			snprintf(full, sizeof(full), "%s/simpsons/sprites.bin", folder);
+			if ((data = (uint8_t *)read_file(full, &size)) != NULL)
+			{
+				memcpy(mod_sprites, data, size < sizeof(mod_sprites) ? size : sizeof(mod_sprites));
+				free(data);
+			}
+			memset(mod_pages, 0, sizeof(mod_pages));
+			snprintf(full, sizeof(full), "%s/simpsons/pages.bin", folder);
+			if ((data = (uint8_t *)read_file(full, &size)) != NULL)
+			{
+				memcpy(mod_pages, data, size < sizeof(mod_pages) ? size : sizeof(mod_pages));
+				free(data);
+			}
+			snprintf(full, sizeof(full), "%s/simpsons/palette.bin", folder);
+			if ((data = (uint8_t *)read_file(full, &size)) != NULL)
+			{
+				if (size > sizeof(mod_palette))
+					size = sizeof(mod_palette);
+				memcpy(mod_palette, data, size);
+				mod_palette_rows = (int)(size / 32u);
+				free(data);
+			}
+		}
+	}
 	qsort(g_program.pieces, g_program.count, sizeof(*g_program.pieces), by_address);
 	/* the pieces the other way round: a big-endian value of the program's is a value of the host's there */
 	for (size_t index = 0; index < g_program.count && ok; index++)

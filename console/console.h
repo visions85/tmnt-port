@@ -26,7 +26,10 @@
 extern "C" {
 #endif
 
-#define CONSOLE_PLAYERS 4
+/* MOD: eight players, each on a seat of his own (seats 5 to 8 the mod's: src/system/mod_seats.c); the board's four
+   turtles and boxes as before */
+#define CONSOLE_PLAYERS 8
+#define CONSOLE_TURTLES 4
 
 /* Sets the console up, after game_reset and before the program runs: the DIP switches of the settings on the
    board, and the overlay's letters (Kenney Mini, font.bmp in 'folder', with its separator; NULL: the current
@@ -151,7 +154,7 @@ enum
 	CONTROL_START,
 	CONTROLS
 };
-#define CONTROL_PLAYERS 4
+#define CONTROL_PLAYERS 8    /* (MOD: eight players; 5 to 8 with no keys of their own, their game controllers) */
 
 /* CONTROLS on screen: where, in the picture's pixels, the pictures of 'control''s keys and button go (their top
    left; false when the page is not shown): the first key's there, the second's and the game controller button's
@@ -212,6 +215,11 @@ typedef struct
 	bool coins;            /* OPTIONS > COINS: the ARCADE game with coins (console_coins_on); off, free play */
 	uint8_t dsw[3];        /* the DIP switches as the board has them (active low), tmnt/machine.h */
 	char name[CONSOLE_NAME_LENGTH + 1];    /* LAN > NAME: this device's player's, as the rooms show it */
+	int mod_stage;         /* MOD: OPTIONS > MOD > STAGE: 0 the turtles' stages, 1 Springfield, 2 Krustyland */
+	bool cross_enemies;    /* MOD: OPTIONS > MOD > CROSS-GAME ENEMIES: the other game's enemies on the turtles'
+	                          stages, the Foot soldiers on the other game's */
+	bool minimal_hud;      /* MOD: OPTIONS > MOD > HUD MINIMAL: eight players' boxes the compact row in WIDE too (FULL:
+	                          the compact row in 4:3 alone; in WIDE one row across the window, with their icons) */
 	bool changed;
 } console_settings_t;
 
@@ -228,6 +236,9 @@ int console_wide_hidden_right(void);
 
 /* The port calls it before each frame: WIDE's sides and the layers' maps' ends onto the video */
 void console_wide_frame(void);
+
+/* MOD: OPTIONS > MOD's settings onto the game (the stage unless TMNT_STAGE chooses it, for tests) */
+void console_mod_settings(void);
 
 /* The names the settings file gives the pixels' kinds and WIDE's */
 extern const char *const console_pixel_names[PIXELS_KINDS];

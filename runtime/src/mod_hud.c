@@ -1,0 +1,150 @@
+/**
+ *    Name:        mod_hud.c
+ *    Description: MOD: the other game's players' panels, for the players whose characters are that game's
+ *
+ *    A player's box at the top of the screen is the turtle game's for a turtle, and the other game's panel for one
+ *    of that game's characters, each seat by its own character, on every stage. mod/tools/simphud.py converts the
+ *    panel's pieces from the player's ROM set into hud.bin (its colours, tiles and pictures, the gauge's steps, the
+ *    big and small digits); the game says each frame what a seat's panel shows (src/system/mod_select.c, mod_hud_frame);
+ *    the video leaves the turtle game's box out of that seat's columns and draws the panel there (video.c).
+ */
+#include "game/data.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static uint8_t *g_file;
+static mod_hud_data g_hud;
+static uint16_t g_cells[8][MOD_HUD_ROWS * MOD_HUD_COLUMNS];     /* (MOD: eight seats) */
+static uint8_t g_seats;
+static int g_compact;           /* (MOD: the compact row of eight boxes) */
+static uint32_t g_compact_cells[8][MOD_COMPACT_ROWS * MOD_COMPACT_COLUMNS];
+
+void mod_hud_load(const char *folder)
+{
+	char path[1024];
+	FILE *file;
+	long size;
+	const uint8_t *at;
+
+	if (g_file || !folder)
+		return;
+	snprintf(path, sizeof(path), "%s/simpsons/hud.bin", folder);
+	file = fopen(path, "rb");
+	if (!file)
+		return;
+	fseek(file, 0, SEEK_END);
+	size = ftell(file);
+	fseek(file, 0, SEEK_SET);
+	g_file = (uint8_t *)malloc((size_t)(size > 0 ? size : 1));
+	if (!g_file || size < 200 || fread(g_file, 1, (size_t)size, file) != (size_t)size || memcmp(g_file, "HUD1", 4) != 0)
+		goto bad;
+	fclose(file);
+	file = NULL;
+	g_hud.palette = g_file + 4;
+	at = g_hud.palette + 3 * 16 * MOD_HUD_COLOUR_ROWS;
+	g_hud.tiles = at[0] << 8 | at[1];
+	g_hud.cells = at + 2;
+	at = g_hud.cells + 64 * g_hud.tiles;
+	for (int number = 0; number < MOD_HUD_PICTURES; number++)
+	{
+		if (at + 4 > g_file + size)
+			goto bad;
+		g_hud.picture[number] = at;
+		at += 4 + 2 * at[2] * at[3];
+	}
+	g_hud.steps = at;
+	g_hud.big = at + 4 * 9;
+	g_hud.small = g_hud.big + 4 * 11;
+	if (g_hud.small + 2 * 10 > g_file + size)
+		goto bad;
+	at = g_hud.small + 2 * 10;      /* (the gauge's colour's steps, when there) */
+	if (at + 2 <= g_file + size && at[0] > 0 && at + 2 + 3 * MOD_HUD_COLOUR_ROWS * at[0] <= g_file + size)
+	{
+		g_hud.pulse_steps = at[0];
+		g_hud.pulse_delay = at[1];
+		g_hud.pulse = at + 2;
+	}
+	return;
+bad:
+	if (file)
+		fclose(file);
+	free(g_file);
+	g_file = NULL;
+}
+
+const mod_hud_data *mod_hud(void)
+{
+	return g_file ? &g_hud : NULL;
+}
+
+/* the game's side, each frame: a seat's panel, its cells a row after another (MOD_HUD_EMPTY where nothing is), or
+   'on' 0 for the turtle game's own box */
+void mod_hud_set(unsigned seat, int on, const uint16_t *cells)
+{
+	seat &= 7u;
+	if (on && g_file && cells)
+	{
+		memcpy(g_cells[seat], cells, sizeof(g_cells[seat]));
+		g_seats |= (uint8_t)(1u << seat);
+	}
+	else
+		g_seats &= (uint8_t)~(1u << seat);
+}
+
+int mod_hud_seat(unsigned seat)
+{
+	return (g_seats >> (seat & 7u)) & 1;
+}
+
+const uint16_t *mod_hud_cells(unsigned seat)
+{
+	return g_cells[seat & 7u];
+}
+
+/* the game's side, each frame: whether the boxes are the compact row of eight, and a seat's box in it (cells NULL to
+   leave it as it is) */
+void mod_hud_compact(int on, unsigned seat, const uint32_t *cells)
+{
+	g_compact = on;
+	if (on && cells)
+		memcpy(g_compact_cells[seat & 7u], cells, sizeof(g_compact_cells[0]));
+}
+
+int mod_hud_compact_on(void)
+{
+	return g_compact;
+}
+
+/* The console version's WIDE row: eight players' boxes one row across the wider screen, each with its character's
+   icon (the turtle's head, or the other game's character's), in place of the compact row of the board's 320; set
+   each frame by console/wide.c (in WIDE, unless OPTIONS > MOD > HUD is MINIMAL), never in TMNT Arcade: the first box's
+   left (the board's columns), the next ones' 'step' further, and 'narrow' boxes of 40 pixels (the label's number
+   alone before the icon) rather than 48 */
+static int g_wide_row, g_row_first, g_row_step, g_row_narrow;
+
+void mod_set_wide_row(int on, int first_x, int step, int narrow)
+{
+	g_wide_row = on != 0;
+	g_row_first = first_x;
+	g_row_step = step;
+	g_row_narrow = narrow != 0;
+}
+
+int mod_wide_row(void)
+{
+	return g_wide_row;
+}
+
+void mod_wide_row_place(int *first_x, int *step, int *narrow)
+{
+	*first_x = g_row_first;
+	*step = g_row_step;
+	*narrow = g_row_narrow;
+}
+
+const uint32_t *mod_hud_compact_cells(unsigned seat)
+{
+	return g_compact_cells[seat & 7u];
+}

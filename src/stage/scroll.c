@@ -23,7 +23,7 @@ void start_scroll_segment(void)
 	stage_number = stage;
 	stage_number = (uint8_t)((uint32_t)stage_number << 2);
 	setting = SCROLL_SETTING_LIST(area_scroll_segments[stage_number / 4u] + (int16_t)scroll_segment);
-	mode = SCROLL_SETTING(setting)->mode;
+	mode = (uint8_t)mod_scroll_mode(SCROLL_SETTING(setting)->mode);  /* MOD: the other game's stage is one part, then its end */
 	negative = mode >> 7;
 	scroll_mode = mode;
 	if (mode == 0u)
@@ -181,6 +181,8 @@ uint32_t hold_scroll_for_enemies(void)
 	uint8_t enemy_limit = 0, held = 0;
 	uint32_t stage_number = 0;
 
+	if (mod_springfield())          /* MOD: the other game's stage holds its scroll by its own enemies */
+		return mod_simpsons_held();     /* (its camera's: src/system/mod_simpsons_stage.c) */
 	stage_number = stage;
 	enemy_limit = enemy_limits[(uint32_t)(uint16_t)(stage_number << 3) + difficulty];
 	held = 0u;

@@ -35,7 +35,8 @@
 #define LAN_BEACON_PORT     27740
 #define LAN_DELAY           3          /* frames: a player's controls play 3 frames after they are given */
 #define LAN_BYTES           2          /* a player's input: his stick and buttons (TMNT_* bits), and START */
-#define SETTINGS_BYTES      6          /* the host's: the DIP switches, the region, WIDE */
+#define SETTINGS_BYTES      8          /* the host's: the DIP switches, the region, WIDE (MOD: the stage, the
+                                          cross-game enemies) */
 
 static struct
 {
@@ -51,6 +52,8 @@ static struct
 	int first_slot;
 	uint8_t own_dsw[3];        /* this device's settings, back after the game */
 	int own_region, own_wide;
+	int own_mod_stage;          /* (MOD: OPTIONS > MOD's, back after the game) */
+	bool own_cross_enemies;
 	char waiting[LAN_NAME_LENGTH + 1];
 } lan;
 
@@ -198,6 +201,8 @@ void console_lan_start(void)
 	settings[3] = (uint8_t)console_settings.region;
 	settings[4] = (uint8_t)console_settings.wide;
 	settings[5] = 0;    /* (the mode: Splinter Way's NORMAL) */
+	settings[6] = (uint8_t)console_settings.mod_stage;    /* MOD */
+	settings[7] = console_settings.cross_enemies;
 	if (console_lan_can_start())
 		lan_start(lan.device, settings, sizeof(settings));
 }
@@ -245,6 +250,10 @@ void console_lan_begin(void)
 	memcpy(lan.own_dsw, console_settings.dsw, sizeof(lan.own_dsw));
 	lan.own_region = console_settings.region;
 	lan.own_wide = console_settings.wide;
+	lan.own_mod_stage = console_settings.mod_stage;
+	lan.own_cross_enemies = console_settings.cross_enemies;
+	for (unsigned seat = 0; seat < 8u; seat++)
+		mod_set_player_character(seat, seat & 3u);    /* (MOD: every device the same; LAN's players are turtles) */
 	if (lan.settings_size >= SETTINGS_BYTES)
 	{
 		console_settings.dsw[0] = lan.settings[0];
@@ -252,6 +261,8 @@ void console_lan_begin(void)
 		console_settings.dsw[2] = lan.settings[2];
 		console_settings.region = lan.settings[3] < CONSOLE_REGIONS ? lan.settings[3] : 0;
 		console_settings.wide = lan.settings[4] < WIDE_KINDS ? lan.settings[4] : WIDE_OFF;
+		console_settings.mod_stage = lan.settings[6] <= 2 ? lan.settings[6] : 0;
+		console_settings.cross_enemies = lan.settings[7] != 0;
 	}
 	console_power_on(true);
 }
@@ -266,6 +277,9 @@ static void end_game(const char *problem)
 	memcpy(console_settings.dsw, lan.own_dsw, sizeof(lan.own_dsw));
 	console_settings.region = lan.own_region;
 	console_settings.wide = lan.own_wide;
+	console_settings.mod_stage = lan.own_mod_stage;
+	console_settings.cross_enemies = lan.own_cross_enemies;
+	console_mod_settings();
 	console_apply_dip_switches();    /* (onto the board and into the game's copies, which the boot took from the
 	                                    host's: DEMO SOUND, the lives, the difficulty, the coins) */
 	if (problem)
@@ -286,7 +300,7 @@ void console_lan_quit(void)
 
 bool console_lan_frame(uint8_t pressed, bool start)
 {
-	uint8_t own[LAN_BYTES], all[LAN_PLAYERS * LAN_BYTES], players[CONSOLE_PLAYERS], starts = 0;
+	uint8_t own[LAN_BYTES], all[LAN_PLAYERS * LAN_BYTES], players[CONSOLE_PLAYERS] = { 0 }, starts = 0;
 	const char *problem;
 
 	if (!lan.playing)
@@ -319,7 +333,7 @@ bool console_lan_frame(uint8_t pressed, bool start)
 	lan.waiting[0] = '\0';
 	lan.frame = lan_frame_number(lan.device) - 1u;
 	lan.frame_given = true;
-	for (int slot = 0; slot < CONSOLE_PLAYERS; slot++)
+	for (int slot = 0; slot < LAN_PLAYERS && slot < CONSOLE_PLAYERS; slot++)    /* (MOD: a LAN game's four; the others none) */
 	{
 		players[slot] = all[slot * LAN_BYTES];
 		if (all[slot * LAN_BYTES + 1])

@@ -1624,7 +1624,7 @@ uint32_t enemy_nearest_turtles(uint32_t object, uint32_t closest)
 		object_loop_leftover = second_nearest_turtle;
 		return closest;
 	}
-	count = 3u;
+	count = 7u;             /* (MOD: the eight seats, players 5 to 8's in the second bank) */
 	offset_high_word = 3u;
 	object_2 = OBJECT_ADDRESS(0);
 	next_distance = 0xFFFFu;
@@ -1661,6 +1661,8 @@ uint32_t enemy_nearest_turtles(uint32_t object, uint32_t closest)
 		t3 = count - 1u;
 		count = t3;
 		object_2 += 0x50u;
+		if (object_2 == OBJECT_ADDRESS(4))
+			object_2 = OBJECT_ADDRESS(0) + SEAT_BANK;
 	} while (t3 != 0xFFFFu);
 	nearest_turtle = closest;
 	second_nearest_turtle = object_loop_leftover;
@@ -1682,7 +1684,7 @@ uint32_t enemy_nearest_slots(uint32_t object, uint32_t closest)
 		object_loop_leftover = second_nearest_slot;
 		return closest;
 	}
-	count = 3u;
+	count = 7u;             /* (MOD: the eight seats' slots, players 5 to 8's in the second bank) */
 	offset_high_word = 3u;
 	player_slot = PLAYER_SLOT_ADDRESS(0);
 	next_distance = 0xFFFFu;
@@ -1690,7 +1692,7 @@ uint32_t enemy_nearest_slots(uint32_t object, uint32_t closest)
 	do
 	{
 		object_2 = PLAYER_SLOT(player_slot)->turtle;
-		if (OBJECT(object_2)->flags != 0u)
+		if (object_2 != 0u && OBJECT(object_2)->flags != 0u)     /* (MOD: a slot of the second bank's not set up yet: none) */
 		{
 			t1 = OBJECT(object)->screen_x - OBJECT(object_2)->screen_x;
 			distance = t1;
@@ -1720,6 +1722,8 @@ uint32_t enemy_nearest_slots(uint32_t object, uint32_t closest)
 		t3 = count - 1u;
 		count = t3;
 		player_slot += 0x10u;
+		if (player_slot == PLAYER_SLOT_ADDRESS(4))
+			player_slot = PLAYER_SLOT_ADDRESS(0) + SEAT_BANK;
 	} while (t3 != 0xFFFFu);
 	nearest_slot = closest;
 	second_nearest_slot = object_loop_leftover;
@@ -5444,6 +5448,7 @@ void enemy_die_start(uint32_t object)
 
 	sound = 0x10u;
 	queue_sound(sound);
+	mod_enemy_beaten(object);    /* MOD: it may leave a thing to pick up */
 	OBJECT(object)->state++;
 	OBJECT(object)->flags &= ~6u;
 	animation = enemy_die_animation_ADDRESS;

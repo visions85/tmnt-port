@@ -2852,6 +2852,99 @@ void queue_jobs(uint32_t jobs);
 void irq6_interrupt(void);
 void check_starts(void);
 void check_joins(void);
+void mod_choose_characters(void);    /* MOD: system/mod_select.c */
+/* MOD: the screen's edges as the objects' screen_x has them (the board's 320 from 0x60 to 0x1A0), past WIDE's sides
+   in the console version (runtime/src/mod_stage.c, mod_wide_left/right: 0 in TMNT Arcade) */
+#define MOD_SCREEN_LEFT     (0x60 - mod_wide_left())
+#define MOD_SCREEN_RIGHT    (0x1A0 + mod_wide_right())
+void mod_select_fixed(bool fixed);    /* MOD: system/mod_select.c, for console/console.c */
+void mod_choice_pictures(uint32_t shown, int first_x, int step, int middle_y);    /* MOD: system/mod_select.c, for console/menu.c */
+/* MOD: eight players. The board's four have their places in its work RAM; players 5 to 8 (seats 4 to 7) have
+   theirs at the same places 4000 higher, in the work RAM the mod adds above the board's (runtime/include/tmnt/
+   machine.h): their objects at 066000 on, their records at 064100 on, their inputs, presses and histories at
+   064020 to 064053, their coin slots at 064300 on. The bytes of a bit a player (in play, joining, knocked out,
+   out of lives, with lives) have theirs in bits 4 to 7. system/mod_seats.c has the rest of what is theirs. */
+#define SEATS 8u
+#define SEAT_BANK 0x4000u
+#define SEAT_BANK_OF(seat) ((uint32_t)(seat) >= 4u ? SEAT_BANK : 0u)
+#define SEAT_OBJECT(seat) (OBJECT_ADDRESS((uint32_t)(seat) & 3u) + SEAT_BANK_OF(seat))
+#define SEAT_RECORD(seat) (PLAYER_ADDRESS((uint32_t)(seat) & 3u) + SEAT_BANK_OF(seat))
+/* the seat of a player's object, and whether an object is a player's */
+static inline uint32_t seat_of(uint32_t object)
+{
+	return object >= OBJECT_ADDRESS(0) + SEAT_BANK ? 4u + (object - OBJECT_ADDRESS(0) - SEAT_BANK) / 0x50u
+		: (object - OBJECT_ADDRESS(0)) / 0x50u;
+}
+/* the objects of the eight seats' turtles in turn: the four's, then players 5 to 8's (a loop over the four's that
+   goes on to theirs: object = next_seat_object(object) while object != SEAT_OBJECTS_END) */
+#define SEAT_OBJECTS_END (OBJECT_ADDRESS(4) + SEAT_BANK)
+static inline uint32_t next_seat_object(uint32_t object)
+{
+	object += 0x50u;
+	return object == OBJECT_ADDRESS(4) ? OBJECT_ADDRESS(0) + SEAT_BANK : object;
+}
+static inline bool is_seat_object(uint32_t object)
+{
+	return (object >= OBJECT_ADDRESS(0) && object < OBJECT_ADDRESS(4))
+		|| (object >= OBJECT_ADDRESS(0) + SEAT_BANK && object < OBJECT_ADDRESS(4) + SEAT_BANK);
+}
+void mod_seats_read_inputs(void);
+void mod_seats_credits(void);
+void mod_seats_game_inputs(void);
+void mod_seat_place(uint32_t object);
+uint32_t mod_seat_marker_object(unsigned seat);
+void mod_seat_start_marker(unsigned seat, uint32_t turtle);
+void mod_seat_markers(void);
+void mod_seat_markers_shown(void);
+void mod_seat_boxes(void);
+bool mod_seats_second_row(void);
+void mod_pictures_plain(bool plain);
+uint32_t mod_picture_turtle(uint32_t seat, uint32_t turtle);
+void mod_draw_portrait(uint32_t seat, uint32_t sprite_place, uint32_t players);
+void mod_pictures_hidden(void);
+void mod_pizza_taken(uint32_t pizza);
+void mod_best_players_portraits(void);
+void mod_best_players_slide(void);
+void mod_title_heads(void);
+uint32_t mod_goon_run(uint32_t object);    /* MOD: objects/mod_goon.c */
+uint32_t mod_object_zoom(uint32_t object);
+uint32_t mod_object_zoom_y(uint32_t object);
+uint32_t mod_player_damage(uint32_t player, uint32_t enemy, uint32_t damage);
+int mod_object_in_front(uint32_t object);
+/* MOD: objects/mod_pickups.c */
+uint32_t mod_pickup_run(uint32_t object);
+void mod_enemy_beaten(uint32_t object);
+void mod_things_placed(int list_through);
+/* MOD: system/mod_simpsons_stage.c, the other game's stage engine */
+void mod_simpsons_stage_start(void);
+void mod_simpsons_camera_before(void);
+void mod_simpsons_camera(void);
+int mod_simpsons_camera_x(void);
+int mod_simpsons_camera_y(void);
+void mod_simpsons_camera_hold(bool x, bool y);
+void mod_simpsons_floor_rule(uint32_t object);
+unsigned mod_simpsons_more_about(void);
+void mod_simpsons_floor_before(uint32_t object);
+void mod_springfield_bases(unsigned height);
+void mod_simpsons_spawns(void);
+bool mod_simpsons_full(void);
+uint32_t mod_simpsons_held(void);
+void mod_simpsons_stage_won(void);
+void mod_simpsons_stage_closed(void);
+bool mod_simpsons_stage_done(void);
+bool mod_simpsons_controls_cut(void);
+void mod_simpsons_players_stop(void);
+bool mod_simpsons_players_idle(void);
+void mod_simpsons_stage_end(bool has_boss);
+void mod_springfield_clear_enemies(void);
+bool mod_springfield_closing_start(void);
+/* MOD: objects/mod_goon.c, the other game's stage's things put in */
+unsigned mod_springfield_enemies(void);
+uint32_t mod_springfield_put(unsigned type, int screen_x, int depth, unsigned height, unsigned way);
+uint32_t mod_springfield_take(unsigned number);
+void mod_attack_started(uint32_t turtle);
+uint32_t mod_weapon_buttons(uint32_t turtle, uint32_t pressed);
+void mod_pickups_frame(void);
 uint32_t reset_player_1(void);
 uint32_t reset_player_2(void);
 uint32_t reset_player_3(void);

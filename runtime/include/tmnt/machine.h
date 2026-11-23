@@ -47,7 +47,9 @@ extern "C" {
 
 #define TMNT_PROGRAM_SIZE     0x60000
 #define TMNT_WORK_RAM         0x060000u
-#define TMNT_WORK_RAM_SIZE    0x4000       /* 060000-063FFF */
+#define TMNT_WORK_RAM_SIZE    0x8000       /* 060000-067FFF: the board's 060000-063FFF, and (MOD) the same again
+                                              above it, 064000-067FFF, for players 5 to 8 (src/game.h, SEAT_BANK) */
+#define TMNT_BOARD_WORK_RAM_SIZE 0x4000     /* (the board's own) */
 #define TMNT_PALETTE_SIZE     0x800        /* 080000-080FFF, the odd bytes: 1024 colors, xBGR 555 */
 #define TMNT_TILE_RAM_SIZE    0x6000       /* the K052109's */
 #define TMNT_SPRITE_RAM_SIZE  0x400        /* the K051960's: 128 sprites of 8 bytes */
@@ -146,7 +148,11 @@ typedef struct
 
 	/* the inputs, active low */
 	uint8_t coins;
-	uint8_t players[4];
+	uint8_t players[8];            /* (MOD: 5 to 8 too, which the board has not; the program reads them from the
+	                                  mod's ports, src/game.h) */
+	uint8_t coins_2;               /* (MOD: the coins of 5 to 8, as 'coins' has 1 to 4's) */
+	uint8_t mod_tile_shift;        /* (MOD: rows the fixed layer's reads and writes are moved down by, while the game
+	                                  draws players 5 to 8's boxes under the four's: src/system/mod_seats.c) */
 	uint8_t dsw[3];
 
 	uint64_t cycles;               /* the 68000's, since reset */

@@ -83,6 +83,18 @@ static const int wide_crops[WIDE_KINDS] = { 0, 9, 0, 13 };
 #define CHOICE_HEADING_Y    44
 #define CHOICE_NAME_Y       188
 #define CHOICE_JOIN_Y       206          /* PRESS START TO JOIN, under the pictures */
+/* MOD: with the mod's eight characters, eight pictures half their size, 38 pixels a character across, in the middle
+   of what the window shows (the picture's first 6 columns left out)
+   (src/system/mod_select.c, mod_choice_pictures); their short names under them, a row lower every other one, and
+   the players' tags under those, two to a row */
+#define EIGHT_LEFT          14
+#define EIGHT_STEP          38
+#define EIGHT_TOP           88
+#define EIGHT_WIDTH         32
+#define EIGHT_HEIGHT        64
+#define EIGHT_NAME_Y        160
+#define EIGHT_TAGS_Y        182
+#define EIGHT_TAGS_STEP     10
 #define PAUSE_Y             76           /* the pause's PAUSE, and its lines under it */
 #define PAUSE_LINES_Y       108
 #define PAUSE_LINE_STEP     14
@@ -99,17 +111,18 @@ enum { MENU_ARCADE, MENU_SPLINTER_WAY, MENU_LAN, MENU_OPTIONS, MENU_EXIT, MENU_I
 enum { WAY_NORMAL, WAY_BOSS_RUSH, WAY_RONIN, WAY_BACK, WAY_ITEMS };
 enum { LEVEL_AREA, LEVEL_LIVES, LEVEL_HEALTH, LEVEL_ORIGINAL, LEVEL_SAME, LEVEL_START, LEVEL_BACK, LEVEL_ITEMS };
 #ifdef TMNT_HANDHELD
-enum { OPTION_DIFFICULTY, OPTION_LIVES, OPTION_COINS, OPTION_DEMO_SOUND, OPTION_REGION, OPTION_VIDEO, OPTION_VOLUME,
-	OPTION_SOUND_TEST, OPTION_BACK, OPTION_ITEMS, OPTION_CONTROLS = 100 };
+enum { OPTION_DIFFICULTY, OPTION_LIVES, OPTION_COINS, OPTION_DEMO_SOUND, OPTION_REGION, OPTION_VIDEO, OPTION_MOD,
+	OPTION_VOLUME, OPTION_SOUND_TEST, OPTION_BACK, OPTION_ITEMS, OPTION_CONTROLS = 100 };
 enum { VIDEO_PIXELS, VIDEO_INTEGER_SCALE, VIDEO_PRESS_START, VIDEO_FPS, VIDEO_BACK, VIDEO_ITEMS, VIDEO_WINDOW = 100,
 	VIDEO_FULL_SCREEN, VIDEO_WIDE, VIDEO_VSYNC };
 #else
 enum { OPTION_CONTROLS, OPTION_DIFFICULTY, OPTION_LIVES, OPTION_COINS, OPTION_DEMO_SOUND, OPTION_REGION, OPTION_VIDEO,
-	OPTION_VOLUME, OPTION_SOUND_TEST, OPTION_BACK, OPTION_ITEMS };
+	OPTION_MOD, OPTION_VOLUME, OPTION_SOUND_TEST, OPTION_BACK, OPTION_ITEMS };
 enum { VIDEO_WINDOW, VIDEO_FULL_SCREEN, VIDEO_PIXELS, VIDEO_INTEGER_SCALE, VIDEO_WIDE, VIDEO_VSYNC, VIDEO_FPS,
 	VIDEO_PRESS_START, VIDEO_BACK, VIDEO_ITEMS };
 #endif
 enum { SOUND_MUSIC, SOUND_EFFECT, SOUND_VOICE, SOUND_STOP, SOUND_BACK, SOUND_ITEMS };
+enum { MOD_STAGE, MOD_CROSS_ENEMIES, MOD_HUD, MOD_BACK, MOD_ITEMS };    /* (MOD: OPTIONS > MOD) */
 
 #ifdef TMNT_SYSTEM_EXIT
 static const char *const menu_items[MENU_ITEMS] = { "ARCADE", "SPLINTER WAY", "MULTIPLAYER", "OPTIONS" };
@@ -126,11 +139,11 @@ static const char *const area_names[AREAS] = { "BUILDING", "APARTMENT", "STREET"
    no coins at home, so no COIN1 (Sebas): COINS, off by default, the ARCADE game with them (players' issue 17) */
 #ifdef TMNT_HANDHELD
 static const char *const option_items[OPTION_ITEMS] = { "DIFFICULTY", "LIVES", "COINS", "DEMO SOUND", "REGION",
-	"VIDEO", "VOLUME", "SOUND TEST", "BACK" };
+	"VIDEO", "MOD", "VOLUME", "SOUND TEST", "BACK" };
 static const char *const video_items[VIDEO_ITEMS] = { "PIXELS", "INTEGER SCALE", "PRESS START", "FPS", "BACK" };
 #else
 static const char *const option_items[OPTION_ITEMS] = { "CONTROLS", "DIFFICULTY", "LIVES", "COINS", "DEMO SOUND",
-	"REGION", "VIDEO", "VOLUME", "SOUND TEST", "BACK" };
+	"REGION", "VIDEO", "MOD", "VOLUME", "SOUND TEST", "BACK" };
 static const char *const video_items[VIDEO_ITEMS] = { "WINDOW", "FULL SCREEN", "PIXELS", "INTEGER SCALE", "WIDE",
 	"VSYNC", "FPS", "PRESS START", "BACK" };
 #endif
@@ -171,7 +184,9 @@ static const char *const press_start_kinds[PRESS_START_KINDS] = { "BLINK", "ON",
    (the World and US sets'), HERO (the UK's), NINJA with its Japanese subtitle under TURTLES (the Japanese set's,
    the banner a little higher), and HERO with the subtitle (no set's) */
 static const char *const regions[CONSOLE_REGIONS] = { "NINJA", "HERO", "JAPAN", "HERO JAPAN" };
-static const char *const turtle_names[4] = { "LEONARDO", "MICHELANGELO", "DONATELLO", "RAPHAEL" };
+static const char *const turtle_names[8] = { "LEONARDO", "MICHELANGELO", "DONATELLO", "RAPHAEL", "LISA", "BART",
+	"MARGE", "HOMER" };    /* (MOD: the other game's family after the turtles, the mod's characters 4 to 7) */
+static const char *const short_names[8] = { "LEO", "MIKE", "DON", "RAPH", "LISA", "BART", "MARGE", "HOMER" };
 
 static uint8_t song;           /* the song the menus asked for, or the coin's screen started (0: none) */
 static int sound_song, sound_effect, sound_voice;    /* SOUND TEST's: a song (songs[]), an effect, a voice */
@@ -308,6 +323,8 @@ static int change(uint32_t pressed)
 	return (pressed & ACTION_BIT(ACTION_LEFT)) ? -1 : ((pressed & ACTION_BIT(ACTION_RIGHT)) ? 1 : 0);
 }
 
+static int free_turtle(int player, int turtle, int by);
+
 static bool picked(uint32_t pressed)
 {
 	return (pressed & (ACTION_BIT(ACTION_ACCEPT) | ACTION_BIT(ACTION_START))) != 0;
@@ -320,10 +337,10 @@ static void choose_turtle(int mode)
 	console.turtle = 0;
 	console.chooser = console.last_presser;
 	for (int player = 0; player < CONSOLE_PLAYERS; player++)
-	{
-		console.choice_turtle[player] = player == console.chooser ? 0 : -1;
 		console.choice_picked[player] = false;
-	}
+	for (int player = 0; player < CONSOLE_PLAYERS; player++)
+		console.choice_turtle[player] = player == console.chooser ? free_turtle(player, (int)mod_player_character[player], 1)
+			: -1;    /* (MOD: the character he played last) */
 	open_page(PAGE_CHOICE, 0);
 }
 
@@ -657,6 +674,9 @@ static void options_page(uint32_t pressed)
 			case OPTION_VIDEO:
 				open_page(PAGE_VIDEO, 0);
 				return;
+			case OPTION_MOD:
+				open_page(PAGE_MOD, 0);
+				return;
 			case OPTION_SOUND_TEST:
 				open_page(PAGE_SOUND_TEST, 0);
 				return;
@@ -745,6 +765,43 @@ static void video_page(uint32_t pressed)
 			return;
 	}
 	settings->changed = true;
+}
+
+/* MOD: OPTIONS > MOD: the stage the games start on (the turtles', Springfield, Krustyland: those whose data is
+   there), the cross-game enemies, and eight players' boxes in WIDE (FULL: one row across the window, each box with
+   its character's icon; MINIMAL: the compact row of eight, as in 4:3 always); onto the game at once (console_mod_settings, console_wide_frame), kept by
+   the port */
+static const char *const mod_items[MOD_ITEMS] = { "STAGE", "CROSS-GAME ENEMIES", "HUD", "BACK" };
+static const char *const mod_stages[3] = { "TURTLES", "SPRINGFIELD", "KRUSTYLAND" };
+
+static void mod_page(uint32_t pressed)
+{
+	const int by = change(pressed) ? change(pressed) : (picked(pressed) ? 1 : 0);
+	console_settings_t *settings = &console_settings;
+
+	if ((pressed & ACTION_BIT(ACTION_BACK)) || (picked(pressed) && console.choice == MOD_BACK))
+	{
+		open_page(PAGE_OPTIONS, OPTION_MOD);
+		return;
+	}
+	if (!by)
+		return;
+	switch (console.choice)
+	{
+		case MOD_STAGE:
+			settings->mod_stage = (settings->mod_stage + by + (int)mod_stage_count()) % (int)mod_stage_count();
+			break;
+		case MOD_CROSS_ENEMIES:
+			settings->cross_enemies = !settings->cross_enemies;
+			break;
+		case MOD_HUD:
+			settings->minimal_hud = !settings->minimal_hud;
+			break;
+		default:
+			return;
+	}
+	settings->changed = true;
+	console_mod_settings();
 }
 
 /* SOUND TEST: LEFT and RIGHT choose a song, an effect or a voice, ACCEPT plays it (a song after silence); STOP
@@ -912,6 +969,38 @@ bool console_controls_defaults(void)
 	return chosen;
 }
 
+/* MOD: the characters to choose from (the mod's eight, or the four turtles without the other game's), and where
+   each one's picture is on the coin's screen */
+static int characters(void)
+{
+	return mod_character_count();
+}
+
+static bool eight_characters(void)
+{
+	return characters() > 4;
+}
+
+static int character_x(int character)
+{
+	return eight_characters() ? EIGHT_LEFT + character * EIGHT_STEP : PICTURE_LEFT + character * PICTURE_STEP;
+}
+
+static int character_top(void)
+{
+	return eight_characters() ? EIGHT_TOP : PICTURE_TOP;
+}
+
+static int character_width(void)
+{
+	return eight_characters() ? EIGHT_WIDTH : PICTURE_WIDTH;
+}
+
+static int character_height(void)
+{
+	return eight_characters() ? EIGHT_HEIGHT : PICTURE_HEIGHT;
+}
+
 /* The coin's screen's pictures: the four turtles' while they are chosen (those no player is on darkened over them,
    choice_overlay), then the picked ones' */
 static void draw_pictures(void)
@@ -923,13 +1012,25 @@ static void draw_pictures(void)
 	for (int player = 0; player < CONSOLE_PLAYERS; player++)
 		if (console.choice_turtle[player] >= 0 && console.choice_picked[player])
 			shown |= 1u << console.choice_turtle[player];
+	if (eight_characters())
+	{
+		mod_choice_pictures(console.page == PAGE_CHOICE ? 0xFFu : shown, EIGHT_LEFT + EIGHT_WIDTH / 2, EIGHT_STEP,
+			EIGHT_TOP + EIGHT_HEIGHT / 2);    /* MOD */
+		return;
+	}
+	mod_pictures_plain(true);    /* (MOD: the turtles' own pictures, a turtle's each, whatever the seats play) */
 	draw_turtle_pictures(PICTURES_SLOTS, console.page == PAGE_CHOICE ? 0xFu : shown);
+	mod_pictures_plain(false);
 }
 
-/* A turtle no other player has picked: 'turtle', or the next one in the direction 'by' (+1, -1); -1 for none */
+/* A turtle (MOD: a character) no other player has picked: 'turtle', or the next one in the direction 'by' (+1, -1);
+   -1 for none */
 static int free_turtle(int player, int turtle, int by)
 {
-	for (int tries = 0; tries < 4; tries++, turtle = (turtle + by + 4) % 4)
+	const int count = characters();
+
+	turtle = ((turtle % count) + count) % count;
+	for (int tries = 0; tries < count; tries++, turtle = (turtle + by + count) % count)
 	{
 		bool taken = false;
 
@@ -941,11 +1042,13 @@ static int free_turtle(int player, int turtle, int by)
 	return -1;
 }
 
-/* Every player who picked a turtle on its slot, with its coin and attack: the game starts */
+/* Every player who picked a turtle on its slot, with its coin and attack: the game starts (MOD: each player on his
+   own seat, the mod's, with the character he picked) */
 static void start_chosen_game(void)
 {
 	console.restarting = false;
 	console_set_mode_lives(console.mode);
+	console_mod_settings();    /* MOD */
 	for (int player = 0; player < CONSOLE_PLAYERS; player++)
 	{
 		console_slot_of[player] = -1;
@@ -954,12 +1057,16 @@ static void start_chosen_game(void)
 	for (int player = 0; player < CONSOLE_PLAYERS; player++)
 		if (console.choice_turtle[player] >= 0 && console.choice_picked[player])
 		{
-			console_slot_of[player] = console.choice_turtle[player];
-			console_join(console.choice_turtle[player]);
+			const int slot = console.ronin ? 0 : player;    /* (RONIN: its one player on the first seat, its box) */
+
+			mod_set_player_character((unsigned)slot, (unsigned)console.choice_turtle[player]);
+			console_slot_of[player] = slot;
+			console_join(slot);
 		}
 	console.level_pending = console.level_select || console.boss_rush;    /* (its area, once the game has started) */
 	console_same_turtle = console.level_select && console.same_turtle && console.choice_turtle[console.chooser] >= 0
-		? console.choice_turtle[console.chooser] : -1;    /* (everyone the turtle the first player picked) */
+		&& console.choice_turtle[console.chooser] < 4 ? console.choice_turtle[console.chooser] : -1;    /* (everyone the
+		turtle the first player picked; MOD: not with one of the other game's) */
 	open_page(PAGE_STARTING, 0);
 }
 
@@ -988,7 +1095,7 @@ static void choice_page(const uint32_t player_pressed[CONSOLE_PLAYERS])
 		{
 			if (console.ronin)
 				continue;    /* (RONIN: its one player alone) */
-			if (shown && picked(pressed) && (*turtle = free_turtle(player, 0, 1)) >= 0)
+			if (shown && picked(pressed) && (*turtle = free_turtle(player, (int)mod_player_character[player], 1)) >= 0)
 				queue_sound_command(MOVE_SOUND);
 			continue;
 		}
@@ -1015,7 +1122,7 @@ static void choice_page(const uint32_t player_pressed[CONSOLE_PLAYERS])
 			continue;
 		if (change(pressed))
 		{
-			const int other = free_turtle(player, (*turtle + change(pressed) + 4) % 4, change(pressed));
+			const int other = free_turtle(player, *turtle + change(pressed), change(pressed));
 
 			*turtle = other >= 0 ? other : *turtle;
 		}
@@ -1118,6 +1225,7 @@ void menu_frame(uint32_t pressed, const uint32_t player_pressed[CONSOLE_PLAYERS]
 		case PAGE_LEVEL_SELECT: lines = LEVEL_ITEMS; break;
 		case PAGE_OPTIONS: lines = OPTION_ITEMS; break;
 		case PAGE_VIDEO: lines = VIDEO_ITEMS; break;
+		case PAGE_MOD: lines = MOD_ITEMS; break;
 		case PAGE_SOUND_TEST: lines = SOUND_ITEMS; break;
 		case PAGE_LAN: lines = LAN_ITEMS; break;
 		case PAGE_LAN_ROOMS: lines = console_lan_room_count() + 1; break;
@@ -1132,7 +1240,8 @@ void menu_frame(uint32_t pressed, const uint32_t player_pressed[CONSOLE_PLAYERS]
 			console.choice = step(console.choice, 1, 0, lines - 1);
 	}
 	if (page != PAGE_SOUND_TEST && ((lines && (pressed & (ACTION_BIT(ACTION_UP) | ACTION_BIT(ACTION_DOWN))))
-		|| ((page == PAGE_OPTIONS || page == PAGE_VIDEO || page == PAGE_CHOICE || page == PAGE_LEVEL_SELECT)
+		|| ((page == PAGE_OPTIONS || page == PAGE_VIDEO || page == PAGE_MOD || page == PAGE_CHOICE
+			|| page == PAGE_LEVEL_SELECT)
 			&& change(pressed))
 		|| (page == PAGE_CONTROLS && controls_waiting < 0 && controls_settle == 0
 			&& (pressed & (ACTION_BIT(ACTION_UP) | ACTION_BIT(ACTION_DOWN) | ACTION_BIT(ACTION_LEFT)
@@ -1161,6 +1270,9 @@ void menu_frame(uint32_t pressed, const uint32_t player_pressed[CONSOLE_PLAYERS]
 			break;
 		case PAGE_VIDEO:
 			video_page(pressed);
+			break;
+		case PAGE_MOD:
+			mod_page(pressed);
 			break;
 		case PAGE_SOUND_TEST:
 			sound_test_options_page(pressed);
@@ -1196,6 +1308,7 @@ void menu_frame(uint32_t pressed, const uint32_t player_pressed[CONSOLE_PLAYERS]
 			break;
 		case PAGE_OPTIONS:
 		case PAGE_VIDEO:
+		case PAGE_MOD:
 		case PAGE_SOUND_TEST:
 		case PAGE_CONTROLS:
 		case PAGE_LAN:
@@ -1301,6 +1414,7 @@ static void options_overlay(void)
 	option_line(option_items, OPTION_DEMO_SOUND, demo_sound_on() ? "ON" : "OFF");
 	option_line(option_items, OPTION_REGION, regions[console_settings.region]);
 	option_line(option_items, OPTION_VIDEO, NULL);
+	option_line(option_items, OPTION_MOD, NULL);
 	snprintf(value, sizeof(value), "%d", console_settings.volume);
 	option_line(option_items, OPTION_VOLUME, value);
 	option_line(option_items, OPTION_SOUND_TEST, NULL);
@@ -1330,6 +1444,15 @@ static void video_overlay(void)
 	option_line(video_items, VIDEO_FPS, console_settings.fps ? "ON" : "OFF");
 	option_line(video_items, VIDEO_PRESS_START, press_start_kinds[console_settings.press_start]);
 	option_line(video_items, VIDEO_BACK, NULL);
+}
+
+static void mod_overlay(void)
+{
+	page_box("MOD", MOD_ITEMS);
+	option_line(mod_items, MOD_STAGE, mod_stages[console_settings.mod_stage % 3]);
+	option_line(mod_items, MOD_CROSS_ENEMIES, console_settings.cross_enemies ? "ON" : "OFF");
+	option_line(mod_items, MOD_HUD, console_settings.minimal_hud ? "MINIMAL" : "FULL");
+	option_line(mod_items, MOD_BACK, NULL);
 }
 
 static void sound_test_options_overlay(void)
@@ -1441,7 +1564,7 @@ static void controls_overlay(void)
 		draw_game_letters_centred(target, CONTROLS_BOTTOM_Y, 1, GAME_LETTERS_OWN, "PRESS A KEY OR BUTTON");
 		return;
 	}
-	snprintf(value, sizeof(value), "< PLAYER %d >", controls_player + 1);    /* (LEFT and RIGHT: players 1-4) */
+	snprintf(value, sizeof(value), "< PLAYER %d >", controls_player + 1);    /* (LEFT and RIGHT: players 1-8) */
 	draw_game_letters_centred(target, CONTROLS_PLAYER_Y, 1,
 		console.choice == CONTROLS_PLAYER ? CHOSEN_COLOUR : GAME_LETTERS_OWN, value);
 	for (int control = 0; control < CONTROLS; control++)
@@ -1459,8 +1582,8 @@ static void controls_overlay(void)
 /* A frame around a turtle's picture, 'out' pixels further out than the first one (inwards when less than 0) */
 static void picture_frame(int x, int out, uint32_t colour)
 {
-	const int left = x - 2 - out, top = PICTURE_TOP - 2 - out;
-	const int width = PICTURE_WIDTH + 4 + 2 * out, height = PICTURE_HEIGHT + 4 + 2 * out;
+	const int left = x - 2 - out, top = character_top() - 2 - out;
+	const int width = character_width() + 4 + 2 * out, height = character_height() + 4 + 2 * out;
 
 	draw_fill(target, left, top, width, 1, colour);
 	draw_fill(target, left, top + height - 1, width, 1, colour);
@@ -1492,8 +1615,9 @@ static void level_select_overlay(void)
 }
 
 /* Each player's colour and tag where the menus show whose a choice is */
-static const uint32_t player_colours[CONSOLE_PLAYERS] = { 0x58A8FFu, 0xFFD840u, 0xC878FFu, 0xFF5868u };
-static const char *const tags[CONSOLE_PLAYERS] = { "1P", "2P", "3P", "4P" };
+static const uint32_t player_colours[CONSOLE_PLAYERS] = { 0x58A8FFu, 0xFFD840u, 0xC878FFu, 0xFF5868u,
+	0x82E400u, 0xD6D6E2u, 0x00E494u, 0xFF80C2u };    /* (MOD: 5P to 8P as their boxes, runtime/src/video.c) */
+static const char *const tags[CONSOLE_PLAYERS] = { "1P", "2P", "3P", "4P", "5P", "6P", "7P", "8P" };
 
 /* A continue's turtle change (console.c's turtle_change_frame): a line a player, "1P < MICHELANGELO >" in his colour,
    over the game's lower part */
@@ -1525,18 +1649,21 @@ void turtle_change_overlay(console_picture *frame)
 
 static void choice_overlay(void)
 {
+	const bool eight = eight_characters();
 	const char *heading = console.mode == MODE_SPLINTER_WAY ? "SPLINTER WAY - CHOOSE YOUR TURTLE" : "CHOOSE YOUR TURTLE";
-	int in = 0, on[4] = { 0, 0, 0, 0 }, drawn[4] = { 0, 0, 0, 0 };
+	int in = 0, on[8] = { 0 }, drawn[8] = { 0 };
 	char level_heading[48];
 
+	if (eight)
+		heading = console.mode == MODE_SPLINTER_WAY ? "SPLINTER WAY - CHOOSE YOUR FIGHTER" : "CHOOSE YOUR FIGHTER";
 	if (console.ronin)
-		heading = "RONIN - CHOOSE YOUR TURTLE";
+		heading = eight ? "RONIN - CHOOSE YOUR FIGHTER" : "RONIN - CHOOSE YOUR TURTLE";
 	if (console.boss_rush)
-		heading = "BOSS RUSH - CHOOSE YOUR TURTLE";
+		heading = eight ? "BOSS RUSH - CHOOSE YOUR FIGHTER" : "BOSS RUSH - CHOOSE YOUR TURTLE";
 	if (console.level_select)
 	{
 		snprintf(level_heading, sizeof(level_heading), console.same_turtle ? "AREA %d - EVERYONE THE SAME TURTLE"
-			: "AREA %d - CHOOSE YOUR TURTLE", console.level_area + 1);
+			: eight ? "AREA %d - CHOOSE YOUR FIGHTER" : "AREA %d - CHOOSE YOUR TURTLE", console.level_area + 1);
 		heading = level_heading;
 	}
 
@@ -1551,15 +1678,19 @@ static void choice_overlay(void)
 	/* the coin's screen's Konami logo and (C) KONAMI 1989 off (Sebas: "es ingame ya") */
 	draw_fill(target, PICTURE_FIRST(target), KONAMI_LINES_TOP, PICTURE_END(target) - PICTURE_FIRST(target),
 		TMNT_VIDEO_HEIGHT - KONAMI_LINES_TOP, 0x000000u);
-	for (int turtle = 0; turtle < 4 && console.page == PAGE_CHOICE; turtle++)
+	for (int turtle = 0; turtle < characters() && console.page == PAGE_CHOICE; turtle++)
 		if (!on[turtle])
-			draw_shade(target, PICTURE_LEFT + turtle * PICTURE_STEP, PICTURE_TOP, PICTURE_WIDTH, PICTURE_HEIGHT,
+			draw_shade(target, character_x(turtle), character_top(), character_width(), character_height(),
 				PICTURE_DIMMED);
 	draw_game_letters_centred(target, CHOICE_HEADING_Y, 1, GAME_LETTERS_OWN, heading);
+	if (eight)
+		for (int turtle = 0; turtle < characters(); turtle++)    /* (MOD: every one's short name, a row lower by turns) */
+			draw_game_letters(target, character_x(turtle) + (EIGHT_WIDTH - draw_game_letters_width(short_names[turtle], 1)) / 2,
+				EIGHT_NAME_Y + (turtle & 1) * 10, 1, on[turtle] ? CHOSEN_COLOUR : GAME_LETTERS_OWN, short_names[turtle]);
 	for (int player = 0; player < CONSOLE_PLAYERS; player++)
 	{
 		const int turtle = console.choice_turtle[player];
-		const int x = PICTURE_LEFT + turtle * PICTURE_STEP;
+		const int x = turtle >= 0 ? character_x(turtle) : 0;
 		uint32_t colour;
 
 		if (turtle < 0)
@@ -1567,15 +1698,24 @@ static void choice_overlay(void)
 		if (in == 1)
 		{
 			picture_frame(x, 0, CHOSEN_COLOUR);
-			draw_game_letters(target, x + (PICTURE_WIDTH - draw_game_letters_width(turtle_names[turtle], 1)) / 2,
-				CHOICE_NAME_Y, 1, CHOSEN_COLOUR, turtle_names[turtle]);
+			if (!eight)
+				draw_game_letters(target, x + (PICTURE_WIDTH - draw_game_letters_width(turtle_names[turtle], 1)) / 2,
+					CHOICE_NAME_Y, 1, CHOSEN_COLOUR, turtle_names[turtle]);
+			else
+				draw_game_letters_centred(target, EIGHT_TAGS_Y, 1, CHOSEN_COLOUR, turtle_names[turtle]);
 			continue;
 		}
 		colour = player_colours[player];
 		picture_frame(x, -drawn[turtle], colour);    /* (nested inwards, a pixel apart: clear of the heading) */
 		if (console.choice_picked[player] || (console.page_frames & 16) == 0)
-			draw_game_letters(target, x + (PICTURE_WIDTH - on[turtle] * 24) / 2 + drawn[turtle] * 24 + 4, CHOICE_NAME_Y, 1,
-				colour, tags[player]);
+		{
+			if (!eight)
+				draw_game_letters(target, x + (PICTURE_WIDTH - on[turtle] * 24) / 2 + drawn[turtle] * 24 + 4, CHOICE_NAME_Y,
+					1, colour, tags[player]);
+			else    /* (MOD: two to a row under the names) */
+				draw_game_letters(target, x + (EIGHT_WIDTH - (on[turtle] > 1 ? 36 : 16)) / 2 + (drawn[turtle] & 1) * 20,
+					EIGHT_TAGS_Y + drawn[turtle] / 2 * EIGHT_TAGS_STEP, 1, colour, tags[player]);
+		}
 		drawn[turtle]++;
 	}
 	if (console.page == PAGE_CHOICE && in < CONSOLE_PLAYERS && !console.ronin && (console.page_frames & 32) == 0)
@@ -1634,6 +1774,9 @@ void menu_overlay(console_picture *frame)
 			break;
 		case PAGE_VIDEO:
 			video_overlay();
+			break;
+		case PAGE_MOD:
+			mod_overlay();
 			break;
 		case PAGE_SOUND_TEST:
 			sound_test_options_overlay();

@@ -119,10 +119,26 @@ static void fm_catch_up(uint64_t cycle)
 	{
 		int32_t output[2];
 		float values[2];
+		/* MOD: while the other game's board plays a tune of its own, the turtle game's music is quieter: its FM
+		   channels 1 to 7 (the sound program's records 8040 to 81C0), but for 6 or 7 while an effect has taken it
+		   (its music record's +3F bit 0, which check_fm_effect_override keeps); its effects are as they are */
+		const float gain = mod_music_gain();
 
-		ym2151_generate(&tmnt_sound.fm, output);
-		values[0] = (float)output[0] * (1.0f / 32768.0f);
-		values[1] = (float)output[1] * (1.0f / 32768.0f);
+		if (gain >= 1.0f)
+		{
+			ym2151_generate(&tmnt_sound.fm, output);
+			values[0] = (float)output[0] * (1.0f / 32768.0f);
+			values[1] = (float)output[1] * (1.0f / 32768.0f);
+		}
+		else
+		{
+			const uint32_t music = 0x3Eu | ((tmnt_sound.ram[0x1BFu] & 1u) == 0u ? 0x40u : 0u) | ((tmnt_sound.ram[0x1FFu] & 1u) == 0u ? 0x80u : 0u);
+			int32_t music_part[2];
+
+			ym2151_generate_split(&tmnt_sound.fm, music, output, music_part);
+			values[0] = ((float)output[0] + gain * (float)music_part[0]) * (1.0f / 32768.0f);
+			values[1] = ((float)output[1] + gain * (float)music_part[1]) * (1.0f / 32768.0f);
+		}
 		push(&g_fm_samples, values);
 	}
 }
@@ -463,7 +479,8 @@ void tmnt_sound_end_frame(uint64_t time)
 		const float mixed = 0.40f * (g_fm_samples.taken[index * 2] + g_fm_samples.taken[index * 2 + 1])
 			+ 0.15f * (value_at(&g_pcm_samples, pcm_first, pcm, 0) + value_at(&g_pcm_samples, pcm_first, pcm, 1))
 			+ 0.30f * value_at(&g_speech_samples, speech_first, sample_at(at, SPEECH_RATE), 0)
-			+ 0.25f * value_at(&g_title_samples, title_first, sample_at(at, TITLE_RATE), 0);
+			+ 0.25f * value_at(&g_title_samples, title_first, sample_at(at, TITLE_RATE), 0)
+			+ mod_sound_next(tmnt_sound_mix_rate());    /* MOD: the extra characters' voices */
 
 		g_mix[g_mix_count++] = clamp16((int)(mixed * 32768.0f));
 	}

@@ -259,6 +259,19 @@ static void wide_sides_target(int *left, int *right)
 		|| (scene != SCENE_PLAY && scene != SCENE_EXIT && scene != SCENE_CONTINUE) || !area_started)
 		return;    /* (the board's 320 until the area has drawn its layers: Sebas, "no arranca bien del borde") */
 	lift_bar_left = lift_bar_right = 0;
+	if (mod_stage_room(&room_left, &room_right))
+	{
+		/* MOD: the other game's stage, its backdrop's map in place of the area's layers: as far as it goes at each
+		   side (a scene's picture, none) */
+		*left = LEAST(side, room_left);
+		*right = LEAST(side, room_right);
+		more = 2 * side - *left - *right;
+		*right += LEAST(more, room_right - *right);
+		more = 2 * side - *left - *right;
+		*left += LEAST(more, LEAST(room_left, TMNT_VIDEO_MAX_LEFT) - *left);
+		wide_hidden = 0;
+		return;
+	}
 	if (exit_picture())
 	{
 		*left = picture_place == PICTURE_AT_LEFT ? 0 : picture_place == PICTURE_AT_RIGHT ? 2 * side : side;
@@ -611,6 +624,31 @@ static bool highway_car_window(int x, int *first, int *last)
 	return true;
 }
 
+/* MOD: eight players' boxes (src/system/mod_select.c, compact_boxes; runtime/src/video.c, draw_compact_seat): in
+   WIDE with its sides out, one row across the window, each box with its character's icon, 48 pixels (16:9, 20:9) or,
+   where eight of those do not fit (16:10), 40 with the label's number alone before the icon, the room left shared
+   out between them and the window's edges; else (4:3, OPTIONS > MOD > HUD MINIMAL, the sides not out) the compact row
+   of eight of the board's 320 */
+#define ROW_BOX             48
+#define ROW_NARROW_BOX      40
+
+static void wide_hud_row(int left, int right)
+{
+	static const int sides[WIDE_KINDS] = { 0, 48, 88, 32 };
+	static const int crops[WIDE_KINDS] = { 0, 9, 0, 13 };    /* (the columns the window leaves out: menu.c's wide_crops) */
+	const int kind = console_settings.wide > 0 && console_settings.wide < WIDE_KINDS ? console_settings.wide : 0;
+	const int shown = TMNT_VIDEO_WIDTH + 2 * sides[kind] - 2 * crops[kind];
+	const int box = shown >= 8 * ROW_BOX + 7 ? ROW_BOX : ROW_NARROW_BOX, gap = (shown - 8 * box) / 9;
+	const int middle = TMNT_VIDEO_WIDTH / 2 + (right - left) / 2;    /* (the picture's, and the window's) */
+
+	if (!kind || console_settings.minimal_hud || left + right != 2 * sides[kind] || shown < 8 * box)
+	{
+		mod_set_wide_row(0, 0, 0, 0);
+		return;
+	}
+	mod_set_wide_row(1, middle - (8 * box + 7 * gap) / 2, box + gap, box == ROW_NARROW_BOX);
+}
+
 void console_wide_frame(void)
 {
 	static const uint32_t records[2] = { LAYER_A, LAYER_B };
@@ -632,6 +670,8 @@ void console_wide_frame(void)
 	console_wide_sides(&left, &right);
 	rebuild_layers(left, right);
 	tmnt_video_set_wide(left, right);
+	mod_set_wide_sides(left, right);    /* (MOD: the other game's stages' edges, src/objects/mod_goon.c) */
+	wide_hud_row(left, right);    /* MOD */
 	/* the boxes in the picture's middle, and in a play the line under them; the continue's whole fixed layer, its
 	   CONTINUE and its count over the play too (an exit's picture: the boxes alone, its texts its own) */
 	tmnt_video_set_fixed_band((right - left) / 2, exit_picture() ? BOXES_ROWS
@@ -745,19 +785,56 @@ uint32_t draw_sprites(uint32_t object)
 			do
 			{
 				size = sprite_sizes_ADDRESS + ((SPRITE(sprite)->size_code & 0xE0u) >> 2);
+				/* MOD: the other game's zoom of the object, as the game's draw_sprites has it (engine/sprites.c): the
+				   middle of a sprite, or of the whole sprite it is a piece of, that much further from the object's
+				   place; its zoom, its piece and whether it is behind the front layer go with the sprite in the
+				   video's side table (mod_sprite_wide), the sprite's x taking its tenth bit */
+				static const uint8_t mod_heights[8] = { 16, 16, 32, 32, 32, 64, 64, 128 };
+				const int mod_zoom = (int)mod_object_zoom(object), mod_step = mod_zoom ? (int)mod_zoom_step((unsigned)mod_zoom) : 0;
+				const int mod_zoom_y = mod_zoom ? (int)mod_object_zoom_y(object) : 0;
+				const int mod_step_y = mod_zoom_y ? (int)mod_zoom_step((unsigned)mod_zoom_y) : mod_step;
+				const int mod_height = mod_heights[(SPRITE(sprite)->size_code & 0xE0u) >> 5];
+				const unsigned mod_piece = mod_zoom ? SPRITE(sprite)->flips & 0x0Fu : 0u;
+				const int mod_count = !mod_piece ? 1 : (mod_piece & 7u) >= 3u ? 4 : 2;
+				const bool mod_down = (mod_piece & 8u) != 0u;
+				int mod_index = !mod_piece ? 0 : (int)(mod_piece & 7u) - (mod_count == 4 ? 3 : 1);
+
 				left = (uint16_t)SPRITE(sprite)->x;
 				t1 = (uint8_t)((uint32_t)OBJECT(object)->flags << 1);
 				flip = t1;
 				if ((int8_t)t1 < 0)
+				{
 					left = (uint16_t)(0u - left - SPRITE_SIZE(size)->width);
+					if (!mod_down)
+						mod_index = mod_count - 1 - mod_index;
+				}
+				if (mod_zoom)
+				{
+					const int middle = (int16_t)left + (mod_down ? SPRITE_SIZE(size)->width
+						: (mod_count - 2 * mod_index) * SPRITE_SIZE(size)->width) / 2;
+
+					left = (uint16_t)((middle < 0 ? -((mod_step * -middle) >> 8) : (mod_step * middle) >> 8)
+						- SPRITE_SIZE(size)->width / 2);
+				}
 				left += OBJECT(object)->screen_x;
 				screen_x_high = left;
-				if ((int16_t)left < SCREEN_RIGHT + side_right && SPRITE_SIZE(size)->left - side_left < (int16_t)left)
+				if (mod_zoom ? (int16_t)left + SPRITE_SIZE(size)->width / 2 > -side_left
+						&& (int16_t)left + SPRITE_SIZE(size)->width / 2 < 0x200 + side_right
+					: (int16_t)left < SCREEN_RIGHT + side_right && SPRITE_SIZE(size)->left - side_left < (int16_t)left)
 				{
 					const bool on_board = (int16_t)left < SCREEN_RIGHT && SPRITE_SIZE(size)->left < (int16_t)left;
 
 					bottom = (uint16_t)(OBJECT(object)->height_whole + SPRITE(sprite)->y + OBJECT(object)->screen_y);
-					if ((int16_t)bottom >= 0 && (int16_t)bottom < SPRITE_SIZE(size)->bottom)
+					if (mod_zoom)
+					{
+						const int middle = SPRITE(sprite)->y - (mod_down ? (mod_count - 2 * mod_index) * mod_height
+							: mod_height) / 2;
+
+						bottom = (uint16_t)(OBJECT(object)->height_whole + (middle < 0 ? -((mod_step_y * -middle) >> 8)
+							: (mod_step_y * middle) >> 8) + mod_height / 2 + OBJECT(object)->screen_y);
+					}
+					if (mod_zoom ? (int16_t)bottom - mod_height / 2 > -0x80 && (int16_t)bottom - mod_height / 2 < 0x180
+						: (int16_t)bottom >= 0 && (int16_t)bottom < SPRITE_SIZE(size)->bottom)
 					{
 						uint16_t x;
 
@@ -771,10 +848,18 @@ uint32_t draw_sprites(uint32_t object)
 							bottom |= 0x200u;
 						colour = OBJECT(object)->colour;
 						colour = (int8_t)colour < 0 || SPRITE(sprite)->colour == 0xFu ? SPRITE(sprite)->colour
-							: (uint8_t)(colour | (SPRITE(sprite)->colour & 0x90u));
+							: (uint8_t)(colour | (SPRITE(sprite)->colour & 0xF0u));    /* (MOD: bits 5 and 6, the
+							                                                             extra bank) */
 						if (!piece_bank_lent(object, colour) || mostly_on_board(left, SPRITE_SIZE(size)->width))
-							write_sprite(&sprite_place, SPRITE(sprite)->size_code, SPRITE(sprite)->code, colour, x,
-								bottom);
+						{
+							const uint32_t index = (sprite_place - SPRITE_RAM) / 8u;
+							const bool behind = mod_object_behind(object) != 0;
+
+							if (write_sprite(&sprite_place, SPRITE(sprite)->size_code, SPRITE(sprite)->code, colour, x,
+								bottom))    /* MOD: (every one: none left from a sprite before it) */
+								mod_sprite_wide(index, (unsigned)mod_zoom, (unsigned)mod_zoom_y, mod_piece ? (mod_down ? 8u : 0u)
+									| (unsigned)(1 + (mod_count == 4 ? 2 + mod_index : mod_index)) : 0u, behind);
+						}
 					}
 				}
 				t3 = count - 1u;
@@ -793,8 +878,10 @@ uint32_t draw_sprites(uint32_t object)
 				shadow_y &= 0x1FFu;
 				if ((SPRITE(sprite)->flips & 0x40u) != 0u)
 					shadow_y |= 0x200u;
-				write_sprite(&sprite_place, SPRITE(sprite)->size_code, SPRITE(sprite)->code, SPRITE(sprite)->colour,
-					sprite_x, shadow_y);
+				if (write_sprite(&sprite_place, SPRITE(sprite)->size_code, SPRITE(sprite)->code, SPRITE(sprite)->colour,
+					sprite_x, shadow_y))
+					mod_sprite_wide((sprite_place - SPRITE_RAM) / 8u - 1u, 0u, 0u, 0u, 0);    /* (MOD: none of a sprite
+					                                                                              before it) */
 			}
 			if (OBJECT(object)->frame_time != 0u)
 			{
@@ -1488,6 +1575,12 @@ void spawn_enemies(void)
 	int side_left, side_right;
 
 	boss_rush_spawns();    /* (BOSS RUSH's crossing: the Foot soldiers passed, modes.c) */
+	if (mod_springfield())
+	{
+		original_spawn_enemies();    /* (MOD: the other game's stage, its own enemies past WIDE's sides, none of the
+		                                area's list nor its scenery put in early) */
+		return;
+	}
 	record = spawn_next;
 	if (area != spawn_list_area || record < scenery_list_next)
 		spawn_list_frames = 0;

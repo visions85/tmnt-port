@@ -31,10 +31,19 @@ static uint32_t tile_code(uint32_t code, uint8_t color, uint32_t bank)
 	return code | ((color & 0x03u) << 8) | ((color & 0x10u) << 6) | ((color & 0x0Cu) << 9) | (bank << 13);
 }
 
+/* MOD: an offset of the fixed layer's (map 0's: its colours, its codes and their high bits) moved down the rows
+   the game draws players 5 to 8's boxes by (mod_tile_shift; none else) */
+static uint32_t k052109_shifted(uint32_t offset)
+{
+	if (tmnt_board.mod_tile_shift != 0u && (offset & 0x1FFFu) < 0x800u && ((offset & 0x7FFu) >> 6) + tmnt_board.mod_tile_shift < 32u)
+		return offset + 64u * tmnt_board.mod_tile_shift;
+	return offset;
+}
+
 static uint8_t k052109_read(uint32_t offset)
 {
 	if (!tmnt_board.read_char_rom)
-		return tmnt_board.tile_ram[offset];
+		return tmnt_board.tile_ram[k052109_shifted(offset)];
 	{
 		/* the tile ROM through the RAM's window (TMNT reads it at 0000-1FFF): 32 bytes a tile, the tile
 		   and its bank from the ROM subbank register, as the layers take them */
@@ -49,6 +58,7 @@ static uint8_t k052109_read(uint32_t offset)
 
 static void k052109_write(uint32_t offset, uint8_t data)
 {
+	offset = k052109_shifted(offset);
 	tmnt_board.tile_ram[offset] = data;
 	if ((offset & 0x1FFFu) < 0x1800u)
 		return;
@@ -161,7 +171,8 @@ void tmnt_reset(void)
 
 	memset(&tmnt_board, 0, sizeof(tmnt_board));
 	tmnt_board.coins = 0xFF;
-	for (player = 0; player < 4; player++)
+	tmnt_board.coins_2 = 0xFF;
+	for (player = 0; player < 8; player++)
 		tmnt_board.players[player] = 0xFF;
 	tmnt_board.dsw[0] = TMNT_DSW1_DEFAULT;
 	tmnt_board.dsw[1] = TMNT_DSW2_DEFAULT;
@@ -200,7 +211,7 @@ uint16_t tmnt_read16(uint32_t address, uint16_t mem_mask)
 	address &= 0xFFFFFEu;
 	if (address < TMNT_PROGRAM_SIZE)
 		return program_word(address, mem_mask);
-	if (address >= 0x060000u && address < 0x064000u)
+	if (address >= 0x060000u && address < 0x060000u + TMNT_BOARD_WORK_RAM_SIZE)
 		return (uint16_t)(*tmnt_work_ram_byte(address) << 8 | *tmnt_work_ram_byte(address + 1u));
 	if (address >= 0x080000u && address < 0x081000u)
 		return LOW_BYTE(mem_mask) ? tmnt_board.palette[(address - 0x080000u) >> 1] : 0;
@@ -241,7 +252,7 @@ void tmnt_write16(uint32_t address, uint16_t data, uint16_t mem_mask)
 	address &= 0xFFFFFEu;
 	if (tmnt_board.write_watch)
 		tmnt_board.write_watch(address, data, mem_mask);
-	if (address >= 0x060000u && address < 0x064000u)
+	if (address >= 0x060000u && address < 0x060000u + TMNT_BOARD_WORK_RAM_SIZE)
 	{
 		if (HIGH_BYTE(mem_mask))
 			*tmnt_work_ram_byte(address) = (uint8_t)(data >> 8);

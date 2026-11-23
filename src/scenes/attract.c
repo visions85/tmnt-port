@@ -156,6 +156,8 @@ void title_logo(void)
 	}
 	build_draw_list();
 	draw_sprites(ignored);
+	if (scene_step >= 2u)
+		mod_title_heads();    /* MOD: the extra characters' heads in the title's corners, once the logo comes in */
 }
 
 /* the logo's pieces placed */
@@ -410,10 +412,12 @@ void profile_start_text(void)
 
 	if (jobs_pending == 0u && palettes_busy == 0u)
 	{
+		profile_character = (uint8_t)mod_profile_forced(profile_character);    /* MOD: for tests */
 		profile_number = profile_character;
 		carry = profile_number >> 14;
 		extend = carry;
-		text = profile_texts[profile_number & 0x3FFFu];
+		/* MOD: the profiles from 6 on are the extra characters' */
+		text = profile_number >= 6u ? mod_profile(profile_number, 0u) : profile_texts[profile_number & 0x3FFFu];
 		delay_shift = 1u;
 		start_text_typed_in_colours(delay_shift, text, extend);
 		hide_all_sprites();
@@ -459,9 +463,10 @@ void profile_start_picture(void)
 		OBJECT(OBJECT_ADDRESS(12))->flags = 0x81u;
 		OBJECT(OBJECT_ADDRESS(12))->contacts = 0u;
 		OBJECT(OBJECT_ADDRESS(12))->colour = 0xFFu;
-		animation = profile_animations[profile_character];
+		/* MOD: an extra character's portrait, coming in as one of the first four's pictures does */
+		animation = profile_character >= 6u ? mod_profile(profile_character, 1u) : profile_animations[profile_character];
 		set_animation(0u, picture, animation);
-		profile_number = profile_character;
+		profile_number = profile_character >= 6u ? (profile_character - 6u) & 3u : profile_character;
 		profile_number = (uint16_t)(profile_number << 4);
 		motion = profile_motions_ADDRESS + profile_number;
 		OBJECT(OBJECT_ADDRESS(12))->screen_x = PROFILE_MOTION(motion)->x;
@@ -534,7 +539,7 @@ void profile_wait(void)
 	if (t1 != 1u)
 		return;
 	profile_character++;
-	if (profile_character >= 6u)
+	if (profile_character >= mod_profile_count())    /* MOD: the extra characters' after the game's six */
 		profile_character = 0u;
 	game_step++;
 	scene = 0u;
@@ -728,6 +733,8 @@ void coin_screen_check_credits(void)
 	set_screen_flip();
 	reset_layers_scroll();
 	any_lives = PLAYER(PLAYER_ADDRESS(0))->lives | PLAYER(PLAYER_ADDRESS(1))->lives | PLAYER(PLAYER_ADDRESS(2))->lives | PLAYER(PLAYER_ADDRESS(3))->lives;
+	for (unsigned seat = 4; seat < SEATS; seat++)      /* MOD: players 5 to 8's too (system/mod_seats.c) */
+		any_lives |= PLAYER(SEAT_RECORD(seat))->lives;
 	any_lives = (uint16_t)(any_lives | free_play);
 	any_lives = (uint16_t)(any_lives | extra_credits);
 	if (any_lives == 0u)
@@ -886,7 +893,7 @@ void draw_turtle_pictures(uint16_t count, uint32_t players)
 	{
 		if ((players & shl32(1u, (int)(count & 0x1Fu))) != 0u)
 		{
-			picture_offset = (uint16_t)((uint32_t)player_turtles((uint32_t)(int16_t)count) << 4);
+			picture_offset = (uint16_t)(mod_picture_turtle(count, player_turtles((uint32_t)(int16_t)count)) << 4);    /* MOD */
 			sprites = turtle_picture_sprites_ADDRESS;
 			if ((players & 0x80u) != 0u)
 				sprites = ranking_turtle_picture_sprites_ADDRESS;
@@ -917,6 +924,7 @@ void draw_turtle_pictures(uint16_t count, uint32_t players)
 				io_write8(sprite_place + 3u, 8u);
 				io_write8(sprite_place + 0xBu, 8u);
 			}
+			mod_draw_portrait(count, sprite_place, players);    /* MOD */
 		}
 		t3 = count - 1u;
 		count = t3;
@@ -1155,7 +1163,10 @@ void best_players_draw(void)
 		player_turtles(1) = 1u;
 		player_turtles(2) = 2u;
 		player_turtles(3) = 3u;
+		mod_pictures_plain(true);    /* MOD: the best players' screen shows the four turtles */
 		draw_turtle_pictures(count, loop_end);
+		mod_pictures_plain(false);
+		mod_best_players_portraits();    /* MOD: and the extra characters' portraits between them */
 		draw_best_players();
 		scene++;
 		scene_step = 0u;
@@ -1230,6 +1241,7 @@ void best_players_scroll(void)
 			continue;
 		break;
 	}
+	mod_best_players_slide();    /* MOD */
 }
 
 /* the title, the places, the initials and the scores of the best ten */

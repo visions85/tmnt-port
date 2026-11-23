@@ -27,6 +27,7 @@
 #define GAME_SUPPORT_H
 
 #include "game/assets.h"
+#include "game/data.h"
 #include "m68000/ops.h"
 #include "tmnt/machine.h"
 

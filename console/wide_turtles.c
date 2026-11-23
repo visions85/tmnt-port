@@ -52,7 +52,8 @@ static bool turtle_limits(void)
 	return turtle_left || turtle_right;
 }
 
-/* every turtle in play a frame: controls, move, the screen's limits, the scroll, floor and walls */
+/* every turtle in play a frame: controls, move, the screen's limits, the scroll, floor and walls (MOD: as the
+   mod's objects/turtles.c has it, with the eight seats, the other game's stage's camera and its raised floors) */
 void turtle_run_all(void)
 {
 	uint8_t routine_past_walk = 0, segment_end_axis = 0;
@@ -88,9 +89,14 @@ void turtle_run_all(void)
 		LAYER(WORKING_LAYER)->x_speed = (uint16_t)(no_scroll >> 16u);
 		LAYER(WORKING_LAYER)->y_speed = (uint16_t)no_scroll;
 	}
-	object = OBJECT_ADDRESS(0);
-	inputs = turtle_inputs_ADDRESS;
-	presses = turtle_presses_ADDRESS;
+	mod_simpsons_camera_before();   /* MOD: the other game's stage's camera: where the players are before they move */
+	/* (MOD: the eight seats: players 5 to 8's in the second bank, their inputs there too, then the four's, last, so
+	   that the game's places are left as it leaves them) */
+	for (uint32_t bank = SEAT_BANK; bank != SEAT_BANK * 2u; bank = bank == SEAT_BANK ? 0u : SEAT_BANK * 2u)
+	{
+	object = OBJECT_ADDRESS(0) + bank;
+	inputs = turtle_inputs_ADDRESS + bank;
+	presses = turtle_presses_ADDRESS + bank;
 	do
 	{
 		if ((OBJECT(object)->flags & 1u) != 0u)
@@ -145,12 +151,16 @@ void turtle_run_all(void)
 		presses++;
 		object += 0x50u;
 		inputs++;
-	} while (object < OBJECT_ADDRESS(4));
+	} while (object < OBJECT_ADDRESS(4) + bank);
+	}
 	if (stage == 6u)
 		object = turtle_skateboard_shadow();
 	auto_scroll(object);
-	object = OBJECT_ADDRESS(0);
-	inputs = turtle_inputs_ADDRESS;
+	mod_simpsons_camera();          /* MOD: ... and its move, the layer's, which the players follow below */
+	for (uint32_t bank = SEAT_BANK; bank != SEAT_BANK * 2u; bank = bank == SEAT_BANK ? 0u : SEAT_BANK * 2u)
+	{
+	object = OBJECT_ADDRESS(0) + bank;
+	inputs = turtle_inputs_ADDRESS + bank;
 	do
 	{
 		if ((OBJECT(object)->flags & 1u) != 0u)
@@ -187,7 +197,11 @@ void turtle_run_all(void)
 				load_layer_b();
 			}
 			else
+			{
+				mod_simpsons_floor_before(object);      /* MOD: (the raised floors it is as high as, open to it) */
 				turtle_collide(object, inputs);
+			}
+			mod_simpsons_floor_rule(object);        /* MOD: the other game's stage's raised floors, as there */
 		}
 		if (TURTLE_KIND(object) == 3u && OBJECT(object)->state == 7u)
 			OBJECT(object)->contacts |= 0x80u;
@@ -197,7 +211,8 @@ void turtle_run_all(void)
 		OBJECT(object)->screen_y = (OBJECT(object)->screen_y & 0xFF00u) | ((uint8_t)(OBJECT(object)->y >> 8u) & 0xFFu);
 		object += 0x50u;
 		inputs++;
-	} while (object < OBJECT_ADDRESS(4));
+	} while (object < OBJECT_ADDRESS(4) + bank);
+	}
 	if (last_segment != 0u)
 	{
 		check_area_cleared();
@@ -209,7 +224,7 @@ void turtle_run_all(void)
 	scroll_stage = stage;
 	scroll_stage = (uint8_t)((uint32_t)scroll_stage << 2);
 	scroll_setting = SCROLL_SETTING_LIST(area_scroll_segments[scroll_stage / 4u] + (int16_t)scroll_segment);
-	if (SCROLL_SETTING(scroll_setting)->mode == 0u)
+	if (mod_scroll_mode(SCROLL_SETTING(scroll_setting)->mode) == 0u)   /* MOD */
 	{
 		object_loop_slot = inputs;
 		return;
@@ -221,7 +236,7 @@ void turtle_run_all(void)
 		end = LAYER(WORKING_LAYER)->y;
 	if ((segment_end_axis & 0x7Fu) != 0u)
 	{
-		if (SCROLL_SETTING(scroll_setting)->end <= end)
+		if (mod_scroll_end(SCROLL_SETTING(scroll_setting)->end) <= end)
 		{
 			object_loop_slot = inputs;
 			return;
@@ -231,7 +246,7 @@ void turtle_run_all(void)
 		start_scroll_segment();
 		return;
 	}
-	if (SCROLL_SETTING(scroll_setting)->end <= end)
+	if (mod_scroll_end(SCROLL_SETTING(scroll_setting)->end) <= end)
 	{
 		scroll_segment += 4u;
 		object_loop_slot = inputs;

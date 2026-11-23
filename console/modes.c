@@ -80,7 +80,7 @@ void ronin_frame(void)
 
 	if (!console.ronin || console.page != PAGE_GAME || game_state != GAME_STATE_GAME || slot < 0)
 		return;
-	for (int box = 0; box < CONSOLE_PLAYERS; box++)
+	for (int box = 0; box < CONSOLE_TURTLES; box++)
 		for (int row = 0; row < BOX_ROWS && box != slot; row++)
 			for (int column = 0; column < BOX_COLUMNS; column++)
 			{
@@ -144,7 +144,7 @@ void ronin_frame(void)
 static uint8_t rush_area = 0xFFu;
 static uint32_t rush_place, rush_still, rush_frames;    /* (the layers' place at the last frame, the frames it stayed) */
 static uint8_t rush_music;    /* (the music at the last frame: a boss's coming is the music changing to his) */
-static uint16_t rush_blocked[CONSOLE_PLAYERS];    /* (the frames each turtle has been against a wall at its right) */
+static uint16_t rush_blocked[CONSOLE_TURTLES];    /* (the frames each turtle has been against a wall at its right) */
 static bool rush_lift_set;    /* (the Technodrome's ride set on its diagonal) */
 static uint16_t rush_announced;    /* (the frames Krang's set-up has waited on his name: rush_announcing) */
 static uint16_t rush_time;    /* (the play's time without a knock-out as the area's crossing started) */
@@ -279,7 +279,7 @@ void boss_rush_frame(void)
 			                                           turtle's right at the floor's front edge; Leonardo, walking
 			                                           more, held there) */
 	}
-	for (int slot = 0; slot < CONSOLE_PLAYERS; slot++)
+	for (int slot = 0; slot < CONSOLE_TURTLES; slot++)
 	{
 		uint8_t controls = crossing_way();
 
