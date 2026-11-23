@@ -2862,7 +2862,12 @@ void mod_music_frame(void);    /* MOD: objects/mod_goon.c */
 void mod_hud_frame(void);    /* MOD: system/mod_select.c */
 void mod_music_game_over(void);
 void mod_select_fixed(bool fixed);    /* MOD: system/mod_select.c, for console/console.c */
-void mod_choice_pictures(uint32_t shown, int first_x, int step, int middle_y);    /* MOD: system/mod_select.c, for console/menu.c */
+void mod_choice_pictures(uint32_t shown, int first_x, int step, int middle_y);
+void mod_ranking_frame(void);    /* MOD: system/mod_ranking.c */
+void mod_ranking_reset(void);
+bool mod_ranking_eight(void);
+void mod_scene_ranking(void);
+void mod_seat_pictures(uint32_t shown, int first_x, int step, int middle_y);    /* MOD: system/mod_select.c */    /* MOD: system/mod_select.c, for console/menu.c */
 /* MOD: eight players. The board's four have their places in its work RAM; players 5 to 8 (seats 4 to 7) have
    theirs at the same places 4000 higher, in the work RAM the mod adds above the board's (runtime/include/tmnt/
    machine.h): their objects at 066000 on, their records at 064100 on, their inputs, presses and histories at

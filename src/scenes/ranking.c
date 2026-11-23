@@ -503,6 +503,7 @@ void leave_ranking(void)
 void back_to_attract(void)
 {
 	mod_music_game_over();    /* MOD */
+	mod_ranking_reset();
 	game_state = 1u;
 	game_step = 0u;
 	scene = 0u;

@@ -137,6 +137,20 @@ int mod_wide_row(void)
 	return g_wide_row;
 }
 
+/* The ranking of eight (src/system/mod_ranking.c): the seats whose label (1P to 8P) the video draws over its columns,
+   each in its seat's colours, players 5 to 8's too (runtime/src/video.c, draw_ranking_labels); 0 none */
+static int g_ranking_labels;
+
+void mod_set_ranking_labels(int seats)
+{
+	g_ranking_labels = seats;
+}
+
+int mod_ranking_labels(void)
+{
+	return g_ranking_labels;
+}
+
 /* The compact row's place, where it is not the WIDE row: its first box's left and the next ones' step (TMNT Arcade's:
    0 and 40, the board's 320; the console version's 4:3 window leaves out the first 6 columns: console/wide.c) */
 static int g_compact_first = 0, g_compact_step = 40;

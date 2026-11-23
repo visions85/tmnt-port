@@ -333,6 +333,11 @@ static void run_event(tmnt_script *script, const script_event *event, uint64_t f
 			tmnt_board.dsw[event->target] |= event->value;
 		break;
 	case ACTION_POKE:
+		if (event->address >= TMNT_WORK_RAM + TMNT_BOARD_WORK_RAM_SIZE && event->address < TMNT_WORK_RAM + TMNT_WORK_RAM_SIZE)
+		{
+			*tmnt_work_ram_byte(event->address) = event->value;    /* (MOD: players 5 to 8's bank, which no bus reaches) */
+			break;
+		}
 		tmnt_write16(event->address & ~1u, (uint16_t)(event->value << 8 | event->value),
 			(event->address & 1u) ? 0x00FFu : 0xFF00u);
 		break;

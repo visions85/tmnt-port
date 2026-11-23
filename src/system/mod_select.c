@@ -143,6 +143,14 @@ static uint8_t g_gauge[SEATS], g_gauge_wait[SEATS];     /* each seat's gauge as 
 
 void mod_hud_frame(void)
 {
+	if (game_state == 2u && scene == 8u && mod_ranking_eight())
+	{
+		/* (the ranking of eight, system/mod_ranking.c: its own columns, no boxes, no panels) */
+		mod_hud_compact(0, 0u, NULL);
+		for (unsigned seat = 0; seat < SEATS; seat++)
+			mod_hud_set(seat, 0, NULL);
+		return;
+	}
 	mod_seat_boxes();        /* (players 5 to 8's boxes, under the four's: system/mod_seats.c) */
 	static const uint8_t k_portraits[4] = { MOD_HUD_LISA, MOD_HUD_BART, MOD_HUD_MARGE, MOD_HUD_HOMER };
 	const mod_hud_data *hud = mod_hud();
@@ -627,49 +635,64 @@ static void eight_pictures(void)
    'shown' those drawn (a bit a character), the others off. A turtle's picture is its own two sprites as the game's
    (character 0 in sprites 6 and 7, as seat 0's), an extra character's portrait in the sprites of its own number's
    seat */
+/* a character's picture at half its size in the sprites of 'place' (0 to 7: a turtle's picture in sprites 6 and 7 for
+   0, as seat 0's; a portrait in place 0's portrait sprites, PORTRAIT_SLOT on), its middle 'middle_x' across the screen
+   and 'middle_y' down; or those sprites off */
+static void half_picture(unsigned place, unsigned character, bool on, int middle_x, int middle_y)
+{
+	const unsigned slot = picture_slot(place), first = PORTRAIT_SLOT + PORTRAIT_SLOTS * place;
+	const int x = middle_x + 96, y = 240 - middle_y;
+	unsigned count = 0;
+	const uint32_t list = character >= 4u && on ? mod_portrait(character, &count) : 0u;
+
+	write_portrait(first, 0u, 0u, 0u, 0u, -1);      /* (off) */
+	io_write8(SPRITE_RAM + 8u * slot, (uint8_t)(2u * place));
+	io_write8(SPRITE_RAM + 8u * (slot + 1u), (uint8_t)(2u * place + 1u));
+	if (!on)
+		return;
+	if (character < 4u)
+	{
+		const uint32_t sprites = turtle_picture_sprites_ADDRESS + ((uint32_t)character << 4);
+
+		for (unsigned half = 0; half < 2u; half++)
+			zoomed_sprite(slot + half, 2u * place + half, PICTURE_SPRITE_BYTE(sprites + 8u * half + 1u),
+				PICTURE_SPRITE_BYTE(sprites + 8u * half + 2u), PICTURE_SPRITE_BYTE(sprites + 8u * half + 3u), 0u, x, y,
+				8u | (1u + half));
+		return;
+	}
+	if (count > PORTRAIT_SLOTS)
+		count = PORTRAIT_SLOTS;
+	for (unsigned index = 0; index < count; index++)
+	{
+		/* (as eight_pictures: each piece's middle half as far from the picture's middle) */
+		const uint32_t entry = list + 8u * index;
+		const uint8_t size_code = (uint8_t)DATA8(entry), flips = (uint8_t)DATA8(entry + 3u);
+		const int w = 16 * k_cells_wide[size_code >> 5], h = 16 * k_cells_high[size_code >> 5];
+		const unsigned piece = flips & 0x0Fu;
+		const int pieces = !piece ? 1 : (piece & 7u) >= 3u ? 4 : 2, which = !piece ? 0 : (int)(piece & 7u) - (pieces == 4 ? 3 : 1);
+		const bool down = (piece & 8u) != 0u;
+		const int left = x + DATA16S(entry + 4u), top = y - 64 + DATA16S(entry + 6u);
+		const int piece_x = left + (down ? w : (pieces - 2 * which) * w) / 2;
+		const int middle = top - (down ? (pieces - 2 * which) * h : h) / 2;
+
+		zoomed_sprite(first + index, first + index, size_code, (uint8_t)DATA8(entry + 1u), (uint8_t)DATA8(entry + 2u),
+			flips, x + (piece_x - x) / 2, y + (middle - y) / 2, piece);
+	}
+}
+
 void mod_choice_pictures(uint32_t shown, int first_x, int step, int middle_y)
 {
 	for (unsigned character = 0; character < SEATS; character++)
-	{
-		const unsigned slot = picture_slot(character), first = PORTRAIT_SLOT + PORTRAIT_SLOTS * character;
-		const int x = first_x + step * (int)character + 96, y = 240 - middle_y;
-		unsigned count = 0;
-		const uint32_t list = character >= 4u && (shown & (1u << character)) ? mod_portrait(character, &count) : 0u;
+		half_picture(character, character, (shown & (1u << character)) != 0u, first_x + step * (int)character, middle_y);
+}
 
-		write_portrait(first, 0u, 0u, 0u, 0u, -1);      /* (off) */
-		io_write8(SPRITE_RAM + 8u * slot, (uint8_t)(2u * character));
-		io_write8(SPRITE_RAM + 8u * (slot + 1u), (uint8_t)(2u * character + 1u));
-		if (!(shown & (1u << character)))
-			continue;
-		if (character < 4u)
-		{
-			const uint32_t sprites = turtle_picture_sprites_ADDRESS + ((uint32_t)character << 4);
-
-			for (unsigned half = 0; half < 2u; half++)
-				zoomed_sprite(slot + half, 2u * character + half, PICTURE_SPRITE_BYTE(sprites + 8u * half + 1u),
-					PICTURE_SPRITE_BYTE(sprites + 8u * half + 2u), PICTURE_SPRITE_BYTE(sprites + 8u * half + 3u), 0u, x, y,
-					8u | (1u + half));
-			continue;
-		}
-		if (count > PORTRAIT_SLOTS)
-			count = PORTRAIT_SLOTS;
-		for (unsigned index = 0; index < count; index++)
-		{
-			/* (as eight_pictures: each piece's middle half as far from the picture's middle) */
-			const uint32_t entry = list + 8u * index;
-			const uint8_t size_code = (uint8_t)DATA8(entry), flips = (uint8_t)DATA8(entry + 3u);
-			const int w = 16 * k_cells_wide[size_code >> 5], h = 16 * k_cells_high[size_code >> 5];
-			const unsigned piece = flips & 0x0Fu;
-			const int pieces = !piece ? 1 : (piece & 7u) >= 3u ? 4 : 2, which = !piece ? 0 : (int)(piece & 7u) - (pieces == 4 ? 3 : 1);
-			const bool down = (piece & 8u) != 0u;
-			const int left = x + DATA16S(entry + 4u), top = y - 64 + DATA16S(entry + 6u);
-			const int middle_x = left + (down ? w : (pieces - 2 * which) * w) / 2;
-			const int middle = top - (down ? (pieces - 2 * which) * h : h) / 2;
-
-			zoomed_sprite(first + index, first + index, size_code, (uint8_t)DATA8(entry + 1u), (uint8_t)DATA8(entry + 2u),
-				flips, x + (middle_x - x) / 2, y + (middle - y) / 2, piece);
-		}
-	}
+/* MOD: the ranking after a game with players 5 to 8 (system/mod_ranking.c): each seat's character's picture, half its
+   size, in the seat's own sprites ('shown' a bit a seat, the others off), the first one's middle 'first_x' across and
+   the next ones' 'step' further, their middles 'middle_y' down */
+void mod_seat_pictures(uint32_t shown, int first_x, int step, int middle_y)
+{
+	for (unsigned seat = 0; seat < SEATS; seat++)
+		half_picture(seat, mod_player_character[seat] & 7u, (shown & (1u << seat)) != 0u, first_x + step * (int)seat, middle_y);
 }
 
 /* the names of those who choose, under their pictures, short: a name in the middle of its seat's 40 pixels, every

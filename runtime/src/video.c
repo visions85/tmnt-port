@@ -1103,6 +1103,39 @@ static void draw_hud_seat(const mod_hud_data *hud, unsigned seat)
 		}
 }
 
+/* MOD: the ranking of eight's labels (src/system/mod_ranking.c, mod_set_ranking_labels): "1P" to "8P" at the top of
+   each seat's column of 40 pixels, the fixed layer's font in the seat's colours, as the compact row's labels have
+   theirs (players 5 to 8 their markers': update_seat_colours) */
+#define RANKING_LABEL_Y (CLIP_TOP + 8)
+
+static void draw_ranking_labels(int seats)
+{
+	for (int seat = 0; seat < 8; seat++)
+	{
+		const int codes[2] = { 1 + seat, 'P' - 0x30 };
+
+		if (!((seats >> seat) & 1))
+			continue;
+		for (int letter = 0; letter < 2; letter++)
+		{
+			tile into;
+			const int x = 40 * seat + 8 + 8 * letter;
+
+			tile_of(0, -1, ((seat & 3) + 1) << 5, codes[letter], &into);
+			const int base = seat >= 4 ? SEAT_PEN + 16 * (seat & 3) : into.colour * 16;
+
+			for (int dy = 0; dy < 8; dy++)
+			{
+				uint32_t pens = row_pens(into.data + dy * 4);
+
+				for (int dx = 0; dx < 8; dx++, pens >>= 4)
+					if ((pens & 15) && x + dx >= CLIP_LEFT - g_left && x + dx <= CLIP_RIGHT + g_right)
+						g_bitmap[(RANKING_LABEL_Y + dy) * BITMAP_WIDTH + BITMAP_LEFT + x + dx] = (uint16_t)(base + (int)(pens & 15));
+			}
+		}
+	}
+}
+
 /* MOD: a seat's box in the compact row of eight (runtime/src/mod_hud.c): its cells, each 8 pixels square, from the
    screen's top, 40 pixels a seat from its left */
 static void draw_compact_seat(const mod_hud_data *hud, unsigned seat)
@@ -1333,6 +1366,8 @@ void tmnt_video_vblank_start(tmnt_frame *frame)
 				draw_hud_seat(mod_hud(), seat);
 		for (unsigned seat = 0; !scene && g_compact && seat < 8u; seat++)
 			draw_compact_seat(mod_hud(), seat);
+		if (mod_ranking_labels())
+			draw_ranking_labels(mod_ranking_labels());    /* MOD */
 		/* MOD: where a player's box shows its turtle's head (4 by 2 tiles of the fixed layer, from MOD_HEAD_TILE
 		   and the row under it), an extra character's icon in its place (take_tile leaves the head's tiles out) */
 		for (int seat = 0; seat < 4; seat++)

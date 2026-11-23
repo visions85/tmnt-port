@@ -491,6 +491,7 @@ void CONSOLE_ORIGINAL(run_attract)(void)
 void run_game(void)
 {
 	mod_music_frame();    /* MOD: the other game's continue, GAME OVER and name entry tunes on its stages */
+	mod_ranking_frame();    /* MOD: the seats that play, for the ranking after the game */
 	if (scene == 8u)
 		mod_hud_frame();    /* MOD: the ranking's boxes the game's own (the players' boxes kept up otherwise as players
 		                       join: mod_choose_characters, which the ranking does not ask for) */
@@ -521,7 +522,10 @@ void run_game(void)
 		scene_continue();
 		return;
 	case 8:
-		scene_ranking();
+		if (mod_ranking_eight())
+			mod_scene_ranking();    /* MOD: players 5 to 8 played: all eight ranked (system/mod_ranking.c) */
+		else
+			scene_ranking();
 		return;
 	}
 }

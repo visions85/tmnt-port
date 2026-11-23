@@ -138,6 +138,8 @@ void mod_set_wide_row(int on, int first_x, int step, int narrow);    /* (console
 int mod_wide_row(void);
 void mod_wide_row_place(int *first_x, int *step, int *narrow);
 void mod_set_compact_place(int first_x, int step);
+void mod_set_ranking_labels(int seats);
+int mod_ranking_labels(void);
 void mod_compact_place(int *first_x, int *step);
 const uint32_t *mod_hud_compact_cells(unsigned seat);
 enum { MOD_HUD_FOOT, MOD_HUD_TAB, MOD_HUD_CONTINUE, MOD_HUD_INSERT_COIN, MOD_HUD_GAME_OVER, MOD_HUD_PRESS_START,
