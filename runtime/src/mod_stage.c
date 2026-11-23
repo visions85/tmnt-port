@@ -456,6 +456,19 @@ void mod_stage_flash(int frames)
 	g_views[file_of_stage()].flash = frames > 0 ? frames : 0;
 }
 
+/* a layer (0 the back, A; 1 the front, B) drawn so far across and down from where the camera has the stage (the
+   cemetery's: its shaft going up past its elevator, then both put over for its corridor; 0, 0 the others) */
+void mod_stage_layer_offset(int which, int dx, int dy)
+{
+	mod_stage_view *const view = &g_views[file_of_stage()];
+
+	if (which >= 0 && which < 2)
+	{
+		view->layer_dx[which] = dx;
+		view->layer_dy[which] = dy;
+	}
+}
+
 void mod_stage_fade(int steps)
 {
 	g_views[file_of_stage()].fade = steps < 0 ? 0 : steps > 31 ? 31 : steps;
@@ -547,6 +560,40 @@ int mod_wide_right(void)
 /* the floor of the stage being played: the cell 'row' rows below its floor's top line (the map's line 128) of the
    column of 8 pixels 'column' across its map: 0xFF a wall, else the floor's height in eights; -1 where the stage
    gives none */
+/* The cemetery's elevator stopped at the shaft's foot (that game's cemetery_scroll_slow_down): 6 rows of 9 cells of
+   floor laid in its floor map (4460: from column 32 and the map's line 136, here row 1), the elevator's floor joined
+   to the corridor's; 'on' 0 puts the walls back (the stage again from its start) */
+#define CEMETERY_FLOOR_COLUMN   32
+#define CEMETERY_FLOOR_ROW      1
+#define CEMETERY_FLOOR_COLUMNS  9
+#define CEMETERY_FLOOR_ROWS     6
+static uint8_t g_cemetery_kept[CEMETERY_FLOOR_COLUMNS][CEMETERY_FLOOR_ROWS];
+static bool g_cemetery_laid;
+
+void mod_stage_cemetery_floor(int on)
+{
+	mod_stage_view *const view = &g_views[3];
+	uint8_t *floor = (uint8_t *)view->floor;
+
+	if (!floor || (on != 0) == g_cemetery_laid || view->floor_columns < CEMETERY_FLOOR_COLUMN + CEMETERY_FLOOR_COLUMNS
+		|| view->floor_rows < CEMETERY_FLOOR_ROW + CEMETERY_FLOOR_ROWS)
+		return;
+	for (int column = 0; column < CEMETERY_FLOOR_COLUMNS; column++)
+		for (int row = 0; row < CEMETERY_FLOOR_ROWS; row++)
+		{
+			uint8_t *cell = &floor[(CEMETERY_FLOOR_COLUMN + column) * view->floor_rows + CEMETERY_FLOOR_ROW + row];
+
+			if (on)
+			{
+				g_cemetery_kept[column][row] = *cell;
+				*cell = 0u;             /* (that game's floor code 10: the ground) */
+			}
+			else
+				*cell = g_cemetery_kept[column][row];
+		}
+	g_cemetery_laid = on != 0;
+}
+
 int mod_stage_floor(int column, int row)
 {
 	const mod_stage_view *view = mod_stage();

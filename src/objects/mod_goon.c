@@ -179,9 +179,15 @@ enum { E_PLAIN, E_BALLOON, E_RUN, E_BOMB, E_LEAP, E_FLOAT, E_CHARGE,
 	E_FOLLOW,               /* (no more: the way in of a Foot soldier it came in beside, after it) */
 	E_FOOT,                 /* ... the goon's and the one with a hat's pose at the screen's foot */
 	E_STEEP,                /* ... the goon's and the fat goon's walk in up the screen, a little across */
-	E_DOOR };               /* ... (no way in of the list's: Krustyland's, from a doorway or from behind a thing there:
+	E_DOOR,                 /* ... (no way in of the list's: Krustyland's, from a doorway or from behind a thing there:
 	                           it stands there out of the blows' reach for the frames its number gives, the goon crouched
 	                           and rising, another waiting, then steps forward onto the floor) */
+	E_RISE };               /* ... the cemetery's, onto its elevator (that game's goons.c, goon_jump_in and goon_from_below,
+	                           and the fat goon's the same): 128 under its floor, behind the elevator, it rides the shaft's
+	                           ground up at the ride's speed (running toward the middle, 2 a frame, when its number is 1:
+	                           in from a side), and once up to the floor it leaps onto it, 4 a frame, and fights */
+#define RISE_UNDER      128
+#define RISE_LEAP       0x400
 #define WAYS_IN_STEPS 0x5Au     /* in its block's tables: after the sixteen ways in, how each goes (a step, a slowdown) */
 
 /* a man in a suit, with its helmet or without */
@@ -5895,6 +5901,10 @@ static void goon_in(uint32_t object, goon *g)
 			break;
 		case E_POSE:
 			break;
+		case E_RISE:            /* (its place across the list's; under the floor it stands on) */
+			to_x = (int16_t)OBJECT(object)->screen_x;
+			to_y = g->kept - RISE_UNDER;
+			break;
 		default:
 			to_x = right ? MOD_SCREEN_RIGHT + 32 : MOD_SCREEN_LEFT - 32;
 			break;
@@ -5986,6 +5996,14 @@ static void goon_in(uint32_t object, goon *g)
 				g->timer = 0x40u;
 				g->step = 22u;
 			}
+			break;
+		case E_RISE:
+			OBJECT(object)->flags &= (uint8_t)~2u;    /* (out of the blows' reach until it is up) */
+			g->front = 2u;                            /* (behind the elevator) */
+			replay(object, g, A_RUN);
+			if (g->put_number)
+				face(object, (int16_t)OBJECT(object)->screen_x < 0x100 ? 1 : -1);
+			g->step = 26u;
 			break;
 		case E_STEEP:
 			OBJECT(object)->y_speed = 354;
@@ -6169,6 +6187,39 @@ static void goon_in(uint32_t object, goon *g)
 			replay(object, g, A_WALK_UP);
 			OBJECT(object)->y_speed = g->from_back ? -0x100 : 0x100;
 			g->step = 12u;
+		}
+		break;
+	case 26:        /* (riding the shaft's ground up, running toward the middle from a side, until up to the floor) */
+	{
+		const int speed = mod_simpsons_ride_speed() > 0 ? mod_simpsons_ride_speed() : 0x90;
+
+		OBJECT(object)->y += (uint32_t)speed;
+		if (g->put_number && (int16_t)OBJECT(object)->screen_x < 0xE0)
+			OBJECT(object)->x += 0x200u;
+		else if (g->put_number && (int16_t)OBJECT(object)->screen_x > 0x120)
+			OBJECT(object)->x -= 0x200u;
+		if ((int16_t)OBJECT(object)->screen_y >= (int)g->kept - 16)
+		{
+			replay(object, g, A_UP);
+			OBJECT(object)->height_speed = RISE_LEAP;
+			g->step = 27u;
+		}
+		break;
+	}
+	case 27:        /* (its leap onto the floor, and down onto it) */
+		if ((int16_t)OBJECT(object)->screen_y < (int)g->kept)
+			OBJECT(object)->y += 0x100u;
+		OBJECT(object)->height = (uint16_t)(OBJECT(object)->height + (uint16_t)OBJECT(object)->height_speed);
+		OBJECT(object)->height_speed = (int16_t)(OBJECT(object)->height_speed - 0x40);
+		if (OBJECT(object)->height_speed < 0 && (int16_t)OBJECT(object)->height <= (int16_t)((uint16_t)OBJECT(object)->floor_height << 8))
+		{
+			enemy_set_floor(object);
+			OBJECT(object)->height = (uint16_t)((uint16_t)OBJECT(object)->floor_height << 8);
+			OBJECT(object)->height_speed = 0;
+			OBJECT(object)->flags |= 2u;
+			g->front = 0u;
+			replay(object, g, A_LAND);
+			OBJECT(object)->routine = THINK;
 		}
 		break;
 	case 25:        /* (in the doorway, or crouched behind a thing; then forward onto the floor) */
@@ -10573,8 +10624,8 @@ void mod_springfield_spawns(void)
 		mod_stage_picture(0, 0);
 		memset(&g_ride, 0, sizeof(g_ride));
 		if (!getenv("TMNT_GOONS_NO_TUNE"))
-			mod_music(mod_forest() ? 0x8400u : mod_krustyland() ? 0x8200u : 0x8100u);    /* (each stage's tune: its
-			                                                                              stage_music_lists) */
+			mod_music(mod_cemetery() ? 0x9600u : mod_forest() ? 0x8400u : mod_krustyland() ? 0x8200u : 0x8100u);    /* (each
+			                                   stage's tune: its stage_music_lists; the cemetery's first, then its ride's) */
 	}
 	last_frame = tmnt_board.frame;
 	g_spring_continued = false;
@@ -10587,8 +10638,8 @@ void mod_springfield_spawns(void)
 	foot_arrivals();
 	if (mod_krustyland())
 		teacup_ride_frame();
-	mod_simpsons_stage_end(!getenv("TMNT_NO_BOSS") && !mod_forest());        /* (its end: when its boss is gone; the
-	                                                                          forest has none) */
+	mod_simpsons_stage_end(!getenv("TMNT_NO_BOSS") && !mod_forest() && !mod_cemetery());    /* (its end: when its boss
+	                                                         is gone; the forest has none, the cemetery's is to come) */
 	if (mod_krustyland())
 		krusty_balloon_put();
 	/* (the boss, once the screen is at the stage's end and there is room: his tune and his entrance) */

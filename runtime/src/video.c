@@ -1015,10 +1015,10 @@ static void update_seat_colours(void)
 static void draw_stage_layer(const mod_stage_view *stage, int which, bool opaque)
 {
 	const int wide = 8 * stage->width, high = 8 * stage->height;
-	const int scroll_x = mod_stage_scroll_x(stage);
+	const int scroll_x = mod_stage_scroll_x(stage) + stage->layer_dx[which];
 	/* (the camera's y, as the layer's is 272 less it: src/system/mod_simpsons_stage.c) */
 	const int camera_y = 272 - stage->y < 0 ? 0 : 272 - stage->y > high - 224 ? high - 224 : 272 - stage->y;
-	const int scroll_y = camera_y + stage->shake;
+	const int scroll_y = camera_y + stage->shake + stage->layer_dy[which];
 
 	for (int y = CLIP_TOP; y <= CLIP_BOTTOM; y++)
 	{

@@ -2857,6 +2857,9 @@ void mod_choose_characters(void);    /* MOD: system/mod_select.c */
    in the console version (runtime/src/mod_stage.c, mod_wide_left/right: 0 in TMNT Arcade) */
 #define MOD_SCREEN_LEFT     (0x60 - mod_wide_left())
 #define MOD_SCREEN_RIGHT    (0x1A0 + mod_wide_right())
+int mod_simpsons_ride(void);    /* MOD: system/mod_simpsons_stage.c, the cemetery's ride */
+bool mod_simpsons_riding(void);
+int mod_simpsons_ride_speed(void);
 void mod_springfield_continued(int continued);    /* MOD: objects/mod_goon.c */
 void mod_music_frame(void);    /* MOD: objects/mod_goon.c */
 void mod_hud_frame(void);    /* MOD: system/mod_select.c */

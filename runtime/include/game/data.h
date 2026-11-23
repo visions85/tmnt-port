@@ -188,6 +188,7 @@ typedef struct
 	int picture_width[2], picture_height[2];
 	int picture_on, picture_y, fade;
 	int flash;                      /* (frames left of a white flash: the forest's lightning, mod_stage_flash) */
+	int layer_dx[2], layer_dy[2];   /* (each layer's own offset from the camera: the cemetery's shaft going by) */
 } mod_stage_view;
 int mod_stage_scroll_x(const mod_stage_view *stage);
 /* a record of a stage's list, and the camera block's head and its entries (mod/tools/build_stage.py) */
@@ -225,7 +226,9 @@ void mod_boss_reset(void);
 void mod_stage_pit(int on);
 void mod_stage_picture(int which, int scroll_y);        /* (Krustyland's: a picture of its cliff scene's, 1 or 2, or none) */
 void mod_stage_fade(int steps);
-void mod_stage_flash(int frames);                       /* (the screen lit white so many frames: the forest's lightning) */                         /* (... everything that much darker, 0 to 31) */         /* (Krustyland's stage broken open after its boss, or as it was: mod_stage.c) */
+void mod_stage_flash(int frames);
+void mod_stage_layer_offset(int which, int dx, int dy);
+void mod_stage_cemetery_floor(int on);                   /* (the cemetery's elevator stopped: its floor joined to the corridor's) */    /* (a layer drawn so far from the camera's place) */                       /* (the screen lit white so many frames: the forest's lightning) */                         /* (... everything that much darker, 0 to 31) */         /* (Krustyland's stage broken open after its boss, or as it was: mod_stage.c) */
 void mod_boss_effect(unsigned which);
 /* (the other palette effects the boss's program asks for: mod/tools/build_stage.py, BOSS_EFFECTS) */
 enum { MOD_BOSS_HIT, MOD_BOSS_POSE, MOD_BOSS_LIGHTS_DOWN_A, MOD_BOSS_LIGHTS_DOWN_B, MOD_BOSS_LIGHTS_UP_B, MOD_BOSS_RIG,
