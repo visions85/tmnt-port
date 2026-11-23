@@ -491,6 +491,9 @@ void CONSOLE_ORIGINAL(run_attract)(void)
 void run_game(void)
 {
 	mod_music_frame();    /* MOD: the other game's continue, GAME OVER and name entry tunes on its stages */
+	if (scene == 8u)
+		mod_hud_frame();    /* MOD: the ranking's boxes the game's own (the players' boxes kept up otherwise as players
+		                       join: mod_choose_characters, which the ranking does not ask for) */
 	switch (scene)
 	{
 	case 0:

@@ -154,7 +154,10 @@ void mod_hud_frame(void)
 		const bool playing = (players_in_play & (1u << seat)) != 0u;
 		unsigned score = PLAYER(player)->score;
 
-		if (!hud || mod_player_character[seat] < 4u || (seat >= 4u && !mod_seats_second_row()))
+		/* (none on the ranking after a game, scenes/ranking.c: its boxes are the game's, with the scores and the places
+		   it draws there, for the other game's characters too) */
+		if (!hud || mod_player_character[seat] < 4u || (seat >= 4u && !mod_seats_second_row())
+			|| (game_state == 2u && scene == 8u))
 		{
 			mod_hud_set(seat, 0, NULL);
 			continue;

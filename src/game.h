@@ -2859,6 +2859,7 @@ void mod_choose_characters(void);    /* MOD: system/mod_select.c */
 #define MOD_SCREEN_RIGHT    (0x1A0 + mod_wide_right())
 void mod_springfield_continued(int continued);    /* MOD: objects/mod_goon.c */
 void mod_music_frame(void);    /* MOD: objects/mod_goon.c */
+void mod_hud_frame(void);    /* MOD: system/mod_select.c */
 void mod_music_game_over(void);
 void mod_select_fixed(bool fixed);    /* MOD: system/mod_select.c, for console/console.c */
 void mod_choice_pictures(uint32_t shown, int first_x, int step, int middle_y);    /* MOD: system/mod_select.c, for console/menu.c */
