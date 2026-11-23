@@ -1117,7 +1117,9 @@ static void draw_compact_seat(const mod_hud_data *hud, unsigned seat)
 
 	if (wide_row)
 		mod_wide_row_place(&first, &step, &narrow);
-	const int box_x = wide_row ? first + (int)seat * step : 40 * (int)seat + g_band_dx;
+	else
+		mod_compact_place(&first, &step);
+	const int box_x = first + (int)seat * step + (wide_row ? 0 : g_band_dx);
 
 	for (int row = 0; row < MOD_COMPACT_ROWS; row++)
 		for (int column = 0; column < MOD_COMPACT_COLUMNS; column++)

@@ -137,6 +137,22 @@ int mod_wide_row(void)
 	return g_wide_row;
 }
 
+/* The compact row's place, where it is not the WIDE row: its first box's left and the next ones' step (TMNT Arcade's:
+   0 and 40, the board's 320; the console version's 4:3 window leaves out the first 6 columns: console/wide.c) */
+static int g_compact_first = 0, g_compact_step = 40;
+
+void mod_set_compact_place(int first_x, int step)
+{
+	g_compact_first = first_x;
+	g_compact_step = step;
+}
+
+void mod_compact_place(int *first_x, int *step)
+{
+	*first_x = g_compact_first;
+	*step = g_compact_step;
+}
+
 void mod_wide_row_place(int *first_x, int *step, int *narrow)
 {
 	*first_x = g_row_first;

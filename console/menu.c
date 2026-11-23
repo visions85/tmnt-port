@@ -1678,6 +1678,24 @@ static void choice_overlay(void)
 	/* the coin's screen's Konami logo and (C) KONAMI 1989 off (Sebas: "es ingame ya") */
 	draw_fill(target, PICTURE_FIRST(target), KONAMI_LINES_TOP, PICTURE_END(target) - PICTURE_FIRST(target),
 		TMNT_VIDEO_HEIGHT - KONAMI_LINES_TOP, 0x000000u);
+	if (eight)
+	{
+		/* (MOD: each portrait kept within its frame: the screen's black around the pictures, past their frames'
+		   lines, 2 pixels out; above them up to the heading, under them down to the names, and between them) */
+		const int first = PICTURE_FIRST(target), end = PICTURE_END(target);
+		const int top = EIGHT_TOP - 2, bottom = EIGHT_TOP + EIGHT_HEIGHT + 2, above = CHOICE_HEADING_Y + 10;
+
+		draw_fill(target, first, above, end - first, top - above, 0x000000u);
+		draw_fill(target, first, bottom, end - first, EIGHT_NAME_Y - bottom, 0x000000u);
+		for (int turtle = -1; turtle < characters(); turtle++)
+		{
+			const int from = turtle < 0 ? first : character_x(turtle) + EIGHT_WIDTH + 2;
+			const int to = turtle + 1 < characters() ? character_x(turtle + 1) - 2 : end;
+
+			if (to > from)
+				draw_fill(target, from, top, to - from, bottom - top, 0x000000u);
+		}
+	}
 	for (int turtle = 0; turtle < characters() && console.page == PAGE_CHOICE; turtle++)
 		if (!on[turtle])
 			draw_shade(target, character_x(turtle), character_top(), character_width(), character_height(),

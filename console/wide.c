@@ -630,6 +630,7 @@ static bool highway_car_window(int x, int *first, int *last)
    out between them and the window's edges; else (4:3, OPTIONS > MOD > HUD MINIMAL, the sides not out) the compact row
    of eight of the board's 320 */
 #define ROW_BOX             48
+#define SHOWN_FIRST         6       /* (the window's first column of the board's 320: ports/sdl's SHOWN_LEFT) */
 #define ROW_NARROW_BOX      40
 
 static void wide_hud_row(int left, int right)
@@ -641,6 +642,9 @@ static void wide_hud_row(int left, int right)
 	const int box = shown >= 8 * ROW_BOX + 7 ? ROW_BOX : ROW_NARROW_BOX, gap = (shown - 8 * box) / 9;
 	const int middle = TMNT_VIDEO_WIDTH / 2 + (right - left) / 2;    /* (the picture's, and the window's) */
 
+	/* (the compact row: within what the window shows, its first 6 columns left out where no side is at the left:
+	   the boxes a column closer, a pixel of each box's right under the next one's left) */
+	mod_set_compact_place(left ? 0 : SHOWN_FIRST, left ? 40 : (TMNT_VIDEO_WIDTH - SHOWN_FIRST - 40) / 7);
 	if (!kind || console_settings.minimal_hud || left + right != 2 * sides[kind] || shown < 8 * box)
 	{
 		mod_set_wide_row(0, 0, 0, 0);

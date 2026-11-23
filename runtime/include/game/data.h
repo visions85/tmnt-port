@@ -137,6 +137,8 @@ int mod_hud_compact_on(void);
 void mod_set_wide_row(int on, int first_x, int step, int narrow);    /* (console/wide.c) */
 int mod_wide_row(void);
 void mod_wide_row_place(int *first_x, int *step, int *narrow);
+void mod_set_compact_place(int first_x, int step);
+void mod_compact_place(int *first_x, int *step);
 const uint32_t *mod_hud_compact_cells(unsigned seat);
 enum { MOD_HUD_FOOT, MOD_HUD_TAB, MOD_HUD_CONTINUE, MOD_HUD_INSERT_COIN, MOD_HUD_GAME_OVER, MOD_HUD_PRESS_START,
 	MOD_HUD_MARGE, MOD_HUD_HOMER, MOD_HUD_BART, MOD_HUD_LISA, MOD_HUD_EMPTY_FOOT };
