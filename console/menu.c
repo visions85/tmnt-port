@@ -773,7 +773,7 @@ static void video_page(uint32_t pressed)
    its character's icon; MINIMAL: the compact row of eight, as in 4:3 always); onto the game at once (console_mod_settings, console_wide_frame), kept by
    the port */
 static const char *const mod_items[MOD_ITEMS] = { "STAGE", "CROSS-GAME ENEMIES", "HUD", "BACK" };
-static const char *const mod_stages[3] = { "TURTLES", "SPRINGFIELD", "KRUSTYLAND" };
+static const char *const mod_stages[4] = { "TURTLES", "SPRINGFIELD", "KRUSTYLAND", "CEMETERY" };
 
 static void mod_page(uint32_t pressed)
 {
@@ -790,7 +790,7 @@ static void mod_page(uint32_t pressed)
 	switch (console.choice)
 	{
 		case MOD_STAGE:
-			settings->mod_stage = (settings->mod_stage + by + (int)mod_stage_count()) % (int)mod_stage_count();
+			settings->mod_stage = (settings->mod_stage + by + (int)mod_stage_choices()) % (int)mod_stage_choices();
 			break;
 		case MOD_CROSS_ENEMIES:
 			settings->cross_enemies = !settings->cross_enemies;
@@ -1462,7 +1462,7 @@ static void video_overlay(void)
 static void mod_overlay(void)
 {
 	page_box("MOD", MOD_ITEMS);
-	option_line(mod_items, MOD_STAGE, mod_stages[console_settings.mod_stage % 3]);
+	option_line(mod_items, MOD_STAGE, mod_stages[console_settings.mod_stage % 4]);
 	option_line(mod_items, MOD_CROSS_ENEMIES, console_settings.cross_enemies ? "ON" : "OFF");
 	option_line(mod_items, MOD_HUD, console_settings.minimal_hud ? "MINIMAL" : "FULL");
 	option_line(mod_items, MOD_BACK, NULL);

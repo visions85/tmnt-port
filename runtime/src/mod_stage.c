@@ -17,9 +17,11 @@
 #include <stdbool.h>
 #include <string.h>
 
-/* the other game's stages: 0 its first, Springfield (stage.bin), 1 its second, Krustyland (stage2.bin) */
-static uint8_t *g_files[2];
-static mod_stage_view g_views[2];
+/* the other game's stages: 0 its first, Springfield (stage.bin), 1 its second, Krustyland (stage2.bin), 2 its third's
+   first part, the forest (stage3.bin), 3 its third's second, the cemetery (stage4.bin) */
+#define STAGE_FILES 4u
+static uint8_t *g_files[STAGE_FILES];
+static mod_stage_view g_views[STAGE_FILES];
 #define g_file g_files[0]
 #define g_view g_views[0]
 
@@ -42,15 +44,23 @@ static struct
 	struct { int effect; unsigned step, wait; } job[SHADE_JOBS];
 	uint8_t kept[SHADE_EFFECTS][SHADE_PLACES][2];   /* (each place's colour as loaded, for mod_boss_reset) */
 	bool have_kept;
-} g_shades[2];                  /* (each stage's boss's: Springfield's wrestler, Krustyland's balloon) */
+} g_shades[STAGE_FILES];        /* (each stage's boss's: Springfield's wrestler, Krustyland's balloon) */
 unsigned mod_stage_chosen(void);
 static unsigned g_shade_which;  /* (whose: the stage being played's, or the one being loaded) */
 #define g_shade g_shades[g_shade_which]
 
+/* the file of the stage being played (mod_stage_chosen: 1 to 4) */
+static unsigned file_of_stage(void)
+{
+	const unsigned chosen = mod_stage_chosen();
+
+	return chosen >= 1u && chosen <= STAGE_FILES ? chosen - 1u : 0u;
+}
+
 /* the stage being played's boss's colours from here on */
 static void shade_of_stage(void)
 {
-	g_shade_which = mod_stage_chosen() == 2u ? 1u : 0u;
+	g_shade_which = file_of_stage();
 }
 
 /* Krustyland's pit ('PIT1': mod/tools/build_stage.py, pit_block): layer B's columns drawn again after its boss, its
@@ -351,20 +361,33 @@ void mod_stage_load(const char *folder)
 		return;
 	snprintf(path, sizeof(path), "%s/simpsons/stage.bin", folder);
 	load_one(path, 0u);
-	if (!g_file)
-		return;
-	snprintf(path, sizeof(path), "%s/simpsons/stage2.bin", folder);
-	load_one(path, 1u);
+	for (unsigned which = 1; which < STAGE_FILES && g_files[which - 1u]; which++)
+	{
+		snprintf(path, sizeof(path), "%s/simpsons/stage%u.bin", folder, which + 1u);
+		load_one(path, which);
+	}
 }
 
 /* The stage the players chose before the game started (system/mod_select.c): 0 the turtle game's own stages, 1 the
-   other game's first, Springfield's downtown, 2 its second, Krustyland. TMNT_STAGE=1 or 2 chooses it from the
-   start, for tests. Only the stages whose data is there can be chosen. */
+   other game's first, Springfield's downtown, 2 its second, Krustyland, 3 its third's forest and 4 its cemetery (the
+   choices offer the third from its forest). TMNT_STAGE=1 to 4 chooses one from the start, for tests. Only the stages
+   whose data is there can be chosen: the count, the turtles' and those loaded */
 static int g_chosen = -1;
 
 unsigned mod_stage_count(void)
 {
-	return !g_files[0] ? 1u : !g_files[1] ? 2u : 3u;
+	unsigned count = 1;
+
+	while (count <= STAGE_FILES && g_files[count - 1u])
+		count++;
+	return count;
+}
+
+/* the stages to choose from: the turtles', Springfield, Krustyland and the third stage from its forest (its
+   cemetery, its second part, comes after it; TMNT_STAGE=4 starts there, for tests) */
+unsigned mod_stage_choices(void)
+{
+	return mod_stage_count() > 4u ? 4u : mod_stage_count();
 }
 
 unsigned mod_stage_chosen(void)
@@ -390,10 +413,12 @@ void mod_stage_shake(unsigned frames)
 
 void mod_stage_camera(int on, int x, int y)
 {
-	const unsigned which = mod_stage_chosen() == 2u ? 1u : 0u;
+	const unsigned which = file_of_stage();
 	mod_stage_view *const view = &g_views[which];
 
-	g_views[1u - which].on = 0;
+	for (unsigned other = 0; other < STAGE_FILES; other++)
+		if (other != which)
+			g_views[other].on = 0;
 	view->shake = g_shake ? ((g_shake & 2u) ? 3 : -3) : 0;
 	if (g_shake)
 		g_shake--;
@@ -405,6 +430,8 @@ void mod_stage_camera(int on, int x, int y)
 			fprintf(stderr, "stage: wanted %d, loaded %d, the layer at %d, %d\n", on, g_files[which] != NULL, x, y);
 	}
 	view->on = on && g_files[which] != NULL;
+	if (view->flash > 0 && on)
+		view->flash--;
 	view->x = x;
 	view->y = y;
 }
@@ -414,7 +441,7 @@ void mod_stage_camera(int on, int x, int y)
    none (0); and everything darker by so many steps */
 void mod_stage_picture(int which, int scroll_y)
 {
-	mod_stage_view *const view = &g_views[mod_stage_chosen() == 2u ? 1u : 0u];
+	mod_stage_view *const view = &g_views[file_of_stage()];
 
 	view->picture_on = which >= 1 && which <= 2 && view->picture[which - 1] ? which : 0;
 	view->picture_y = scroll_y;
@@ -422,9 +449,16 @@ void mod_stage_picture(int which, int scroll_y)
 		view->fade = 0;
 }
 
+/* the screen lit white for so many frames (the forest's lightning: that game's palette job of kind 6, request 0E08,
+   at its stage_cue) */
+void mod_stage_flash(int frames)
+{
+	g_views[file_of_stage()].flash = frames > 0 ? frames : 0;
+}
+
 void mod_stage_fade(int steps)
 {
-	g_views[mod_stage_chosen() == 2u ? 1u : 0u].fade = steps < 0 ? 0 : steps > 31 ? 31 : steps;
+	g_views[file_of_stage()].fade = steps < 0 ? 0 : steps > 31 ? 31 : steps;
 }
 
 /* Krustyland's stage broken open after its boss (its pit's columns over layer B), or as it was */
@@ -455,7 +489,7 @@ void mod_stage_pit(int on)
 
 const mod_stage_view *mod_stage(void)
 {
-	const unsigned which = mod_stage_chosen() == 2u ? 1u : 0u;
+	const unsigned which = file_of_stage();
 
 	return g_files[which] ? &g_views[which] : NULL;
 }

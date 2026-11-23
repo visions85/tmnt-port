@@ -261,7 +261,7 @@ void console_lan_begin(void)
 		console_settings.dsw[2] = lan.settings[2];
 		console_settings.region = lan.settings[3] < CONSOLE_REGIONS ? lan.settings[3] : 0;
 		console_settings.wide = lan.settings[4] < WIDE_KINDS ? lan.settings[4] : WIDE_OFF;
-		console_settings.mod_stage = lan.settings[6] <= 2 ? lan.settings[6] : 0;
+		console_settings.mod_stage = lan.settings[6] <= 3 ? lan.settings[6] : 0;
 		console_settings.cross_enemies = lan.settings[7] != 0;
 	}
 	console_power_on(true);

@@ -215,7 +215,8 @@ typedef struct
 	bool coins;            /* OPTIONS > COINS: the ARCADE game with coins (console_coins_on); off, free play */
 	uint8_t dsw[3];        /* the DIP switches as the board has them (active low), tmnt/machine.h */
 	char name[CONSOLE_NAME_LENGTH + 1];    /* LAN > NAME: this device's player's, as the rooms show it */
-	int mod_stage;         /* MOD: OPTIONS > MOD > STAGE: 0 the turtles' stages, 1 Springfield, 2 Krustyland */
+	int mod_stage;         /* MOD: OPTIONS > MOD > STAGE: 0 the turtles' stages, 1 Springfield, 2 Krustyland,
+	                          3 the cemetery (its forest first) */
 	bool cross_enemies;    /* MOD: OPTIONS > MOD > CROSS-GAME ENEMIES: the other game's enemies on the turtles'
 	                          stages, the Foot soldiers on the other game's */
 	bool minimal_hud;      /* MOD: OPTIONS > MOD > HUD MINIMAL: eight players' boxes the compact row in WIDE too (FULL:

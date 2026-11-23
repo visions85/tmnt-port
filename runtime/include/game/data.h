@@ -187,6 +187,7 @@ typedef struct
 	const uint8_t *picture[2];
 	int picture_width[2], picture_height[2];
 	int picture_on, picture_y, fade;
+	int flash;                      /* (frames left of a white flash: the forest's lightning, mod_stage_flash) */
 } mod_stage_view;
 int mod_stage_scroll_x(const mod_stage_view *stage);
 /* a record of a stage's list, and the camera block's head and its entries (mod/tools/build_stage.py) */
@@ -203,8 +204,11 @@ void mod_set_wide_sides(int left, int right);    /* (WIDE's sides now, console/w
 int mod_wide_left(void);
 int mod_wide_right(void);
 unsigned mod_stage_count(void);
+unsigned mod_stage_choices(void);
 int mod_springfield(void);              /* (the first area is being played as one of the other game's stages: objects/mod_goon.c) */
 int mod_krustyland(void);               /* (... as its second, Krustyland) */
+int mod_forest(void);                   /* (... as its third's first part, the forest) */
+int mod_cemetery(void);                 /* (... and its second, the cemetery) */
 void mod_springfield_jump_in_start(uint32_t object);
 void mod_springfield_jump_in(void);
 void mod_turtle_arrivals(int list_through);
@@ -220,7 +224,8 @@ void mod_boss_shade(unsigned level);    /* (the boss's colours by the fifths of 
 void mod_boss_reset(void);
 void mod_stage_pit(int on);
 void mod_stage_picture(int which, int scroll_y);        /* (Krustyland's: a picture of its cliff scene's, 1 or 2, or none) */
-void mod_stage_fade(int steps);                         /* (... everything that much darker, 0 to 31) */         /* (Krustyland's stage broken open after its boss, or as it was: mod_stage.c) */
+void mod_stage_fade(int steps);
+void mod_stage_flash(int frames);                       /* (the screen lit white so many frames: the forest's lightning) */                         /* (... everything that much darker, 0 to 31) */         /* (Krustyland's stage broken open after its boss, or as it was: mod_stage.c) */
 void mod_boss_effect(unsigned which);
 /* (the other palette effects the boss's program asks for: mod/tools/build_stage.py, BOSS_EFFECTS) */
 enum { MOD_BOSS_HIT, MOD_BOSS_POSE, MOD_BOSS_LIGHTS_DOWN_A, MOD_BOSS_LIGHTS_DOWN_B, MOD_BOSS_LIGHTS_UP_B, MOD_BOSS_RIG,

@@ -41,7 +41,8 @@ static uint64_t g_frame = ~(uint64_t)0;
 #define INPUT_UP        0x04u
 #define INPUT_DOWN      0x08u
 
-static const char k_stages[3][STAGE_LENGTH + 1] = { "STAGE  TURTLES", "STAGE  SPRINGFIELD", "STAGE  KRUSTYLAND" };
+static const char k_stages[5][STAGE_LENGTH + 1] = { "STAGE  TURTLES", "STAGE  SPRINGFIELD", "STAGE  KRUSTYLAND",
+	"STAGE  CEMETERY", "STAGE  CEMETERY" };    /* (the third stage's two parts: its forest, its cemetery) */
 static uint8_t g_stage_shown;           /* the stage's name is on the screen, plus one */
 
 static bool g_eight;                    /* the choice's screen laid out for eight (its pictures, names and stage) */
@@ -378,7 +379,7 @@ void mod_choose_characters(void)
 		bool choosing = false;
 		unsigned choice = mod_stage_chosen();
 
-		if (players_in_play == 0u && mod_stage_count() > 1u && !g_fixed)
+		if (players_in_play == 0u && mod_stage_choices() > 1u && !g_fixed)
 			for (unsigned player = 0; player < SEATS; player++)
 				if (PLAYER(SEAT_RECORD(player))->lives != 0u)
 				{
@@ -386,9 +387,9 @@ void mod_choose_characters(void)
 
 					choosing = true;
 					if (pressed & INPUT_DOWN)
-						choice = (choice + 1u) % mod_stage_count();
+						choice = (choice + 1u) % mod_stage_choices();
 					if (pressed & INPUT_UP)
-						choice = (choice + mod_stage_count() - 1u) % mod_stage_count();
+						choice = (choice + mod_stage_choices() - 1u) % mod_stage_choices();
 				}
 		if (choosing)
 		{

@@ -1404,6 +1404,15 @@ void tmnt_video_vblank_start(tmnt_frame *frame)
 
 			for (int x = 0; x < width; x++)
 				colours[x] = g_colours[line[x]];
+			/* (MOD: everything lit nearly white while the stage's flash lasts: the forest's lightning) */
+			if (stage && stage->on && stage->flash > 0)
+				for (int x = 0; x < width; x++)
+				{
+					const uint32_t c = colours[x];
+					const uint32_t r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+
+					colours[x] = (r + 3u * (255u - r) / 4u) << 16 | (g + 3u * (255u - g) / 4u) << 8 | (b + 3u * (255u - b) / 4u);
+				}
 			/* (MOD: everything darker by the scene's fade, each of its colour's parts a step of 8 less a step) */
 			if (stage && stage->on && stage->fade)
 			{

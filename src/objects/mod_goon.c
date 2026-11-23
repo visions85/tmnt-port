@@ -6677,7 +6677,7 @@ unsigned mod_enemies_about(void)
    them the turtle game's own stages follow from their first. (mod_springfield: one of them is being played.) */
 int mod_springfield(void)
 {
-	return (mod_stage_chosen() == 1u || mod_stage_chosen() == 2u) && area == 0u;
+	return mod_stage_chosen() >= 1u && mod_stage_chosen() <= 4u && area == 0u;
 }
 
 /* The other game's second stage, Krustyland, is played the same way, from its own file (mod/tools/build_stage.py:
@@ -6687,6 +6687,17 @@ int mod_springfield(void)
 int mod_krustyland(void)
 {
 	return mod_stage_chosen() == 2u && area == 0u;
+}
+
+/* ... as its third stage, the cemetery: its first part, the forest, or its second, the cemetery itself */
+int mod_forest(void)
+{
+	return mod_stage_chosen() == 3u && area == 0u;
+}
+
+int mod_cemetery(void)
+{
+	return mod_stage_chosen() == 4u && area == 0u;
 }
 
 /* The stage's floor, as that game's (its file's 'FLR1': mod/tools/build_stage.py, from its map's blocks' floor
@@ -6808,6 +6819,9 @@ static uint32_t springfield_put(unsigned type, int screen_x, int depth, unsigned
 
 static uint32_t stage_end(void)
 {
+	/* (the third stage's parts: where their camera's record goes furthest) */
+	if (mod_forest() || mod_cemetery())
+		return (uint32_t)(mod_simpsons_camera_most() + 32) << 8;
 	return mod_krustyland() ? KRUSTYLAND_END : SPRINGFIELD_END;
 }
 
@@ -7426,8 +7440,10 @@ static void springfield_line(unsigned row, const char *text)
 
 void mod_springfield_title(void)
 {
-	springfield_line(13u, mod_krustyland() ? "STAGE 2" : "STAGE 1");
-	springfield_line(15u, mod_krustyland() ? "KRUSTYLAND" : "DOWNTOWN SPRINGFIELD");
+	if (mod_cemetery())
+		return;         /* (the third stage's second part: none, as there) */
+	springfield_line(13u, mod_forest() ? "STAGE 3" : mod_krustyland() ? "STAGE 2" : "STAGE 1");
+	springfield_line(15u, mod_forest() ? "DISCOUNT CEMETERY" : mod_krustyland() ? "KRUSTYLAND" : "DOWNTOWN SPRINGFIELD");
 	g_title_until = tmnt_board.frame + 0xB4u;
 }
 
@@ -7441,9 +7457,39 @@ void mod_springfield_title(void)
 enum { SPRING_CAR_FRONT = 20, SPRING_CAR_START_DEPTH = -208 };
 
 /* its start, from the stage engine (Springfield's only, for now) */
+/* The forest's end (that game's story actor at its end, script 20: at the camera's end its stage_cue, which lights
+   the screen white with the lightning's picture for 8 frames, stage_3_forest_play, and its thunder, sound 4C00; then,
+   the players there, the stage over): the flash and the thunder, then the stage ends a second and a half later */
+#define FOREST_FLASH_FRAMES     8u
+#define FOREST_AFTER_FRAMES     90u
+static unsigned g_forest_closing;       /* (its frames since it began, plus one; 0 none) */
+
+static void forest_closing(void)
+{
+	if (g_forest_closing == 0u)
+		return;
+	if (g_forest_closing++ == FOREST_AFTER_FRAMES)
+	{
+		g_forest_closing = 0u;
+		if (getenv("TMNT_STAGE_LOG"))
+			fprintf(stderr, "frame %llu: the forest's lightning is over\n", (unsigned long long)tmnt_board.frame);
+		mod_simpsons_stage_closed();
+	}
+}
+
 bool mod_springfield_closing_start(void)
 {
 	const uint64_t since = tmnt_board.frame - g_spring_boss_gone;
+
+	if (mod_forest())               /* (the forest's: its lightning) */
+	{
+		g_forest_closing = 1u;
+		mod_stage_flash((int)FOREST_FLASH_FRAMES);
+		effect(0x4C00u, 0u);
+		if (getenv("TMNT_STAGE_LOG"))
+			fprintf(stderr, "frame %llu: the forest's lightning\n", (unsigned long long)tmnt_board.frame);
+		return true;
+	}
 
 	if (mod_krustyland())           /* (Krustyland's: at once, krusty_closing) */
 	{
@@ -10375,7 +10421,7 @@ static void foot_arrivals(void)
 		if (x_step != 0)
 			heading = x_step > 0 ? 1 : -1;
 	}
-	if (mod_simpsons_camera_x() >= (mod_krustyland() ? 0x74F : 1359) - 8)
+	if (mod_simpsons_camera_x() >= (mod_forest() || mod_cemetery() ? mod_simpsons_camera_most() : mod_krustyland() ? 0x74F : 1359) - 8)
 		boss_part = true;
 	if (mod_simpsons_controls_cut() || boss_part)
 		return;
@@ -10523,26 +10569,31 @@ void mod_springfield_spawns(void)
 		g_spring_boss_gone = 0u;
 		g_kc.on = false;
 		g_kf.on = false;
+		g_forest_closing = 0u;
 		mod_stage_picture(0, 0);
 		memset(&g_ride, 0, sizeof(g_ride));
 		if (!getenv("TMNT_GOONS_NO_TUNE"))
-			mod_music(mod_krustyland() ? 0x8200u : 0x8100u);    /* (each stage's tune: its stage_music_lists) */
+			mod_music(mod_forest() ? 0x8400u : mod_krustyland() ? 0x8200u : 0x8100u);    /* (each stage's tune: its
+			                                                                              stage_music_lists) */
 	}
 	last_frame = tmnt_board.frame;
 	g_spring_continued = false;
 	mod_springfield_floor();
 	springfield_closing();
+	forest_closing();
 	krusty_closing();
 	krusty_cliff();
 	mod_simpsons_spawns();
 	foot_arrivals();
 	if (mod_krustyland())
 		teacup_ride_frame();
-	mod_simpsons_stage_end(!getenv("TMNT_NO_BOSS"));        /* (its end: when its boss is gone) */
+	mod_simpsons_stage_end(!getenv("TMNT_NO_BOSS") && !mod_forest());        /* (its end: when its boss is gone; the
+	                                                                          forest has none) */
 	if (mod_krustyland())
 		krusty_balloon_put();
 	/* (the boss, once the screen is at the stage's end and there is room: his tune and his entrance) */
-	if (!mod_simpsons_full() && !g_spring_boss && mod_simpsons_camera_x() >= 1359 - 8 && !getenv("TMNT_NO_BOSS") && !mod_krustyland())
+	if (!mod_simpsons_full() && !g_spring_boss && mod_simpsons_camera_x() >= 1359 - 8 && !getenv("TMNT_NO_BOSS")
+		&& mod_stage_chosen() == 1u)
 	{
 		g_spring_boss = true;
 		springfield_put(50u, 0x100, 0x2C, 0u, 0u, 0u, 0u);

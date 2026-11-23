@@ -1558,7 +1558,7 @@ static void load_settings(void)
 			settings->fps = number != 0;
 		else if (sscanf(line, "coins=%d", &number) == 1)
 			settings->coins = number != 0;
-		else if (sscanf(line, "mod_stage=%d", &number) == 1 && number >= 0 && number <= 2)    /* MOD */
+		else if (sscanf(line, "mod_stage=%d", &number) == 1 && number >= 0 && number <= 3)    /* MOD */
 			settings->mod_stage = number;
 		else if (sscanf(line, "cross_game_enemies=%d", &number) == 1)
 			settings->cross_enemies = number != 0;
