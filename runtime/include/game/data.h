@@ -83,7 +83,7 @@ uint32_t mod_seat_marker(unsigned seat);    /* (players 5 to 8's markers' animat
 uint32_t mod_profile_count(void);
 uint32_t mod_profile(uint32_t number, uint32_t what);
 uint32_t mod_profile_forced(uint32_t number);
-#define MOD_GOON_TYPES 68u      /* (the types of the other game's enemies: mod_goon_block_of) */
+#define MOD_GOON_TYPES 69u      /* (the types of the other game's enemies: mod_goon_block_of) */
 uint32_t mod_goon_block(void);
 uint32_t mod_goon_block_of(unsigned type);      /* (0 the goon, 1 the goon with a hat, 2 an umbrella, 3 a shovel, 4 bombs, 5 to 8 the fat goons, 9 the zombie,
                                                    10 the lumberjack, 11 the gorilla, 12 the rabbit, 13 to 15 the ninjas, 16 the zombie that
@@ -246,6 +246,7 @@ enum { MOD_BOSS_HIT, MOD_BOSS_POSE, MOD_BOSS_LIGHTS_DOWN_A, MOD_BOSS_LIGHTS_DOWN
 	MOD_BOSS_LIGHTS_UP_A };
 /* ... Krustyland's boss's (the Krusty balloon's, in stage2.bin): hit, and the backdrop's three as he rises into view */
 enum { MOD_BALLOON_HIT, MOD_BALLOON_RISE_A, MOD_BALLOON_RISE_B, MOD_BALLOON_RISE_C };
+enum { MOD_FOOTBALL_HIT };      /* (Moe's Tavern's boss's: mod/tools/build_stage.py, FOOTBALL_EFFECTS) */
 unsigned mod_enemies_about(void);
 void mod_food_jumps_out(uint32_t object);
 void mod_food_jumps_out_as(uint32_t object, unsigned which);
