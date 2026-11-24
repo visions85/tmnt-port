@@ -44,7 +44,8 @@ enum { ENTER = 0, THINK = 2, ATTACK = 3, HIT = 4, REACT = 5, RISING = 6, HAT_OUT
 	TEACUP = 31,            /* Krustyland's teacup goon */
 	KRUSTY = 32,            /* Krustyland's boss, the Krusty balloon */
 	GANGSTER = 33,          /* the cemetery's boss, the two gangsters */
-	FOOTBALL = 34 };        /* Moe's Tavern's boss, the football player */
+	FOOTBALL = 34,          /* Moe's Tavern's boss, the football player */
+	BEAR = 35 };            /* Springfield Butte's boss, the bear */
 
 /* the animations of its set */
 enum
@@ -3991,18 +3992,19 @@ enum { M_RUN = 0x00, M_STAND = 0x01 };
 static bool animal(unsigned type)
 {
 	return (type >= 37u && type <= 44u) || (type >= 46u && type <= 49u) || type == 53u || type == 54u || type == 62u
-		|| (type >= 65u && type <= 67u);
+		|| (type >= 65u && type <= 67u) || (type >= 69u && type <= 72u) || type == 74u;
 	/* (40 the bluebird, 41 the rabbit that stands about, 42 to 44, 46 to 48, 53 and 54 things, 49 the car's top, 62 a
-	   cemetery barrel's body, 65 to 67 Moe's Tavern's things) */
+	   cemetery barrel's body, 65 to 67 Moe's Tavern's things, 69 to 72 and 74 Springfield Butte's) */
 }
 
 /* a thing of a scene's that is picked up and thrown: a newspaper box, a folded sign, a barrel (its animation lying
    and carried; the next is it flying, and 00 the burst it ends in) */
 static bool obstacle(unsigned type)
 {
-	/* (53 and 54 Krustyland's ball and soda can; 65 to 67 Moe's Tavern's crate and two things) */
+	/* (53 and 54 Krustyland's ball and soda can; 65 to 67 Moe's Tavern's crate and two things; 69 to 72 Springfield
+	   Butte's rock, boulder, tree stump and stone, 74 its beehive) */
 	return (type >= 42u && type <= 44u) || (type >= 46u && type <= 48u) || type == 53u || type == 54u
-		|| (type >= 65u && type <= 67u);
+		|| (type >= 65u && type <= 67u) || (type >= 69u && type <= 72u) || type == 74u;
 }
 
 static unsigned obstacle_look(unsigned type)
@@ -5156,9 +5158,15 @@ static unsigned mc_stick(unsigned seat);
 static void moes_closing_start(void);
 static void moes_closing(void);
 static void moes_boss_frame(void);
+static void butte_boss_frame(void);
 static unsigned g_mc_on;               /* (Moe's Tavern's closing scene is on: mc_stick) */
 static void cemetery_thing(uint32_t object, goon *t);
 static void moes_thing_run(uint32_t object, goon *t);
+static void butte_thing_run(uint32_t object, goon *t);
+static void bear_enter(uint32_t object, goon *g);
+static void bear_hit(uint32_t object, goon *g);
+static void bear(uint32_t object, goon *g);
+static uint32_t butte_thing(const uint8_t *record, int screen_x, int depth);
 static uint32_t moes_thing(const uint8_t *record, int screen_x, int depth);
 static void gang_hit(uint32_t object, goon *g);
 static void gang(uint32_t object, goon *g);
@@ -5288,6 +5296,11 @@ static void enter(uint32_t object, goon *g)
 	if (g->type == 68u)             /* (Moe's Tavern's boss, the football player) */
 	{
 		fb_enter(object, g);
+		return;
+	}
+	if (g->type == 75u)             /* (Springfield Butte's boss, the bear) */
+	{
+		bear_enter(object, g);
 		return;
 	}
 	if (g->type == 51u)             /* (Krustyland's teacup goon: on its ride: system's teacup section) */
@@ -6766,7 +6779,7 @@ unsigned mod_enemies_about(void)
    them the turtle game's own stages follow from their first. (mod_springfield: one of them is being played.) */
 int mod_springfield(void)
 {
-	return mod_stage_chosen() >= 1u && mod_stage_chosen() <= 5u && area == 0u;
+	return mod_stage_chosen() >= 1u && mod_stage_chosen() <= 6u && area == 0u;
 }
 
 /* The other game's second stage, Krustyland, is played the same way, from its own file (mod/tools/build_stage.py:
@@ -6793,6 +6806,12 @@ int mod_cemetery(void)
 int mod_moes(void)
 {
 	return mod_stage_chosen() == 5u && area == 0u;
+}
+
+/* ... and its fifth stage, Springfield Butte (stage6.bin) */
+int mod_butte(void)
+{
+	return mod_stage_chosen() == 6u && area == 0u;
 }
 
 /* The stage's floor, as that game's (its file's 'FLR1': mod/tools/build_stage.py, from its map's blocks' floor
@@ -6916,7 +6935,7 @@ static uint32_t stage_end(void)
 {
 	/* (the third stage's parts and the fourth: where their camera is, at most where its record goes furthest; their
 	   closing scenes may have pushed it back: Moe's Tavern's walks the players left) */
-	if (mod_forest() || mod_cemetery() || mod_moes())
+	if (mod_forest() || mod_cemetery() || mod_moes() || mod_butte())
 		return (uint32_t)((mod_simpsons_camera_x() < mod_simpsons_camera_most() ? mod_simpsons_camera_x() : mod_simpsons_camera_most())
 			+ 32) << 8;
 	return mod_krustyland() ? KRUSTYLAND_END : SPRINGFIELD_END;
@@ -6972,7 +6991,8 @@ static uint32_t springfield_prop_doing(unsigned which, int screen_x, int depth, 
 	p->paces = (uint8_t)other;
 	p->bob = (uint8_t)which;        /* (its own look: a door's shut) */
 	p->sweep_way = (uint8_t)which;  /* (its look now) */
-	p->life = doing == 5u ? 5u : 1u;        /* (the foods it has to drop) */
+	p->life = doing == 5u ? players_all() : 1u;     /* (the foods it has to drop: the tree, one a player, as that game's
+	                                                   gives as many in its five blows, a leaf on the others) */
 	p->step = 0u;
 	OBJECT(object)->flags = 0x81u;
 	OBJECT(object)->kind = GOON_KIND;
@@ -7115,7 +7135,12 @@ static void run_prop(uint32_t object, goon *p)
 			}
 			return;
 		}
-		if (p->life != 0u)
+		if (p->life != 0u && p->variant == 5u)  /* (the tree: an apple a blow, as many as the players) */
+		{
+			p->life--;
+			mod_food_jumps_out_as(object, 0u);
+		}
+		else if (p->life != 0u)
 		{
 			p->life--;
 			mod_food_jumps_out(object);
@@ -7547,9 +7572,10 @@ void mod_springfield_title(void)
 {
 	if (mod_cemetery())
 		return;         /* (the third stage's second part: none, as there) */
-	springfield_line(13u, mod_moes() ? "STAGE 4" : mod_forest() ? "STAGE 3" : mod_krustyland() ? "STAGE 2" : "STAGE 1");
-	springfield_line(15u, mod_moes() ? "MOE'S TAVERN" : mod_forest() ? "DISCOUNT CEMETERY" : mod_krustyland() ? "KRUSTYLAND"
-		: "DOWNTOWN SPRINGFIELD");
+	springfield_line(13u, mod_butte() ? "STAGE 5" : mod_moes() ? "STAGE 4" : mod_forest() ? "STAGE 3" : mod_krustyland()
+		? "STAGE 2" : "STAGE 1");
+	springfield_line(15u, mod_butte() ? "SPRINGFIELD BUTTE" : mod_moes() ? "MOE'S TAVERN" : mod_forest() ? "DISCOUNT CEMETERY"
+		: mod_krustyland() ? "KRUSTYLAND" : "DOWNTOWN SPRINGFIELD");
 	g_title_until = tmnt_board.frame + 0xB4u;
 }
 
@@ -9212,8 +9238,8 @@ static void krusty_balloon_put(void)
    what it does there. The stage's file has a record of type THING for each (mod/tools/build_stage.py): its 'way'
    which, its number that game's param:
      0  a prop at the entrance: the two little heads, the train's smoke; gone once the screen has passed it
-     1  the orange tree: a blow shakes it and an orange jumps out (by the players: 1 to 4 of its five blows give one,
-        the others a leaf that falls); after its five, "all gone, beat it!" from a rabbit, on every blow
+     1  the orange tree: a blow shakes it and an orange jumps out, as many as the players (that game gives as many in
+        its five blows, a leaf on the others); then "all gone, beat it!" from a rabbit, on every blow
      2  the ice-cream cart: a thing to stand on until a player is in front of it and to its left (more in front than
         to the side); then it charges down the screen and off it, striking players and enemies by turns, and one or
         two goons with hats rise from behind it and step out to fight
@@ -9238,11 +9264,14 @@ static void krusty_balloon_put(void)
    its pixel plus 40, the turtle game's plus 60), and depth is that game's y less the camera's, less 88, plus the
    camera's y; that game's speeds are the turtle game's (8.8, larger y further back in both). */
 #define KT_TYPE 55u
+#define BT_TYPE 73u                     /* (Springfield Butte's things: the same looks first, in its palette) */
 #define KC_TYPE 57u                     /* (the closing scene's pieces: Krustyland's closing scene) */
 #define KT_HAT 14u
 enum { KT_PROP, KT_TREE, KT_CART, KT_GORILLA, KT_CAGE, KT_BEAR_UNUSED, KT_DOOR, KT_VENDOR, KT_EATER, KT_CARRIER, KT_GIRL,
 	KT_CRAWLER, KT_SWOOPER, KT_BEAR, KT_LEAF, KT_SCENE,
-	KT_BARREL, KT_PLAQUE };         /* (the cemetery's: cemetery_thing) */
+	KT_BARREL, KT_PLAQUE,           /* (the cemetery's: cemetery_thing) */
+	BT_ROCK = 24, BT_BOULDER, BT_PEEK, BT_SWOOPER, BT_BOB,          /* (Springfield Butte's own: its section) */
+	BT_LOG, BT_FALLING };           /* (its bear's: the logs over its cave, the boulders its stomps bring down) */
 /* (their looks: KRUSTYLAND_PROPS's order) */
 enum { KL_MOUSE, KL_CAT, KL_SMOKE, KL_TREE, KL_TREE_SHAKE, KL_GONE_1, KL_GONE_2, KL_GONE_3, KL_GONE_4, KL_CART,
 	KL_GORILLA_PEEK, KL_GORILLA_PEEK_2, KL_GORILLA_SWIPE, KL_BARS, KL_BARS_FLAT, KL_BEAR, KL_BEAR_ROAR, KL_BEAR_RUN,
@@ -9254,14 +9283,15 @@ enum { KL_MOUSE, KL_CAT, KL_SMOKE, KL_TREE, KL_TREE_SHAKE, KL_GONE_1, KL_GONE_2,
 #define KT_CAKE 7u                      /* (the foods' numbers: the cake, the hot dog; the hammer, a weapon's) */
 #define KT_HOT_DOG 1u
 #define KT_HAMMER (64u + 1u)
+#define BT_SLINGSHOT (64u + 2u)         /* (Springfield Butte's carrier, Nelson: his slingshot) */
 
 static unsigned g_girls_leaving;        /* (the girls who have walked off so far: which way the next goes) */
 
 static void kt_log(uint32_t object, const char *what)
 {
 	if (getenv("TMNT_GOONS_LOG"))
-		fprintf(stderr, "thing %u frame %llu: Krustyland's %s\n", (unsigned)((object - OBJECT_ADDRESS(0)) / 0x50u),
-			(unsigned long long)tmnt_board.frame, what);
+		fprintf(stderr, "thing %u frame %llu: %s %s\n", (unsigned)((object - OBJECT_ADDRESS(0)) / 0x50u),
+			(unsigned long long)tmnt_board.frame, mod_butte() ? "Springfield Butte's" : "Krustyland's", what);
 }
 
 static void kt_look(uint32_t object, unsigned look)
@@ -9282,7 +9312,7 @@ static unsigned kt_time(unsigned look)
 	const unsigned own = g_block;
 	unsigned time;
 
-	g_block = KT_TYPE;
+	g_block = mod_butte() ? BT_TYPE : KT_TYPE;
 	time = time_of(look + 1u);
 	g_block = own;
 	return time != 0u ? time : 1u;
@@ -9331,7 +9361,8 @@ static uint32_t kt_make_of(unsigned type, unsigned which, unsigned param, int sc
 
 static uint32_t kt_make(unsigned which, unsigned param, int screen_x, int depth, unsigned height, unsigned look)
 {
-	return kt_make_of(KT_TYPE, which, param, screen_x, depth, height, look);
+	/* (Springfield Butte's tree and its carrier are Krustyland's, in its own block: its palette's) */
+	return kt_make_of(mod_butte() ? BT_TYPE : KT_TYPE, which, param, screen_x, depth, height, look);
 }
 
 /* a player whose body is in a box about it ('dx' across of its place, the way it faces; 'half' a side; 'front' to
@@ -9453,8 +9484,8 @@ static uint32_t kt_solid(int screen_x, int depth, unsigned lift)
 	return kt_solid_of(49u, screen_x, depth, lift);
 }
 
-/* the tree's five foods there (02DE5C, from its last): a food when the players are more than its number, else a leaf */
-static const uint8_t k_tree_foods[5] = { 0, 3, 0, 2, 1 };       /* (00 0E 02 0A 06, by four: a leaf for its first) */
+#define BT_HIVE_TYPE 74u                /* (Springfield Butte's beehive: a thing to throw, once it lies) */
+
 
 /* a Show Hall shutter's timetable there (02BDC2): its first wait, then each opening's players needed (more players
    than that: a rabbit; 0F: none) and its wait after, to FF */
@@ -9503,6 +9534,17 @@ static void run_krusty_thing(uint32_t object, goon *t)
 		moes_thing_run(object, t);
 		return;
 	}
+	if (t->type == 75u)             /* (the bear's puff: its frames, then gone) */
+	{
+		if (t->stay == 0u || --t->stay == 0u)
+			kt_gone(object, t);
+		return;
+	}
+	if (t->type == BT_TYPE && t->variant >= BT_ROCK)        /* (one of Springfield Butte's own: its section) */
+	{
+		butte_thing_run(object, t);
+		return;
+	}
 	if (t->type == 68u)             /* (the football player's football, a piece of his line) */
 	{
 		fb_thing_run(object, t);
@@ -9524,7 +9566,8 @@ static void run_krusty_thing(uint32_t object, goon *t)
 		switch (t->step)
 		{
 		case 0:
-			t->life = 5u;           /* (its foods) */
+			t->life = (uint8_t)players_all();       /* (its foods: one a player, as that game's gives as many in its
+			                                           five blows, a leaf on the others) */
 			OBJECT(object)->flags |= 0x83u;
 			t->step = 1u;
 			break;
@@ -9542,18 +9585,14 @@ static void run_krusty_thing(uint32_t object, goon *t)
 			}
 			effect(0x1C00u, 0u);
 			t->life--;
-			if (k_tree_foods[t->life] != 0u && players() > k_tree_foods[t->life] - 1u)
+			if (mod_butte() && t->its_hat == 0u && t->kept == 0u)  /* (Springfield Butte's: its beehive falls off) */
 			{
-				mod_food_jumps_out_as(object, KT_ORANGE);
+				t->its_hat = springfield_put(BT_HIVE_TYPE, (int16_t)OBJECT(object)->screen_x + 16,
+					(int16_t)OBJECT(object)->screen_y + 1, OBJECT(object)->height_whole + 0x28u, 0u, 0u, 8u);
+				t->kept = 1u;
+				kt_log(object, "tree's beehive falls");
 			}
-			else
-			{
-				const uint32_t leaf = kt_make(KT_LEAF, 0u, (int16_t)OBJECT(object)->screen_x, (int16_t)OBJECT(object)->screen_y - 2,
-					OBJECT(object)->height_whole + 96u, KL_LEAF);
-
-				if (leaf)
-					goon_of(leaf)->step = 1u;
-			}
+			mod_food_jumps_out_as(object, KT_ORANGE);
 			kt_look(object, KL_TREE_SHAKE);
 			t->stay = 0x20u;
 			t->step = 2u;
@@ -9585,8 +9624,16 @@ static void run_krusty_thing(uint32_t object, goon *t)
 			}
 			break;
 		}
-		if (t->step != 0u)
-			kt_passed(object, t, 0);
+		if (t->its_hat != 0u && ((OBJECT(t->its_hat)->flags & 1u) == 0u || OBJECT(t->its_hat)->parameter != BT_HIVE_TYPE))
+			t->its_hat = 0u;
+		else if (t->its_hat != 0u && goon_of(t->its_hat)->step == 30u)  /* (the beehive lies: its swarm buzzes out) */
+		{
+			springfield_put(31u, (int16_t)OBJECT(t->its_hat)->screen_x, (int16_t)OBJECT(t->its_hat)->screen_y, 0u, 0u, 0u, 8u);
+			kt_log(object, "beehive's swarm buzzes out");
+			t->its_hat = 0u;
+		}
+		if (t->step != 0u && kt_passed(object, t, 0))
+			return;
 		break;
 	case KT_CART:
 		switch (t->step)
@@ -9997,13 +10044,13 @@ static void run_krusty_thing(uint32_t object, goon *t)
 						const uint8_t pressed = player_inputs(player) & (uint8_t)~player_inputs_last_frame(player);
 
 						if (in_play(player) && mod_player_character[player] >= 4u && mod_weapon(player) == 0u && (pressed & 0x20u) != 0u
-							&& kt_toucher(object, 0, 8, 8, 8, 0, 48, 1) == player && mod_give_thing(object, KT_HAMMER, player, 32u))
+							&& kt_toucher(object, 0, 8, 8, 8, 0, 48, 1) == player && mod_give_thing(object, mod_butte() ? BT_SLINGSHOT : KT_HAMMER, player, 32u))
 						{
 							stand_still(object);
 							kt_look(object, KL_CARRIER_PUT);
 							t->stay = (uint16_t)kt_time(KL_CARRIER_PUT);
 							t->step = 4u;
-							kt_log(object, "Milhouse hands the hammer over");
+							kt_log(object, mod_butte() ? "Nelson hands the slingshot over" : "Milhouse hands the hammer over");
 							break;
 						}
 					}
@@ -10097,6 +10144,8 @@ static uint32_t krusty_thing(const uint8_t *record, int screen_x, int depth)
 	uint32_t object;
 	unsigned look;
 
+	if (mod_butte() && which >= 16u)        /* (Springfield Butte's own: its section) */
+		return butte_thing(record, screen_x, depth);
 	if (which == 9u)
 		g_girls_leaving = 0u;
 	if (which == 10u && param == 2u)        /* (that game's scripts: 2 the crawling man, from the screen's left side
@@ -10127,9 +10176,926 @@ static uint32_t krusty_thing(const uint8_t *record, int screen_x, int depth)
 			goon_of(friend)->timer = 2u;
 	}
 	if (getenv("TMNT_GOONS_LOG"))
-		fprintf(stderr, "thing %u frame %llu: Krustyland's thing %u (param %02x) comes\n", (unsigned)((object - OBJECT_ADDRESS(0)) / 0x50u),
-			(unsigned long long)tmnt_board.frame, goon_of(object)->variant, param);
+		fprintf(stderr, "thing %u frame %llu: %s thing %u (param %02x) comes\n", (unsigned)((object - OBJECT_ADDRESS(0)) / 0x50u),
+			(unsigned long long)tmnt_board.frame, mod_butte() ? "Springfield Butte's" : "Krustyland's", goon_of(object)->variant, param);
 	return object;
+}
+
+/* ---- Springfield Butte's things ----
+
+   Springfield Butte's things of its list 1 that Krustyland has not (that game's objects/boulder.c, stage_props.c,
+   scripted_object.c, items.c), objects of the fourth group (or the second) that show a look of their block (type
+   BT_TYPE, in the stage's palette: mod/tools/mapping.py, BUTTE_LOOKS, its own from BL_ROCK on) and do what they do
+   there. Its tree, its carrier (Nelson, with his slingshot) and its running animal are Krustyland's, on its block.
+   The stage's file has a record of type THING for each, its 'way' which from 16 on (mod/tools/build_stage.py,
+   BUTTE_OWN_THINGS), its number that game's param, its height its z:
+     16 a gorge rock (gorge_rock_update), lying on the strip across the river: walked into or hit, it breaks; an
+        extra character that walks into it trips (objects/mod_pickups.c, mod_stumble)
+     17 the boulder (boulder_update, its param 0): unseen at 240 up, it shows after 16 frames and drops at 32, under
+        a gravity of 3/16, onto the floor (its sound, 6500); then it bounces off toward the front, 3 a frame and up
+        at 4, growing as it comes (its zoom a step a frame, to twice its size), a bounce on each floor it comes down on (its
+        sound; 1 toward the front, up at 2); over the gorge it falls to the foot (no further down the screen than that
+        game's y 40), 96 frames, and is gone. Falling
+        and bouncing over a floor it knocks players up (two bars) and strikes enemies (8 of their life)
+     18 a prop (prop_update, its 9): the bear peeking out of the bushes, behind them; gone once the screen has passed it
+     19 that game's script 1 (scripted_object): the bluebird out of the distance, from 0E0 across and 80 up the
+        screen, a pixel a frame to the right and down the screen at a half, turning up, an eighth more each frame,
+        going from four times its size to its own in 48 frames, flying off; gone 96 frames later
+     20 Sideshow Bob with his cart (sideshow_bob_update): he walks in, a pixel a frame, 64 frames, stands 256 and walks
+        off to the left; a player that walks into his roast (not striking) eats it, and he walks off without it,
+        faster
+   Their places are turned as Krustyland's things' are. */
+enum { BL_ROCK = 38, BL_ROCK_BREAK, BL_BOULDER, BL_PEEK, BL_BIRD, BL_HIVE, BL_BOB_WALK, BL_BOB_STAND, BL_BOB_DROP, BL_BOB_OFF,
+	BL_LOG, BL_DEBRIS };
+#define BT_ROAST 4u                     /* (the foods' numbers: the roast) */
+
+static uint32_t bt_make(unsigned which, unsigned param, int screen_x, int depth, unsigned height, unsigned look)
+{
+	const uint32_t object = kt_make_of(BT_TYPE, which, param, screen_x, depth, height, look);
+
+	if (object != 0u)
+		goon_of(object)->timer = 2u;    /* (its place on the screen is known from its second frame) */
+	return object;
+}
+
+/* one of them put in from its record (mod_springfield_take) */
+static uint32_t butte_thing(const uint8_t *record, int screen_x, int depth)
+{
+	const unsigned which = record[7], param = record[8], height = record[5];
+	uint32_t object = 0u;
+
+	switch (which)
+	{
+	case 16u:
+		object = bt_make(BT_ROCK, param, screen_x, depth, height, BL_ROCK);
+		if (object)
+			OBJECT(object)->flags |= 0x02u;
+		break;
+	case 17u:
+		object = bt_make(BT_BOULDER, param, screen_x, depth, height, BL_BOULDER);
+		if (object)
+			OBJECT(object)->flags &= (uint8_t)~0x80u;       /* (unseen until it is about to drop) */
+		break;
+	case 18u:
+		object = bt_make(BT_PEEK, param, screen_x, depth, height, BL_PEEK);
+		if (object)
+			goon_of(object)->front = 2u;    /* (behind the bushes, the scenery's front) */
+		break;
+	case 19u:               /* (its script's own place) */
+		object = bt_make(BT_SWOOPER, param, 0xE0 + 0x20, 0x80 - 0x88 + mod_simpsons_camera_y(), 0u, BL_BIRD);
+		if (object)
+			goon_of(object)->zoom = 0x10u;
+		break;
+	default:
+		object = bt_make(BT_BOB, param, screen_x, depth, height, BL_BOB_WALK);
+		break;
+	}
+	if (object && getenv("TMNT_GOONS_LOG"))
+		fprintf(stderr, "thing %u frame %llu: Springfield Butte's thing %u (param %02x) comes\n",
+			(unsigned)((object - OBJECT_ADDRESS(0)) / 0x50u), (unsigned long long)tmnt_board.frame, which, param);
+	return object;
+}
+
+/* the boulder's floor where it is, in pixels (-1 over the gorge: no floor) */
+static int bt_floor(uint32_t object)
+{
+	const int cell = mod_simpsons_floor_under(object);
+
+	return cell < 0 || cell == 0xFF ? -1 : 8 * cell;
+}
+
+static void butte_boulder(uint32_t object, goon *t)
+{
+	const int floor = bt_floor(object);
+	const bool striking = t->step == 1u || (t->step == 2u && floor >= 0);
+
+	switch (t->step)
+	{
+	case 0:                 /* (unseen 16 frames, seen 16, then it drops) */
+		if (t->stay == 0u)
+			t->stay = 0x20u;
+		if (t->stay == 0x10u)
+			OBJECT(object)->flags |= 0x80u;
+		if (--t->stay == 0u)
+		{
+			OBJECT(object)->height_speed = 0;
+			t->step = 1u;
+		}
+		break;
+	case 1:                 /* (falling onto the floor under it) */
+		OBJECT(object)->height_speed = (int16_t)(OBJECT(object)->height_speed - 0x30);
+		move_object_with_height(object);
+		if ((int)OBJECT(object)->height_whole <= (floor >= 0 ? floor : 0x50) && OBJECT(object)->height_speed < 0)
+		{
+			OBJECT(object)->height = (uint16_t)((floor >= 0 ? floor : 0x50) << 8);
+			effect(0x6500u, 0u);
+			OBJECT(object)->y_speed = -0x300;
+			OBJECT(object)->height_speed = 0x400;
+			t->zoom = 0x40u;
+			t->stay = 0x60u;
+			t->step = 2u;
+			kt_log(object, "boulder lands");
+		}
+		break;
+	default:                /* (bouncing off toward the front, smaller and smaller; over the gorge, falling out of sight) */
+		if (t->zoom > 0x20u)
+			t->zoom--;
+		OBJECT(object)->height_speed = (int16_t)(OBJECT(object)->height_speed - 0x20);
+		if (OBJECT(object)->height_speed < -0x400)
+			OBJECT(object)->height_speed = -0x400;
+		if (floor >= 0)
+		{
+			move_object_with_height(object);
+			if ((int)OBJECT(object)->height_whole <= floor && OBJECT(object)->height_speed < 0)
+			{
+				OBJECT(object)->height = (uint16_t)(floor << 8);
+				effect(0x6500u, 0u);
+				OBJECT(object)->y_speed = -0x100;
+				OBJECT(object)->height_speed = 0x200;
+			}
+		}
+		else
+		{
+			/* (no floor under it: it falls to the foot, no further down the screen than that game's y 40) */
+			const int drop = OBJECT(object)->height_speed;
+
+			if ((int16_t)OBJECT(object)->screen_y < 0x40 - 0x88 + mod_simpsons_camera_y())
+				OBJECT(object)->y_speed = 0;
+			move_object(object);
+			OBJECT(object)->height = (uint16_t)((int)OBJECT(object)->height + drop > 0 ? (int)OBJECT(object)->height + drop : 0);
+			if (--t->stay == 0u)
+			{
+				effect(0x6500u, 0u);
+				kt_log(object, "boulder is gone into the gorge");
+				kt_gone(object, t);
+				return;
+			}
+		}
+		break;
+	}
+	if (striking && (tmnt_board.frame & 1u) == 0u)
+		kt_strikes(object, true, 2u);
+	else
+		kt_strikes(object, false, 0u);
+	if (striking && (tmnt_board.frame & 1u) != 0u)
+		kt_hit_enemies(object, 16, 8, 0x0814u, 0x0402u);
+	if (OBJECT(object)->frame_time == 0u)
+		kt_look(object, BL_BOULDER);
+	kt_passed(object, t, 32);
+}
+
+static void butte_bob(uint32_t object, goon *t)
+{
+	switch (t->step)
+	{
+	case 0:                 /* (walking in: 64 frames, a pixel a frame) */
+		OBJECT(object)->x_speed = -0x100;
+		face(object, -1);
+		t->stay = 0x40u;
+		t->step = 1u;
+		break;
+	case 1:
+	case 2:                 /* (... then standing 256 frames) */
+	case 3:                 /* (... then walking off, still with it) */
+		if (t->step != 2u)
+			move_object(object);
+		if (OBJECT(object)->frame_time == 0u)
+			kt_look(object, t->sweep_way);
+		if (t->step == 1u && --t->stay == 0u)
+		{
+			stand_still(object);
+			kt_look(object, BL_BOB_STAND);
+			t->stay = 0x100u;
+			t->step = 2u;
+		}
+		else if (t->step == 2u && --t->stay == 0u)
+		{
+			kt_look(object, BL_BOB_WALK);
+			OBJECT(object)->x_speed = -0x100;
+			t->step = 3u;
+		}
+		/* (his roast on the cart, 48 in front of him: a player walking into it eats it) */
+		{
+			const unsigned player = kt_toucher(object, 48, 8, 8, 8, 0, 48, 0);
+
+			if (player < NOBODY && mod_give_thing(object, BT_ROAST, player, 32u))
+			{
+				stand_still(object);
+				kt_look(object, BL_BOB_DROP);
+				t->stay = (uint16_t)kt_time(BL_BOB_DROP);
+				t->step = 4u;
+				kt_log(object, "Sideshow Bob's roast is eaten");
+			}
+		}
+		break;
+	case 4:                 /* (handed over: then off without it) */
+		if (--t->stay == 0u)
+		{
+			kt_look(object, BL_BOB_OFF);
+			OBJECT(object)->x_speed = -0x200;
+			t->step = 5u;
+		}
+		break;
+	default:
+		move_object(object);
+		if (OBJECT(object)->frame_time == 0u)
+			kt_look(object, t->sweep_way);
+		break;
+	}
+	kt_passed(object, t, 32);
+}
+
+/* ---- Springfield Butte's boss, the bear ----
+
+   As there (its bosses/bear.c, with its tables), his places that game's turned as the list's are. Once the screen has
+   come to 1752 he is put in at his place in his cave (2152 across, that game's y E0 on the screen), unseen, behind
+   the logs piled over its mouth (eleven, stage parts of his: object_1e_part_offsets). Once the screen has stopped at
+   the stage's end, the stage's tune fades (FD00); 60 frames on he stirs; 30 more and his tune (8E00, the stage's
+   part 9); the logs shake (2 up every other 4 frames, 16 frames of 32) until, 220 frames later, he breaks out: seen,
+   his sound (7000), the logs flying off each its way (bear_part_flights, under a gravity of 3/8, bouncing at half
+   their speed, gone past the screen's foot). He steps out down to the left, 40 frames (his voice, 3F37), roars
+   (7400) and stands 60 frames. Then, as there: every so often (150 frames less 16 a player) he winds up and charges
+   across the arena (3.75 to 4.2 a frame by the rank), striking, and gets up again at its side; else he picks a
+   player (now and then at random) and walks at a point 38 in front of it (1.25 to 1.7 a frame by the rank), each of
+   his steps a stomp that shakes the screen (7500) and now and then brings a boulder down; in reach (48 across, 8
+   deep: 6A00) he rears up for a pause by the players (at once once hurt 16 since, or with a player in the air) and
+   swipes, a blow that knocks down, out of the blows' reach but on its stroke. A player down, he taunts. Hit (6600,
+   his flash), he flinches; once he has lost more than 12 since, he is knocked away and lands, bringing boulders
+   down by the rank, half the time bouncing again, and gets up slowly. His life 224 (16 more a player past four); the
+   blow that leaves it at or under the players' mark (64, 32, 16, 0 for 1 to 4) knocks him away beaten (0000, his
+   defeat's tune 9800): he lies, puffs into smoke (6C00) and turns into the man in the bear suit, who lies 120
+   frames and blinks out; then the stage is over (its closing scene). */
+#define BEAR_TYPE       75u
+#define BEAR_X          2152    /* (his place across the stage there; his y E0 on the screen) */
+#define BEAR_ARENA_LEFT  (0x70 + 0x20)
+#define BEAR_ARENA_RIGHT (0x140 + 0x20)
+enum { BA_WALK, BA_SWIPE, BA_FLINCH, BA_FLINCH_BEHIND, BA_LONG_GET_UP, BA_KNOCKED, BA_BEATEN, BA_PEEK, BA_GET_UP, BA_ROAR,
+	BA_REAR, BA_WIND_UP, BA_CHARGE, BA_MAN, BA_PUFF };
+enum { BS_WAIT, BS_STIR, BS_BREAK, BS_STEP_OUT, BS_ROAR, BS_CHOOSE, BS_WALK, BS_SWIPE, BS_WIND_UP, BS_CHARGE, BS_FLINCH,
+	BS_KNOCKED, BS_LYING, BS_GET_UP, BS_GOT_UP, BS_REAR, BS_BEATEN, BS_CHANGE, BS_MAN, BS_GONE };
+static const uint8_t k_bear_walk_speeds[16] = { 0x28, 0x29, 0x2A, 0x2B, 0x2C, 0x2D, 0x2E, 0x2F, 0x30, 0x32, 0x32, 0x33, 0x34,
+	0x35, 0x36, 0x37 };   /* (03DE70) */
+static const uint16_t k_bear_charge_speeds[8] = { 0x3C0, 0x3D0, 0x3E0, 0x3F0, 0x400, 0x410, 0x420, 0x430 };  /* (03DE80) */
+static const uint8_t k_bear_delays[4] = { 0x28, 0x28, 0x1E, 0x1C };       /* (03DE64: his swipe's pause by the players) */
+static const uint8_t k_bear_beaten[4] = { 0x40, 0x20, 0x10, 0x00 };       /* (03DE68) */
+static const uint8_t k_bear_pieces[4] = { 0x20, 0x26, 0x29, 0x2C };       /* (03DE6C: his gauge's piece by the players) */
+/* (his logs: their places from his (object_1e_part_offsets, 03DE2C: across, up the screen, up), and their flights
+   (bear_part_flights, 03DE9C: across, up the screen and up, in 256ths)) */
+static const int8_t k_bear_logs[11][3] = { { 16, 16, 0 }, { 8, 8, 0 }, { 0, 0, 0 }, { 16, 16, 16 }, { 8, 8, 16 }, { 0, 0, 16 },
+	{ 16, 16, 32 }, { 8, 8, 32 }, { 16, 16, 48 }, { 8, 8, 48 }, { 16, 16, 64 } };
+static const int16_t k_bear_flights[11][3] = { { 0x080, -0x100, 0x500 }, { -0x380, -0x200, 0x600 }, { 0x280, -0x400, 0x600 },
+	{ -0x400, -0x200, 0x400 }, { 0x180, -0x400, 0x500 }, { -0x100, -0x100, 0x500 }, { -0x080, -0x200, 0x400 },
+	{ 0x200, -0x400, 0x600 }, { -0x080, -0x200, 0x300 }, { -0x200, -0x400, 0x400 }, { 0x280, -0x100, 0x400 } };
+
+static struct
+{
+	uint32_t object;
+	bool put, beaten, broken, taunted;
+	uint8_t flinch_life, attack_life, full, bounced, stomp;
+	unsigned shade, charge_timer, walk_frame;
+	int shake;                      /* (the logs' shake: up 2 on its every other 4 frames) */
+} g_bear;
+
+static void bear_log_line(uint32_t object, const char *what)
+{
+	if (getenv("TMNT_GOONS_LOG"))
+		fprintf(stderr, "goon %u frame %llu: the bear %s (life %u)\n", (unsigned)((object - OBJECT_ADDRESS(0)) / 0x50u),
+			(unsigned long long)tmnt_board.frame, what, goon_of(object)->life);
+}
+
+static void bear_state(uint32_t object, goon *g, unsigned state, unsigned wait, int animation)
+{
+	stand_still(object);
+	if (animation >= 0)
+		replay(object, g, (unsigned)animation);
+	g->step = (uint8_t)state;
+	g->timer = (uint8_t)wait;
+	g->lying = (uint16_t)(animation >= 0 ? time_of((unsigned)animation) : 0u);
+}
+
+/* a boulder his stomps or his landings bring down: from 128 up at the back of the scene, somewhere across */
+static void bear_drop_boulder(uint32_t object)
+{
+	const uint32_t boulder = kt_make_of(BT_TYPE, BT_FALLING, 0u, (int)((roll(object) & 0x1Fu) * 8u) + 0x60 + 0x20,
+		0xF0 - 0x88 + mod_simpsons_camera_y(), 0x80u, BL_BOULDER);
+
+	if (boulder)
+	{
+		goon_of(boulder)->timer = 0u;
+		OBJECT(boulder)->height_speed = 0;
+	}
+}
+
+static void bear_enter(uint32_t object, goon *g)
+{
+	const unsigned life = 0xE0u + 0x10u * (players_all() - players());
+
+	memset(&g_bear, 0, sizeof(g_bear));
+	g_bear.object = object;
+	g_bear.put = true;
+	OBJECT(object)->flags = 0x01u;          /* (unseen, out of the blows' reach) */
+	OBJECT(object)->health_bars = 0x40u;
+	OBJECT(object)->health = 0x10u;
+	OBJECT(object)->depth = 12u;
+	face(object, -1);
+	g->life = (uint8_t)(life < 0xFFu ? life : 0xFFu);
+	g_bear.flinch_life = g_bear.attack_life = g_bear.full = g->life;
+	g_bear.shade = 5u;
+	mod_boss_reset();
+	g->target = NOBODY;
+	for (unsigned log = 0; log < 11u; log++)        /* (the logs over his cave's mouth) */
+	{
+		const uint32_t piece = kt_make_of(BT_TYPE, BT_LOG, log, BEAR_X - mod_simpsons_camera_x() + 96 + k_bear_logs[log][0],
+			0xE0 - 0x88 + mod_simpsons_camera_y() + k_bear_logs[log][1], (unsigned)k_bear_logs[log][2], BL_LOG);
+
+		if (piece)
+			goon_of(piece)->timer = 0u;
+	}
+	bear_state(object, g, BS_WAIT, 0u, BA_REAR);
+	OBJECT(object)->routine = BEAR;
+	bear_log_line(object, "waits in his cave");
+}
+
+/* the knock that sends him away: up 5, 3.5 across away from his hitter (or from the side he is near) */
+static void bear_knock(uint32_t object, int from_x, int across_speed, int up)
+{
+	const int x = (int16_t)OBJECT(object)->screen_x;
+	int speed = from_x > x ? -across_speed : across_speed;
+
+	if (x > BEAR_ARENA_RIGHT - 0x10)
+		speed = -across_speed;
+	else if (x < BEAR_ARENA_LEFT + 0x10)
+		speed = across_speed;
+	OBJECT(object)->x_speed = (int16_t)speed;
+	OBJECT(object)->y_speed = 0;
+	OBJECT(object)->height_speed = (int16_t)up;
+}
+
+static void bear_hit(uint32_t object, goon *g)
+{
+	const uint32_t attacker = 0x60000u | OBJECT(object)->attacker;
+	const bool by_player = is_seat_object(attacker);
+	const unsigned move = (OBJECT(object)->hit & 0x7Fu) % 12u;
+	const unsigned blow = g->thrown_blow ? g->thrown_blow : by_player ? player_blow(seat_of(attacker), move) : 0u;
+	const unsigned takes = blow ? blow >> 8 : 4u;
+	const int from_x = by_player ? (int16_t)OBJECT(attacker)->screen_x : (int16_t)OBJECT(object)->screen_x;
+	const bool charging = g->step == BS_CHARGE;
+
+	g->thrown_blow = 0u;
+	OBJECT(object)->routine = BEAR;
+	OBJECT(object)->health_bars = 0x40u;
+	OBJECT(object)->health = 0x10u;
+	OBJECT(object)->flags &= (uint8_t)~0x0Eu;
+	g->hitter = by_player ? (uint8_t)(seat_of(attacker) + 1u) : 0u;
+	g->life = (uint8_t)(g->life > takes ? g->life - takes : 0u);
+	effect(0x6600u, 0xA8u);
+	mod_boss_effect(MOD_BUTTE_HIT);         /* (his flash) */
+	if (g->life <= k_bear_beaten[players() - 1u])
+	{
+		g->life = 0u;
+		mod_music(0u);
+		mod_music(0x9800u);             /* (his defeat's tune) */
+		if (g->hitter && g->hitter <= 4u)
+			queue_job((uint16_t)(0x400u | TABLE8(attack_hit_jobs, 3u - ((g->hitter - 1u) & 3u))));
+		else if (g->hitter)
+			add_point_to_score(SEAT_RECORD(g->hitter - 1u) + 6u);
+		bear_state(object, g, BS_BEATEN, 0u, BA_KNOCKED);
+		bear_knock(object, from_x, 0x380, 0x500);
+		bear_log_line(object, "is beaten");
+		return;
+	}
+	bear_log_line(object, "is hit");
+	if (charging)                   /* (hit charging: his flash, and on) */
+	{
+		OBJECT(object)->flags |= 0x02u;
+		return;
+	}
+	if ((uint8_t)(g_bear.flinch_life - g->life) <= 0x0Cu)
+	{
+		/* (from behind: the hitter facing the way he faces) */
+		const bool behind = by_player && ((OBJECT(attacker)->flags ^ OBJECT(object)->flags) & 0x40u) == 0u;
+
+		bear_state(object, g, BS_FLINCH, 0u, behind ? BA_FLINCH_BEHIND : BA_FLINCH);
+		return;
+	}
+	g_bear.flinch_life = g->life;
+	g_bear.bounced = 0u;
+	mod_stage_shake(8u);
+	bear_state(object, g, BS_KNOCKED, 0u, BA_KNOCKED);
+	bear_knock(object, from_x, 0x380, 0x500);
+}
+
+/* his colours by his life, as there (boss_shade_by_vitality, row 3), from his gauge's five pieces by the players */
+static void bear_shade(goon *g)
+{
+	const unsigned piece = k_bear_pieces[players() - 1u];
+	const uint8_t over = (uint8_t)(g->life - (uint8_t)(g_bear.full - 5u * piece));
+	unsigned level = 1u, threshold = piece;
+
+	if (g->life == 0u)
+		g_bear.shade = 0u;
+	else if (over < 0x80u)
+	{
+		while (threshold < over && level < 5u)
+		{
+			threshold += piece;
+			level++;
+		}
+		if (level < g_bear.shade)
+			g_bear.shade = level;
+	}
+	mod_boss_shade(g_bear.shade);
+}
+
+static bool bear_over(goon *g)
+{
+	return g->lying == 0u || --g->lying == 0u;
+}
+
+static void bear_choose(uint32_t object, goon *g, unsigned wait)
+{
+	OBJECT(object)->flags |= 0x02u;
+	OBJECT(object)->flags &= (uint8_t)~0x0Cu;
+	bear_state(object, g, BS_CHOOSE, wait, -1);
+}
+
+/* (his bounds: the arena's) */
+static bool bear_keep_in(uint32_t object)
+{
+	const int next = (int16_t)OBJECT(object)->screen_x + (OBJECT(object)->x_speed >> 8);
+
+	if ((next <= BEAR_ARENA_LEFT && OBJECT(object)->x_speed < 0) || (next >= BEAR_ARENA_RIGHT && OBJECT(object)->x_speed > 0))
+	{
+		OBJECT(object)->x_speed = 0;
+		return true;
+	}
+	return false;
+}
+
+/* each frame he thinks (standing, choosing, walking, rearing): his charge's count, and a charge when it is up */
+static bool bear_charge_check(uint32_t object, goon *g)
+{
+	const unsigned count = players() > 4u ? 4u : players();
+	bool down = false;
+
+	for (unsigned player = 0; player < SEATS; player++)
+		down = down || (in_play(player) && OBJECT(SEAT_OBJECT(player))->routine == 4u);
+	if (++g_bear.charge_timer < 0x96u - 16u * count || (count == 1u && down))
+		return false;
+	g_bear.charge_timer = 0u;
+	effect(0x7400u, 0u);
+	if ((int16_t)OBJECT(object)->screen_x < 0x58 + 0x20)
+		face(object, 1);
+	else if ((int16_t)OBJECT(object)->screen_x > 0x162 + 0x20)
+		face(object, -1);
+	bear_state(object, g, BS_WIND_UP, 0u, BA_WIND_UP);
+	bear_log_line(object, "charges");
+	return true;
+}
+
+static void bear(uint32_t object, goon *g)
+{
+	const uint8_t state = g->step;
+
+	bear_shade(g);
+	switch (state)
+	{
+	case BS_WAIT:           /* (until the screen has stopped at the stage's end: the stage's tune fades) */
+		if (mod_simpsons_camera_x() < mod_simpsons_camera_most() - 1)
+			break;
+		mod_music(0u);
+		effect(0xFD00u, 0u);
+		bear_state(object, g, BS_STIR, 0x3Cu, BA_REAR);
+		break;
+	case BS_STIR:
+		if (--g->timer == 0u)
+			bear_state(object, g, BS_BREAK, 0xFAu, BA_REAR);
+		break;
+	case BS_BREAK:          /* (his tune; the logs shaking; then he breaks out; rearing all the while) */
+		if (bear_over(g))
+		{
+			replay(object, g, BA_REAR);
+			g->lying = (uint16_t)time_of(BA_REAR);
+		}
+		if (g->timer == 0xDCu)
+		{
+			mod_music(0x8E00u);
+			bear_log_line(object, "stirs: his tune");
+		}
+		if (g->timer > 0x4Bu)
+			g_bear.shake = ((g->timer & 0x10u) == 0u) && ((g->timer & 4u) != 0u) ? 2 : 0;
+		else if (g->timer == 0x4Bu)
+		{
+			g_bear.shake = 0;
+			g_bear.broken = true;
+			OBJECT(object)->flags |= 0x80u;
+			replay(object, g, BA_REAR);     /* (seen from its start: its seventh and ninth frames' sprite list, 06D770,
+			                                   is placed 62 across and 125 down of the others', which the taunt and the
+			                                   pause before a swipe never come to) */
+			g->lying = (uint16_t)time_of(BA_REAR);
+			OBJECT(object)->y += 0x10u << 8;
+			effect(0x7000u, 0u);
+			bear_log_line(object, "breaks out of his cave");
+		}
+		if (--g->timer == 0u)
+		{
+			bear_state(object, g, BS_STEP_OUT, 0x28u, BA_WALK);
+			OBJECT(object)->x_speed = -0x100;
+			OBJECT(object)->y_speed = -0x100;
+		}
+		break;
+	case BS_STEP_OUT:
+		move_object(object);
+		if (g->timer == 0x26u)
+			effect(0x3F37u, 0u);
+		if (--g->timer == 0u)
+		{
+			effect(0x7400u, 0u);
+			OBJECT(object)->flags |= 0x02u;
+			bear_state(object, g, BS_ROAR, 0x3Cu, BA_ROAR);
+		}
+		break;
+	case BS_ROAR:
+	case BS_REAR:           /* (his roar, his taunt, or his pause before a swipe) */
+		if (state == BS_ROAR && bear_charge_check(object, g))
+			break;
+		if (--g->timer != 0u)
+			break;
+		if (state == BS_REAR)
+		{
+			strike(object, g, BA_SWIPE);
+			OBJECT(object)->damage = 0x203u;
+			OBJECT(object)->attack |= 4u;   /* (it knocks down) */
+			g->step = BS_SWIPE;
+			g->lying = (uint16_t)time_of(BA_SWIPE);
+			g_bear.attack_life = g->life;
+			break;
+		}
+		bear_choose(object, g, 0x10u);
+		break;
+	case BS_CHOOSE:
+		if (bear_charge_check(object, g))
+			break;
+		if (g->timer != 0u && --g->timer != 0u)
+			break;
+		{
+			const unsigned slot = roll(object);
+
+			g->target = (uint8_t)((slot & 8u) == 0u && in_play(slot & 3u) ? slot & 3u : nearest_player(object));
+		}
+		bear_state(object, g, BS_WALK, 0u, BA_WALK);
+		g_bear.walk_frame = 0u;
+		g_bear.taunted = false;
+		break;
+	case BS_WALK:
+		{
+			uint32_t target;
+			int dx, dy;
+
+			if (bear_charge_check(object, g))
+				break;
+			if (g->target >= NOBODY || !in_play(g->target))
+				g->target = (uint8_t)nearest_player(object);
+			if (g->target >= NOBODY)
+			{
+				stand_still(object);
+				break;
+			}
+			target = SEAT_OBJECT(g->target);
+			/* (his steps: a stomp on each, now and then a boulder down) */
+			if (g_bear.walk_frame == 16u || g_bear.walk_frame == 49u)
+			{
+				mod_stage_shake(4u);
+				effect(0x7500u, 0u);
+				if ((unsigned)(uint8_t)(rank() * 8u) * roll(object) >= 0x3000u)
+					bear_drop_boulder(object);
+			}
+			g_bear.walk_frame = (g_bear.walk_frame + 1u) % 65u;
+			if ((tmnt_board.frame & 7u) == 0u)     /* (every 8th frame, his aim: 38 in front of it) */
+			{
+				const unsigned speed = 8u * k_bear_walk_speeds[(rank() >> 1) & 15u];
+
+				dx = across(object, target);
+				dy = in_depth(object, target);
+				dx += dx > 0 ? -0x26 : 0x26;
+				{
+					const int ax = abs(dx), ay = abs(dy), length = ax > ay ? ax + ay / 2 : ay + ax / 2;
+
+					if (length > 2)
+					{
+						OBJECT(object)->x_speed = (int16_t)(dx * (int)speed / length);
+						OBJECT(object)->y_speed = (int16_t)(dy * (int)speed / length);
+					}
+					else
+						stand_still(object);
+				}
+				face(object, across(object, target));
+			}
+			bear_keep_in(object);
+			move_object(object);
+			for (unsigned player = 0; player < SEATS; player++)     /* (a player down: a taunt) */
+				if (!g_bear.taunted && in_play(player) && OBJECT(SEAT_OBJECT(player))->routine == 4u)
+				{
+					g_bear.taunted = true;
+					effect(0x7400u, 0u);
+					bear_state(object, g, BS_ROAR, 0x3Cu, BA_REAR);
+					break;
+				}
+			if (g->step != BS_WALK)
+				break;
+			dx = across(object, target);
+			dy = in_depth(object, target);
+			if (abs(dx) < 0x30 && abs(dy) < 8)     /* (in reach: a pause rearing up, then the swipe) */
+			{
+				bool airborne = false;
+
+				for (unsigned player = 0; player < SEATS; player++)
+					airborne = airborne || (in_play(player) && OBJECT(SEAT_OBJECT(player))->height_whole
+						> OBJECT(SEAT_OBJECT(player))->floor_height);
+				effect(0x6A00u, 0u);
+				face(object, dx);
+				bear_state(object, g, BS_REAR, players() > 1u && airborne ? 1u
+					: (uint8_t)(g_bear.attack_life - g->life) > 0x10u ? 1u : k_bear_delays[(players() > 4u ? 4u : players()) - 1u],
+					BA_REAR);
+			}
+		}
+		break;
+	case BS_SWIPE:          /* (out of the blows' reach but on its stroke) */
+		if (g->lying + 6u <= (uint16_t)time_of(BA_SWIPE) && g->lying + 16u > (uint16_t)time_of(BA_SWIPE))
+			OBJECT(object)->flags |= 0x02u;
+		else
+			OBJECT(object)->flags &= (uint8_t)~0x02u;
+		if (bear_over(g))
+			bear_choose(object, g, 0x10u);
+		break;
+	case BS_WIND_UP:
+		OBJECT(object)->flags &= (uint8_t)~0x02u;
+		if (!bear_over(g))
+			break;
+		bear_state(object, g, BS_CHARGE, 0u, BA_CHARGE);
+		strike(object, g, BA_CHARGE);
+		OBJECT(object)->damage = 0x203u;
+		OBJECT(object)->attack |= 4u;
+		OBJECT(object)->flags |= 0x02u;
+		OBJECT(object)->x_speed = (int16_t)((OBJECT(object)->flags & 0x40u) ? -(int)k_bear_charge_speeds[(rank() >> 2) & 7u]
+			: (int)k_bear_charge_speeds[(rank() >> 2) & 7u]);
+		break;
+	case BS_CHARGE:         /* (across, striking, until the arena's side) */
+		if (bear_keep_in(object))
+		{
+			OBJECT(object)->flags &= (uint8_t)~0x0Eu;
+			bear_state(object, g, BS_GOT_UP, 0u, BA_GET_UP);
+			break;
+		}
+		move_object(object);
+		if (OBJECT(object)->frame_time == 0u && g->lying <= 1u)
+		{
+			replay(object, g, BA_CHARGE);
+			g->lying = (uint16_t)time_of(BA_CHARGE);
+		}
+		else
+			g->lying = g->lying ? g->lying - 1u : 0u;
+		break;
+	case BS_FLINCH:
+		if (bear_over(g))
+			bear_choose(object, g, 1u);
+		break;
+	case BS_KNOCKED:        /* (away, down; boulders by the rank; half the time a bounce again) */
+		bear_keep_in(object);
+		if (!fall(object, 0x60))
+			break;
+		mod_stage_shake(8u);
+		{
+			const unsigned r = rank(), first = g_bear.bounced == 0u;
+			const unsigned boulders = first ? (r > 0x14u ? 2u : r > 0x0Cu ? 1u : 0u) : (r > 0x0Fu ? 2u : r > 8u ? 1u : 0u);
+
+			for (unsigned each = 0; each < boulders; each++)
+				bear_drop_boulder(object);
+			if (first && (roll(object) & 1u))
+			{
+				g_bear.bounced = 1u;
+				OBJECT(object)->height_speed = 0x400;
+				OBJECT(object)->x_speed = (int16_t)(OBJECT(object)->x_speed < 0 ? -0x280 : 0x280);
+				break;
+			}
+		}
+		stand_still(object);
+		bear_state(object, g, BS_GET_UP, 0x28u, BA_LONG_GET_UP);
+		break;
+	case BS_GET_UP:
+		if (--g->timer == 0u)
+			bear_state(object, g, BS_GOT_UP, 0u, BA_GET_UP);
+		break;
+	case BS_GOT_UP:
+		if (bear_over(g))
+			bear_choose(object, g, 3u);
+		break;
+	case BS_BEATEN:         /* (knocked away beaten; down, he lies) */
+		bear_keep_in(object);
+		if (!fall(object, 0x60))
+			break;
+		stand_still(object);
+		bear_state(object, g, BS_CHANGE, 0xFFu, BA_BEATEN);
+		break;
+	case BS_CHANGE:         /* (lying; the puff, then the man in the bear suit) */
+		if (g->timer == 0x11u)
+		{
+			const uint32_t puff = kt_make_of(BEAR_TYPE, 0u, 0u, (int16_t)OBJECT(object)->screen_x - 8,
+				(int16_t)OBJECT(object)->screen_y - 16, OBJECT(object)->height_whole + 2u, BA_PUFF - 1u);
+
+			if (puff)
+			{
+				goon_of(puff)->timer = 0u;
+				goon_of(puff)->stay = (uint16_t)time_of(BA_PUFF);
+			}
+			effect(0x6C00u, 0u);
+		}
+		if (g->timer <= 0x28u)
+			g->zoom = (uint8_t)(g->zoom == 0u ? 0x41u : g->zoom + 1u);
+		if (--g->timer == 0u)
+		{
+			g->zoom = 0u;
+			bear_state(object, g, BS_MAN, 0x78u, BA_MAN);
+			bear_log_line(object, "is the man in the bear suit");
+		}
+		break;
+	case BS_MAN:
+		if (--g->timer == 0u)
+		{
+			g->step = BS_GONE;
+			g->timer = 0x5Au;
+		}
+		break;
+	default:                /* (he blinks out, and the stage is over) */
+		OBJECT(object)->flags ^= 0x80u;
+		if (--g->timer != 0u)
+			break;
+		g_bear.beaten = true;
+		mod_boss_reset();
+		if (getenv("TMNT_GOONS_LOG"))
+			fprintf(stderr, "frame %llu: the bear is gone\n", (unsigned long long)tmnt_board.frame);
+		mod_simpsons_stage_won();
+		remove_object(object);
+		break;
+	}
+}
+
+/* his logs: shaking with him, then off each its way at his breaking out */
+static void bear_log(uint32_t object, goon *t)
+{
+	const unsigned log = t->bob % 11u;
+
+	if (!g_bear.broken)
+	{
+		OBJECT(object)->height = (uint16_t)((k_bear_logs[log][2] + g_bear.shake) << 8);
+		if (!g_bear.put || (OBJECT(g_bear.object)->flags & 1u) == 0u)
+			kt_gone(object, t);
+		return;
+	}
+	if (t->step == 0u)
+	{
+		t->step = 1u;
+		OBJECT(object)->x_speed = k_bear_flights[log][0];
+		OBJECT(object)->y_speed = k_bear_flights[log][1];
+		OBJECT(object)->height_speed = k_bear_flights[log][2];
+	}
+	move_object(object);
+	OBJECT(object)->height = (uint16_t)((int)OBJECT(object)->height + OBJECT(object)->height_speed > 0
+		? (int)OBJECT(object)->height + OBJECT(object)->height_speed : 0);
+	OBJECT(object)->height_speed = (int16_t)(OBJECT(object)->height_speed - 0x60);
+	if (OBJECT(object)->height == 0u && OBJECT(object)->height_speed < 0)  /* (a bounce at half its speed up) */
+		OBJECT(object)->height_speed = (int16_t)(-OBJECT(object)->height_speed / 2);
+	if ((int16_t)OBJECT(object)->screen_x < MOD_SCREEN_LEFT - 64 || (int16_t)OBJECT(object)->screen_x > MOD_SCREEN_RIGHT + 64)
+	{
+		kt_gone(object, t);
+		return;
+	}
+	if ((int16_t)OBJECT(object)->screen_y <= 0x76 - 0x88 + mod_simpsons_camera_y())
+		kt_gone(object, t);
+}
+
+/* a boulder he brings down: it falls (a gravity of 3/8), bounces (3/4 of its speed; a hard landing, its sound and a
+   roll toward the front) and, down at the screen's front, breaks to its debris; striking players (a bar) and, while
+   he has more than 72 of his life, him and the other enemies too (1) */
+static void bear_boulder(uint32_t object, goon *t)
+{
+	if (t->step == 0u)
+	{
+		OBJECT(object)->flags |= 0x80u;
+		OBJECT(object)->height_speed = (int16_t)(OBJECT(object)->height_speed - 0x60);
+		move_object(object);
+		if ((int)OBJECT(object)->height + OBJECT(object)->height_speed <= 0 && OBJECT(object)->height_speed < 0)
+		{
+			const int impact = OBJECT(object)->height_speed;
+
+			OBJECT(object)->height = 0u;
+			if ((int16_t)OBJECT(object)->screen_y <= 0x98 - 0x88 + mod_simpsons_camera_y())
+			{
+				stand_still(object);
+				kt_strikes(object, false, 0u);
+				kt_look(object, BL_DEBRIS);
+				t->stay = (uint16_t)kt_time(BL_DEBRIS);
+				t->step = 1u;
+				return;
+			}
+			if (impact < -0x110)
+			{
+				effect(0x6500u, 0u);
+				OBJECT(object)->y_speed = -0x180;
+			}
+			OBJECT(object)->height_speed = (int16_t)(-impact * 3 / 4);
+		}
+		else
+			OBJECT(object)->height = (uint16_t)((int)OBJECT(object)->height + OBJECT(object)->height_speed);
+		if ((tmnt_board.frame & 1u) == 0u || !g_bear.put || goon_of(g_bear.object)->life <= 0x48u)
+			kt_strikes(object, true, 1u);
+		else
+		{
+			kt_strikes(object, false, 0u);
+			kt_hit_enemies(object, 8, 4, 0x0111u, 0x0101u);
+		}
+		if (OBJECT(object)->frame_time == 0u)
+			kt_look(object, BL_BOULDER);
+		return;
+	}
+	if (--t->stay == 0u)
+		kt_gone(object, t);
+}
+
+/* the bear put in once the screen has come to 1752, at his place in his cave */
+static void butte_boss_frame(void)
+{
+	if (!mod_butte() || g_bear.put || getenv("TMNT_NO_BOSS") || mod_simpsons_camera_x() < 0x6D8)
+		return;
+	g_bear.put = springfield_put(BEAR_TYPE, BEAR_X - mod_simpsons_camera_x() + 96, 0xE0 - 0x88 + mod_simpsons_camera_y(), 0u,
+		0u, 0u, 0u) != 0u;
+}
+
+static void butte_thing_run(uint32_t object, goon *t)
+{
+	if (t->timer != 0u && --t->timer != 0u)     /* (its place on the screen is known from its second frame) */
+		return;
+	switch (t->variant)
+	{
+	case BT_ROCK:           /* (lying; walked into or hit, it breaks) */
+		if (t->step == 0u)
+		{
+			const unsigned walker = kt_toucher(object, 0, 4, 4, 4, 0, 16, 0);
+
+			if (walker < NOBODY)    /* (walked into: that game's pose blow, the player tripping over it) */
+				mod_stumble(walker);
+			if (kt_hit(object) || walker < NOBODY || kt_toucher(object, 0, 4, 4, 4, 0, 16, 1) < NOBODY)
+			{
+				OBJECT(object)->flags &= (uint8_t)~0x0Eu;
+				kt_look(object, BL_ROCK_BREAK);
+				t->stay = (uint16_t)kt_time(BL_ROCK_BREAK);
+				t->step = 1u;
+				kt_log(object, "gorge rock breaks");
+			}
+		}
+		else if (--t->stay == 0u)
+		{
+			kt_gone(object, t);
+			return;
+		}
+		kt_passed(object, t, 0);
+		break;
+	case BT_BOULDER:
+		butte_boulder(object, t);
+		break;
+	case BT_PEEK:
+		if (OBJECT(object)->frame_time == 0u)
+			kt_look(object, BL_PEEK);
+		kt_passed(object, t, 0);
+		break;
+	case BT_LOG:
+		bear_log(object, t);
+		break;
+	case BT_FALLING:
+		bear_boulder(object, t);
+		break;
+	case BT_SWOOPER:        /* (out of the distance: right and down the screen, turning up; then gone) */
+		if (t->step == 0u)
+		{
+			OBJECT(object)->x_speed = 0x100;
+			OBJECT(object)->y_speed = -0x80;
+			t->stay = 0x30u + 0x60u;
+			t->step = 1u;
+			kt_log(object, "bluebird comes out of the distance");
+		}
+		OBJECT(object)->y_speed = (int16_t)(OBJECT(object)->y_speed + 8);
+		move_object(object);
+		if (t->zoom != 0u && ++t->zoom >= 0x40u)
+			t->zoom = 0u;
+		if (OBJECT(object)->frame_time == 0u)
+			kt_look(object, BL_BIRD);
+		if (--t->stay == 0u || (int16_t)OBJECT(object)->screen_x > 0x1C0 || (int16_t)OBJECT(object)->screen_x < 0x40)
+			kt_gone(object, t);
+		break;
+	default:
+		butte_bob(object, t);
+		break;
+	}
 }
 
 /* Krustyland's closing scene, as there (its stage_2_closing_scene: story scripts 2C to 2F, 44 to 4B and 68 to 6A,
@@ -10644,8 +11610,8 @@ static void foot_arrivals(void)
 		if (x_step != 0)
 			heading = x_step > 0 ? 1 : -1;
 	}
-	if (mod_simpsons_camera_x() >= (mod_forest() || mod_cemetery() || mod_moes() ? mod_simpsons_camera_most() : mod_krustyland() ? 0x74F
-		: 1359) - 8)
+	if (mod_simpsons_camera_x() >= (mod_forest() || mod_cemetery() || mod_moes() || mod_butte() ? mod_simpsons_camera_most()
+		: mod_krustyland() ? 0x74F : 1359) - 8)
 		boss_part = true;
 	if (mod_simpsons_controls_cut() || boss_part)
 		return;
@@ -10676,6 +11642,8 @@ static void foot_arrivals(void)
 	OBJECT(object)->colour = 0xFFu;
 	OBJECT(object)->x = (uint32_t)((spawn_x & ~0xFFu) + (uint32_t)((screen_x - 0x1A0) * 256));
 	OBJECT(object)->y = (uint32_t)((spawn_y & ~0xFFu) + (uint32_t)(((int16_t)OBJECT(SEAT_OBJECT(player))->screen_y - 0x100) * 256));
+	if (mod_butte())        /* (as high as the player's floor: Springfield Butte's strip across its river) */
+		OBJECT(object)->height = (uint16_t)(OBJECT(SEAT_OBJECT(player))->floor_height << 8);
 	if (getenv("TMNT_GOONS_LOG"))
 		fprintf(stderr, "foot %u frame %llu: a Foot soldier of kind %02x arrives beside the stage's own\n",
 			(unsigned)((object - OBJECT_ADDRESS(0)) / 0x50u), (unsigned long long)tmnt_board.frame, OBJECT(object)->kind);
@@ -13137,6 +14105,59 @@ static void cemetery_boss_frame(void)
 			}
 }
 
+/* Springfield Butte's tune goes on to its next part at each of eight places the screen comes to (that game's
+   stage_5_scroll, stage_5_scroll_parts 027948: the camera's x, and the sound command for the part, 7F01 to 7F07, then
+   7F00) */
+/* Springfield Butte's river's colours going round (its start's palette effect 0F, stage6.bin's 'SHD2'), its colours
+   as they are meanwhile (level 5); started with the stage */
+/* Springfield Butte's enemies on its floor (its strip across the river is a raised floor they fight on:
+   system/mod_simpsons_stage.c, mod_simpsons_lift) */
+static void butte_floor(void)
+{
+	if (!mod_butte())
+		return;
+	for (uint32_t object = OBJECT_ADDRESS(4); object < OBJECT_ADDRESS(40); object += 0x50u)
+		mod_simpsons_lift(object, (OBJECT(object)->flags & 1u) != 0u && OBJECT(object)->routine != 0u
+			&& ((OBJECT(object)->kind & 0x7Fu) == GOON_KIND ? goon_of(object)->hat == 0u && goon_of(object)->type != 75u  /* (its
+				                                                                   bear goes about its arena by its own code) */
+				&& (!animal(goon_of(object)->type) || obstacle(goon_of(object)->type))         /* (and its things to throw) */
+				: foot_kind(object, false)));
+}
+
+static void butte_colours(void)
+{
+	if (!mod_butte())
+		return;
+	if (!mod_boss_effect_on(MOD_BUTTE_WATER))
+		mod_boss_effect(MOD_BUTTE_WATER);       /* (the river's: its stage_5_begin's palette request 0F; again after
+		                                           the stage's load puts the colours back) */
+	mod_boss_shade(5u);
+}
+
+static void butte_music_parts(void)
+{
+	static const uint16_t k_parts[8][2] = { { 0x370, 0x7F01 }, { 0x3C5, 0x7F02 }, { 0x41A, 0x7F03 }, { 0x470, 0x7F04 },
+		{ 0x4B0, 0x7F05 }, { 0x500, 0x7F06 }, { 0x550, 0x7F07 }, { 0x5A0, 0x7F00 } };
+	static unsigned next;
+
+	if (!mod_butte())
+	{
+		next = 0u;
+		return;
+	}
+	if (mod_simpsons_camera_x() < 0x100)
+		next = 0u;
+	while (next < 8u && mod_simpsons_camera_x() >= k_parts[next][0])
+	{
+		if (!getenv("TMNT_GOONS_NO_TUNE"))
+			effect(k_parts[next][1], 0u);
+		if (getenv("TMNT_STAGE_LOG"))
+			fprintf(stderr, "simpsons stage: frame %llu Springfield Butte's tune goes on to its part %04X\n",
+				(unsigned long long)tmnt_board.frame, k_parts[next][1]);
+		next++;
+	}
+}
+
 /* each frame of the stage (objects/spawns.c): its start (its tune), its floor, its list (the stage engine's), its
    boss once the screen is at its end, and its closing scene */
 /* A pause of more than 60 frames in the stage's frames is its start (a new game's, the next stage's), but for a
@@ -13173,7 +14194,7 @@ void mod_springfield_spawns(void)
 		mod_stage_picture(0, 0);
 		memset(&g_ride, 0, sizeof(g_ride));
 		if (!getenv("TMNT_GOONS_NO_TUNE"))
-			mod_music(mod_moes() ? 0x8500u : mod_cemetery() ? 0x9600u : mod_forest() ? 0x8400u : mod_krustyland() ? 0x8200u
+			mod_music(mod_butte() ? 0x8600u : mod_moes() ? 0x8500u : mod_cemetery() ? 0x9600u : mod_forest() ? 0x8400u : mod_krustyland() ? 0x8200u
 				: 0x8100u);    /* (each
 			                                   stage's tune: its stage_music_lists; the cemetery's first, then its ride's) */
 	}
@@ -13191,12 +14212,16 @@ void mod_springfield_spawns(void)
 	if (mod_krustyland())
 		teacup_ride_frame();
 	mod_simpsons_stage_end(!getenv("TMNT_NO_BOSS") && !mod_forest());      /* (its end: when its boss is gone; the
-	                                                                           forest has none) */
+	                                                         forest has none) */
+	butte_music_parts();
+	butte_colours();
+	butte_floor();
 	if (mod_krustyland())
 		krusty_balloon_put();
 	cemetery_boss_frame();
 	cemetery_things_frame();
 	moes_boss_frame();
+	butte_boss_frame();
 	/* (the boss, once the screen is at the stage's end and there is room: his tune and his entrance) */
 	if (!mod_simpsons_full() && !g_spring_boss && mod_simpsons_camera_x() >= 1359 - 8 && !getenv("TMNT_NO_BOSS")
 		&& mod_stage_chosen() == 1u)
@@ -13342,6 +14367,11 @@ uint32_t mod_goon_run(uint32_t object)
 		   into its contacts, which its moves stop at) */
 		enemy_collide_with_objects(object);
 		enemy_floor_contacts(object, &right, &left, &up, &down);
+		if (mod_butte())                /* (its floor's walls alone: Springfield Butte's ledges it steps up and down) */
+		{
+			mod_simpsons_enemy_contacts(object);
+			right = left = up = down = 0u;
+		}
 		/* (the floor's map has no edge at the screen's foot, which a Foot soldier's moves do not take it past: it
 		   does not go down past it; nor, keeping away from its target, past the screen's sides) */
 		if ((int16_t)OBJECT(object)->screen_y < 0x10)
@@ -13425,6 +14455,8 @@ uint32_t mod_goon_run(uint32_t object)
 			gang_hit(object, g);
 		else if (g->type == 68u)
 			fb_hit(object, g);
+		else if (g->type == 75u)
+			bear_hit(object, g);
 		else
 			hit(object, g);
 		break;
@@ -13463,6 +14495,9 @@ uint32_t mod_goon_run(uint32_t object)
 		break;
 	case GANGSTER:
 		gang(object, g);
+		break;
+	case BEAR:
+		bear(object, g);
 		break;
 	case FOOTBALL:
 		football_player(object, g);

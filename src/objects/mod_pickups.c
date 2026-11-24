@@ -138,7 +138,14 @@ static uint32_t start(uint32_t at, unsigned what, unsigned routine)
 	OBJECT(object)->screen_x = OBJECT(at)->screen_x;        /* (until the engine works them out, the next frame) */
 	OBJECT(object)->screen_y = OBJECT(at)->screen_y;
 	OBJECT(object)->floor_height = OBJECT(at)->floor_height;
-	OBJECT(object)->height = (uint16_t)((uint16_t)OBJECT(at)->floor_height << 8);
+	if (mod_butte())        /* (Springfield Butte's: the raised floor under it, an enemy knocked down there being at 0) */
+	{
+		const int cell = mod_simpsons_floor_under(object);
+
+		if (cell > 0 && cell != 0xFF && 8 * cell > OBJECT(object)->floor_height)
+			OBJECT(object)->floor_height = (uint8_t)(8 * cell);
+	}
+	OBJECT(object)->height = (uint16_t)((uint16_t)OBJECT(object)->floor_height << 8);
 	p = pickup_of(object);
 	memset(p, 0, sizeof(*p));
 	p->what = (uint8_t)what;
@@ -179,6 +186,9 @@ static void food_jumps_out(uint32_t object, int which)
 	if (is_seat_object(hitter) && (int16_t)OBJECT(hitter)->screen_x > (int16_t)OBJECT(object)->screen_x)
 		OBJECT(made)->x_speed = (int16_t)-OBJECT(made)->x_speed;
 	pickup_of(made)->bounces = 3u;
+	if (logging())
+		fprintf(stderr, "pickup %u frame %llu: food %u jumps out of object %u\n", (unsigned)((made - OBJECT_ADDRESS(0)) / 0x50u),
+			(unsigned long long)tmnt_board.frame, pickup_of(made)->what, (unsigned)((object - OBJECT_ADDRESS(0)) / 0x50u));
 }
 
 void mod_food_jumps_out(uint32_t object)
@@ -471,6 +481,30 @@ static uint32_t set_of(unsigned player, unsigned weapon)
 	return mod_pickups_block() + MOD_PICKUPS_SETS + MOD_PICKUPS_SET * (MOD_HELD_KINDS * (mod_player_character[player & 7u] & 3u) + (weapon - 6u));
 }
 
+
+/* MOD: an extra character standing or walking that walks into a thing that trips it (Springfield Butte's gorge rocks:
+   that game's pose blow, its state 2A) shows its pose of it, 32 frames, as its taking of a thing is shown, and says
+   so (its voice 28) */
+void mod_stumble(unsigned player)
+{
+	const uint32_t turtle = SEAT_OBJECT(player & 7u);
+	uint32_t ignored = 0, ignored_2 = 0, ignored_3 = 0;
+
+	player &= 7u;
+	if (mod_pickups_block() == 0u || mod_player_character[player] < 4u || OBJECT(turtle)->routine > 1u
+		|| (OBJECT(turtle)->contacts & 1u) == 0u)
+		return;
+	mod_show_next(player, DATA32(mod_pickups_block() + MOD_PICKUPS_STUMBLE + 4u * (mod_player_character[player] & 3u)));
+	g_taking[player] = 1u;
+	OBJECT(turtle)->x_speed = 0;
+	OBJECT(turtle)->y_speed = 0;
+	OBJECT(turtle)->flags &= (uint8_t)~0xCu;
+	OBJECT(turtle)->turtle.combo_step = 0u;
+	turtle_set_state(0x300u, turtle, &ignored, &ignored_2, &ignored_3);
+	mod_voice(player, MOD_VOICE_DEFEATED);
+	if (logging())
+		fprintf(stderr, "pickup frame %llu: player %u trips\n", (unsigned long long)tmnt_board.frame, player);
+}
 
 /* The player's attack starts (turtle_set_state): the weapon in its hand is used once, and the slingshot shoots when
    its animation comes to its shot */
@@ -796,7 +830,8 @@ uint32_t mod_pickup_run(uint32_t object)
 			OBJECT(object)->x += 0x100u;
 		else if (OBJECT(object)->screen_x >= 0x168u && (OBJECT(object)->flags & 0x20u) == 0u)
 			OBJECT(object)->x -= 0x100u;
-		if ((OBJECT(object)->flags & 0x20u) != 0u)      /* (left behind off the screen) */
+		if ((OBJECT(object)->flags & 0x20u) != 0u      /* (left behind off the screen; or on Springfield Butte, come down */
+			|| (mod_butte() && mod_simpsons_floor_under(object) == 0xFF))  /* where its floor is a wall: in the river) */
 			remove_object(object);
 		else if (p->timer != 0u && --p->timer == 0u)
 		{

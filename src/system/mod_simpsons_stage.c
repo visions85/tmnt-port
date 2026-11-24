@@ -645,6 +645,8 @@ static void run_event(void)
 				{
 					const uint32_t made = mod_springfield_put(spawn[6], screen_x, depth < 0x10 ? 0x10 : depth, spawn[4], spawn[7]);
 
+					if (made && spawn[4] == 0u)
+						mod_simpsons_stand(made);       /* (on its floor) */
 					note_made(made, 0u);
 					if (log_on())
 						fprintf(stderr, "simpsons stage: frame %llu its wave %u puts in type %u\n", (unsigned long long)tmnt_board.frame,
@@ -934,6 +936,148 @@ static int cell_at(int32_t x, int32_t y)
 	return floor < 0 ? 0 : floor;
 }
 
+/* an enemy's place as a player's (its x and y on the screen, in 256ths: the turtle game puts an enemy at the spawns'
+   scroll plus its place less 1A0 across and 100 in depth, objects/spawns.c) */
+static int enemy_cell(uint32_t object)
+{
+	return cell_at((int32_t)(OBJECT(object)->x - (spawn_x & ~0xFFu)) + (0x1A0 << 8),
+		(int32_t)(OBJECT(object)->y - (spawn_y & ~0xFFu)) + (0x100 << 8));
+}
+
+/* the floor's cell under an enemy or a thing of the stage's (FF a wall, else its height in eights; -1 with no stage
+   engine) */
+int mod_simpsons_floor_under(uint32_t object)
+{
+	return g_cam.on && mod_springfield() ? enemy_cell(object) : -1;
+}
+
+/* Springfield Butte's enemies' contacts from its floor, in place of the turtle game's floor map's (where a raised
+   floor's foot is a wall): only its walls stop them, 8 ahead of them across and 4 in depth (8 to the right, 10 to
+   the left, 2 behind, 4 in front); its ledges they step up and down (mod_simpsons_lift) */
+void mod_simpsons_enemy_contacts(uint32_t object)
+{
+	static const struct { int dx, dy; uint8_t bit; } k_sides[4] = { { 8, 0, 8u }, { -8, 0, 0x10u }, { 0, 4, 2u }, { 0, -4, 4u } };
+	const uint32_t x = OBJECT(object)->x, y = OBJECT(object)->y;
+
+	if (!g_cam.on || !mod_springfield())
+		return;
+	OBJECT(object)->contacts &= (uint8_t)~0x1Eu;
+	for (unsigned side = 0; side < 4u; side++)
+	{
+		OBJECT(object)->x = x + (uint32_t)(k_sides[side].dx << 8);
+		OBJECT(object)->y = y + (uint32_t)(k_sides[side].dy << 8);
+		if (enemy_cell(object) == 0xFF)
+			OBJECT(object)->contacts |= k_sides[side].bit;
+	}
+	OBJECT(object)->x = x;
+	OBJECT(object)->y = y;
+}
+
+/* (a player's or an enemy's) */
+static int place_cell(uint32_t object, bool enemy)
+{
+	return enemy ? enemy_cell(object) : cell_at((int32_t)OBJECT(object)->x, (int32_t)OBJECT(object)->y);
+}
+
+/* An enemy put on the stage stands on its floor, as that game's do: on a raised floor (Springfield Butte's strip
+   across its river) as high as it is; put where the floor is a wall (the river), at the nearest floor of its column
+   in depth, the nearer of in front and behind */
+static void stand(uint32_t object, bool enemy)
+{
+	int cell;
+
+	if (!g_cam.on || !mod_springfield())
+		return;
+	cell = place_cell(object, enemy);
+	for (int step = 1; cell == 0xFF && step <= 16; step++)
+		for (int way = -1; way <= 1; way += 2)
+		{
+			const uint32_t y = OBJECT(object)->y;
+			int there;
+
+			OBJECT(object)->y = (uint32_t)((int32_t)y + way * step * (8 << 8));
+			there = place_cell(object, enemy);
+			if (there == 0xFF)
+				OBJECT(object)->y = y;
+			else
+			{
+				cell = there;
+				break;
+			}
+		}
+	if (cell == 0xFF || cell == 0)
+		return;
+	OBJECT(object)->height = (uint16_t)((8 * cell) << 8);
+	OBJECT(object)->floor_height = (uint8_t)(8 * cell);
+}
+
+void mod_simpsons_stand(uint32_t object)
+{
+	stand(object, true);
+}
+
+/* Each frame, an enemy on Springfield Butte's floor (objects/mod_goon.c, butte_floor), which the turtle game's floor
+   map does not keep it on: one standing that comes over a ledge's other floor jumps onto it or hops down to it, as
+   that game's enemies climb and hop (enemies/enemy_climbing.c: up at its climb_speeds by the steps, 8 pixels each,
+   it climbs; a hop down at 6 a frame; under a gravity of 0x60, falling at most 8 a frame); one over a raised floor
+   that stood on it (the turtle game's knock down lands a thing at 0) or is as high as it (put there, or come down
+   onto it) stands on it; one inside a wall (the river, thrown there) steps out onto the nearest floor. 'on': whether
+   its object is in use (else what it stood on is forgotten). */
+void mod_simpsons_lift(uint32_t object, bool on)
+{
+	static const uint8_t k_climb_speeds[16] = { 0x00, 0x90, 0x7A, 0x7C, 0x7E, 0x80, 0x82, 0x84, 0x86, 0x88, 0x8A, 0x8C,
+		0x8E, 0x90, 0x92, 0x94 };
+	static struct { uint8_t stood, target, last; bool hopping; int16_t speed; } k[64];
+	const unsigned n = ((object - OBJECT_ADDRESS(0)) / 0x50u) & 63u;
+	int cell;
+
+	if (!on || !g_cam.on || !mod_springfield())
+	{
+		k[n].stood = 0u;
+		k[n].hopping = false;
+		return;
+	}
+	if (k[n].hopping && OBJECT(object)->height_whole == k[n].last)         /* (its jump or hop: an arc to its floor) */
+	{
+		int height = (int)OBJECT(object)->height + k[n].speed;
+
+		k[n].speed = (int16_t)(k[n].speed - 0x60 < -0x800 ? -0x800 : k[n].speed - 0x60);
+		if (k[n].speed < 0 && height <= (int)k[n].target << 8)
+		{
+			height = (int)k[n].target << 8;
+			k[n].hopping = false;
+		}
+		OBJECT(object)->height = (uint16_t)(height > 0 ? height : 0);
+		OBJECT(object)->floor_height = OBJECT(object)->height_whole;
+		k[n].last = OBJECT(object)->height_whole;
+		k[n].stood = OBJECT(object)->floor_height;
+		return;
+	}
+	k[n].hopping = false;
+	cell = enemy_cell(object);
+	if (cell == 0xFF)
+	{
+		if (OBJECT(object)->height_whole == OBJECT(object)->floor_height)
+			stand(object, true);
+	}
+	else if (OBJECT(object)->floor_height < 8 * cell && (k[n].stood >= 8 * cell || OBJECT(object)->height_whole >= 8 * cell))
+	{
+		OBJECT(object)->floor_height = (uint8_t)(8 * cell);
+		if (OBJECT(object)->height_whole < OBJECT(object)->floor_height)
+			OBJECT(object)->height = (uint16_t)(OBJECT(object)->floor_height << 8);
+	}
+	else if (OBJECT(object)->floor_height != 8 * cell && OBJECT(object)->height_whole == OBJECT(object)->floor_height)
+	{
+		const int steps = cell - OBJECT(object)->floor_height / 8;
+
+		k[n].speed = (int16_t)(steps > 0 ? k_climb_speeds[steps < 15 ? steps : 15] << 4 : 0x600);
+		k[n].target = (uint8_t)(8 * cell);
+		k[n].hopping = true;
+		k[n].last = OBJECT(object)->height_whole;
+	}
+	k[n].stood = OBJECT(object)->floor_height;
+}
+
 /* Before the turtle game collides a player with the floor map (which, as that game's does not, finds its walls in
    the cells beside its floor's, whether it is up in the air or not): the bases of the raised floors it is as high as
    are open to it, so that a jump carries it over them; after, walls again (mod_simpsons_floor_rule). */
@@ -961,10 +1105,44 @@ void mod_simpsons_floor_rule(uint32_t object)
 	now = cell_at((int32_t)OBJECT(object)->x, (int32_t)OBJECT(object)->y);
 	was = cell_at(before_x, before_y);
 	below = g_cam.player_height[seat] >> 8;         /* (how high it was) */
+	/* (Springfield Butte's, for now: lower than the floor it was on, the turtle game's knock down landing it at 0, it
+	   is on that floor still) */
+	if (mod_butte() && was != 0xFF && 8 * was > below)
+		below = 8 * was;
+	if (mod_butte() && (now == 0xFF || 8 * now > below) && !(was == 0xFF || 8 * was > below))
+	{
+		/* (as that game's player_check_motion: the move across alone, else the move up or down alone, so that one
+		   walking against a wall at a slant slides along it; for now on Springfield Butte, whose ledges and river
+		   banks are walls at a slant) */
+		const int across = cell_at((int32_t)OBJECT(object)->x, before_y), along = cell_at(before_x, (int32_t)OBJECT(object)->y);
+		const unsigned stick = PLAYER_INPUT(turtle_inputs_ADDRESS + (seat >= 4u ? SEAT_BANK : 0u) + (seat & 3u))->bits & 0xFu;
+
+		/* (up or down only as the stick pushes it: not the turtle game's own nudge off a wall, which is in depth) */
+		if ((int32_t)OBJECT(object)->x != before_x && across != 0xFF && 8 * across <= below)
+		{
+			OBJECT(object)->contacts |= (uint8_t)((int32_t)OBJECT(object)->y > before_y ? 2u : 4u);
+			OBJECT(object)->y = (uint32_t)before_y;
+			now = across;
+		}
+		else if ((int32_t)OBJECT(object)->y != before_y && (stick & 0xCu) != 0u && along != 0xFF && 8 * along <= below)
+		{
+			OBJECT(object)->contacts |= (uint8_t)((int32_t)OBJECT(object)->x > before_x ? 8u : 0x10u);
+			OBJECT(object)->x = (uint32_t)before_x;
+			now = along;
+		}
+	}
 	if (now == 0xFF || 8 * now > below)
 	{
-		if (was == 0xFF || 8 * was > below)     /* (where it was is no better: as it is) */
+		if (was == 0xFF || 8 * was > below)     /* (where it was is no better: as it is; inside a wall, where the
+		                                           screen's side has pushed it, out onto the nearest floor) */
+		{
+			if (mod_butte() && was == 0xFF && now == 0xFF && !mod_simpsons_controls_cut() && OBJECT(object)->height_whole == OBJECT(object)->floor_height)
+			{
+				stand(object, false);
+				OBJECT(object)->floor_height = (uint8_t)(OBJECT(object)->height >> 8);
+			}
 			return;
+		}
 		/* (the wall it walked into, as the turtle game's contacts have one: 8 to the right, 10 to the left, 2 behind,
 		   4 in front; one standing still stands on its floor, not off a ledge, which the turtle game takes a cell
 		   of no floor beside it for, so it can jump) */

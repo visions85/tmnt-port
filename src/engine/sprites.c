@@ -221,7 +221,9 @@ uint32_t CONSOLE_ORIGINAL(draw_sprites)(uint32_t object)
 						if ((int8_t)colour < 0 || SPRITE(sprite)->colour == 0xFu)
 							io_write8(sprite_place + 3u, SPRITE(sprite)->colour);
 						else
-							io_write8(sprite_place + 3u, object_colour | (SPRITE(sprite)->colour & 0xF0u));    /* MOD: bits 5 and 6, the extra bank */
+							io_write8(sprite_place + 3u, (object_colour & 0x9Fu) | (SPRITE(sprite)->colour & 0xF0u));    /* MOD: bits 5 and
+							   6, the extra bank, the frame's own: the board does not use them, and the game's own objects' colours
+							   have them now and then (a kind 70's 4A) */
 						left |= (uint16_t)((mod_zoom >> 2) << 10);      /* MOD: the chip's zoom bits (runtime/src/video.c, draw_zoomed) */
 						bottom |= (uint16_t)(((mod_zoom & 3) << 10)
 							| ((mod_piece ? (mod_down ? 8 : 0) | (1 + (mod_count == 4 ? 2 + mod_index : mod_index)) : 0) << 12));

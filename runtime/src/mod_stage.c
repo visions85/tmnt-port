@@ -19,7 +19,7 @@
 
 /* the other game's stages: 0 its first, Springfield (stage.bin), 1 its second, Krustyland (stage2.bin), 2 its third's
    first part, the forest (stage3.bin), 3 its third's second, the cemetery (stage4.bin) */
-#define STAGE_FILES 5u
+#define STAGE_FILES 6u
 static uint8_t *g_files[STAGE_FILES];
 static mod_stage_view g_views[STAGE_FILES];
 #define g_file g_files[0]
@@ -208,6 +208,16 @@ void mod_boss_effect(unsigned which)
 	shade_start(job < SHADE_JOBS ? job : free_job, number);
 }
 
+/* whether one of those effects is running (one that goes round for ever, until a reset) */
+bool mod_boss_effect_on(unsigned which)
+{
+	shade_of_stage();
+	for (unsigned job = 1; job < SHADE_JOBS; job++)
+		if (g_shade.job[job].effect == (int)(6u + which))
+			return true;
+	return false;
+}
+
 /* each frame of the boss's: his colours' level (a new one starts its effect in the first job), and a frame of
    every job */
 void mod_boss_shade(unsigned level)
@@ -369,9 +379,9 @@ void mod_stage_load(const char *folder)
 }
 
 /* The stage the players chose before the game started (system/mod_select.c): 0 the turtle game's own stages, 1 the
-   other game's first, Springfield's downtown, 2 its second, Krustyland, 3 its third's forest, 4 its cemetery and 5 its
-   fourth, Moe's Tavern (the choices offer the third from its forest). TMNT_STAGE=1 to 5 chooses one from the start,
-   for tests. Only the stages
+   other game's first, Springfield's downtown, 2 its second, Krustyland, 3 its third's forest, 4 its cemetery, 5 its
+   fourth, Moe's Tavern, and 6 its fifth, Springfield Butte. TMNT_STAGE=1 to 6 chooses one from the start, for
+   tests. Only the stages
    whose data is there can be chosen: the count, the turtles' and those loaded */
 static int g_chosen = -1;
 

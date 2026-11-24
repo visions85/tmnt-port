@@ -83,7 +83,7 @@ uint32_t mod_seat_marker(unsigned seat);    /* (players 5 to 8's markers' animat
 uint32_t mod_profile_count(void);
 uint32_t mod_profile(uint32_t number, uint32_t what);
 uint32_t mod_profile_forced(uint32_t number);
-#define MOD_GOON_TYPES 69u      /* (the types of the other game's enemies: mod_goon_block_of) */
+#define MOD_GOON_TYPES 76u      /* (the types of the other game's enemies: mod_goon_block_of) */
 uint32_t mod_goon_block(void);
 uint32_t mod_goon_block_of(unsigned type);      /* (0 the goon, 1 the goon with a hat, 2 an umbrella, 3 a shovel, 4 bombs, 5 to 8 the fat goons, 9 the zombie,
                                                    10 the lumberjack, 11 the gorilla, 12 the rabbit, 13 to 15 the ninjas, 16 the zombie that
@@ -105,7 +105,7 @@ void mod_set_held_by_goon(uint32_t player, int held);
 /* the things to pick up: their block of data.bin (mod/tools/build_simpsons.py, pickups_block), where in it the
    weapons, the characters' sets with them and the foods are, and the weapon a player has in hand */
 enum { MOD_PICKUPS_PELLET = 20, MOD_PICKUPS_HEIGHTS = 24, MOD_PICKUPS_WEAPONS = 40, MOD_PICKUPS_SETS = 120, MOD_PICKUPS_SET = 16,
-	MOD_PICKUPS_TAKING = 440, MOD_PICKUPS_FOODS = 456 };
+	MOD_PICKUPS_TAKING = 440, MOD_PICKUPS_STUMBLE = 456, MOD_PICKUPS_FOODS = 472 };
 /* (a thing held is one of five: the three weapons, 6 to 8; 9, an animal carried over the head; 10, a thing of a
    scene's carried the same way: objects/mod_goon.c) */
 #define MOD_HELD_ANIMAL 9u
@@ -220,6 +220,7 @@ int mod_krustyland(void);               /* (... as its second, Krustyland) */
 int mod_forest(void);                   /* (... as its third's first part, the forest) */
 int mod_cemetery(void);                 /* (... and its second, the cemetery) */
 int mod_moes(void);                     /* (... its fourth stage, Moe's Tavern) */
+int mod_butte(void);                    /* (... its fifth, Springfield Butte) */
 void mod_springfield_jump_in_start(uint32_t object);
 void mod_springfield_jump_in(void);
 void mod_turtle_arrivals(int list_through);
@@ -241,12 +242,18 @@ void mod_stage_layer_offset(int which, int dx, int dy);
 void mod_stage_cemetery_floor(int on);
 void mod_stage_moes_floor(int on, int column, int row);    /* (Moe's Tavern's booths' floor laid, or as it was) */                   /* (the cemetery's elevator stopped: its floor joined to the corridor's) */    /* (a layer drawn so far from the camera's place) */                       /* (the screen lit white so many frames: the forest's lightning) */                         /* (... everything that much darker, 0 to 31) */         /* (Krustyland's stage broken open after its boss, or as it was: mod_stage.c) */
 void mod_boss_effect(unsigned which);
+_Bool mod_boss_effect_on(unsigned which);
+void mod_simpsons_stand(uint32_t object);
+void mod_simpsons_lift(uint32_t object, _Bool on);
+int mod_simpsons_floor_under(uint32_t object);
+void mod_simpsons_enemy_contacts(uint32_t object);
 /* (the other palette effects the boss's program asks for: mod/tools/build_stage.py, BOSS_EFFECTS) */
 enum { MOD_BOSS_HIT, MOD_BOSS_POSE, MOD_BOSS_LIGHTS_DOWN_A, MOD_BOSS_LIGHTS_DOWN_B, MOD_BOSS_LIGHTS_UP_B, MOD_BOSS_RIG,
 	MOD_BOSS_LIGHTS_UP_A };
 /* ... Krustyland's boss's (the Krusty balloon's, in stage2.bin): hit, and the backdrop's three as he rises into view */
 enum { MOD_BALLOON_HIT, MOD_BALLOON_RISE_A, MOD_BALLOON_RISE_B, MOD_BALLOON_RISE_C };
 enum { MOD_FOOTBALL_HIT };      /* (Moe's Tavern's boss's: mod/tools/build_stage.py, FOOTBALL_EFFECTS) */
+enum { MOD_BUTTE_HIT, MOD_BUTTE_WATER };        /* (Springfield Butte's: BUTTE_EFFECTS) */
 unsigned mod_enemies_about(void);
 void mod_food_jumps_out(uint32_t object);
 void mod_food_jumps_out_as(uint32_t object, unsigned which);
@@ -267,6 +274,7 @@ void mod_lose_weapon(uint32_t player);
 unsigned mod_weapon_used(uint32_t player);
 unsigned mod_weapon_uses(uint32_t player);
 void mod_show_next(uint32_t player, uint32_t animation);
+void mod_stumble(unsigned player);
 void mod_voice_skip(unsigned player);
 /* their voices (runtime/src/mod_sound.c): MOD_VOICES a character */
 enum { MOD_VOICE_ATTACK, MOD_VOICE_HURT, MOD_VOICE_DEFEATED, MOD_VOICE_SCREAM, MOD_VOICE_STUNNED, MOD_VOICE_EATING,

@@ -852,8 +852,8 @@ uint32_t draw_sprites(uint32_t object)
 							bottom |= 0x200u;
 						colour = OBJECT(object)->colour;
 						colour = (int8_t)colour < 0 || SPRITE(sprite)->colour == 0xFu ? SPRITE(sprite)->colour
-							: (uint8_t)(colour | (SPRITE(sprite)->colour & 0xF0u));    /* (MOD: bits 5 and 6, the
-							                                                             extra bank) */
+							: (uint8_t)((colour & 0x9Fu) | (SPRITE(sprite)->colour & 0xF0u));    /* (MOD: bits 5 and 6, the
+							                                                             extra bank, the frame's own, never the object's) */
 						if (!piece_bank_lent(object, colour) || mostly_on_board(left, SPRITE_SIZE(size)->width))
 						{
 							const uint32_t index = (sprite_place - SPRITE_RAM) / 8u;
