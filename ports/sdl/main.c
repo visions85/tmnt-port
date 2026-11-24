@@ -1527,7 +1527,7 @@ static void save_settings(void)
 		console_wide_names[settings->wide], settings->vsync, settings->volume, settings->fps,
 		console_press_start_names[settings->press_start], settings->region, settings->coins, settings->dsw[0],
 		settings->dsw[1], settings->dsw[2], settings->name);
-	fprintf(output, "mod_stage=%d\ncross_game_enemies=%d\nmod_hud=%s\n", settings->mod_stage, settings->cross_enemies,
+	fprintf(output, "mod_game=%d\ncross_game_enemies=%d\nmod_hud=%s\n", settings->mod_game, settings->cross_enemies,
 		settings->minimal_hud ? "minimal" : "full");    /* MOD */
 	fclose(output);
 }
@@ -1558,8 +1558,11 @@ static void load_settings(void)
 			settings->fps = number != 0;
 		else if (sscanf(line, "coins=%d", &number) == 1)
 			settings->coins = number != 0;
-		else if (sscanf(line, "mod_stage=%d", &number) == 1 && number >= 0 && number <= 3)    /* MOD */
-			settings->mod_stage = number;
+		else if (sscanf(line, "mod_game=%d", &number) == 1 && number >= 0 && number <= 1)     /* MOD */
+			settings->mod_game = number;
+		else if (sscanf(line, "mod_stage=%d", &number) == 1)    /* MOD: (an earlier tmnt.ini's stage: one of the
+			                                                   other game's, its game) */
+			settings->mod_game = number > 0;
 		else if (sscanf(line, "cross_game_enemies=%d", &number) == 1)
 			settings->cross_enemies = number != 0;
 		else if (sscanf(line, "mod_hud=%31s", text) == 1)

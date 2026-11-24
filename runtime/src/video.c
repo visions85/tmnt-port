@@ -1103,6 +1103,40 @@ static void draw_hud_seat(const mod_hud_data *hud, unsigned seat)
 		}
 }
 
+/* MOD: lines of text in the other game's font over the fixed layer (runtime/src/mod_hud.c, mod_text_line: its stages'
+   titles), each character a tile of its font in the panels' colours, where the fixed layer's cell would be */
+static void draw_text_lines(const mod_hud_data *hud)
+{
+	for (unsigned row = 0; hud && hud->font && row < MOD_TEXT_ROWS; row++)
+	{
+		unsigned column = 0, colour = 0;
+		const char *text = mod_text_of(row, &column, &colour);
+
+		for (int at = 0; text && text[at]; at++)
+		{
+			const int character = (unsigned char)text[at];
+			const int x = ((int)column + at) * 8 - 96 + g_band_dx, y = (int)row * 8;
+			unsigned tile;
+
+			if (character < 0x20 || character >= 0x80)
+				continue;
+			tile = (unsigned)hud->font[2 * (character - 0x20)] << 8 | hud->font[2 * (character - 0x20) + 1];
+			if (tile == 0xFFFFu || (int)tile >= hud->tiles)
+				continue;
+			for (int dy = 0; dy < 8; dy++)
+			{
+				const uint8_t *pens = hud->cells + 64 * tile + 8 * dy;
+
+				if (y + dy < CLIP_TOP || y + dy > CLIP_BOTTOM)
+					continue;
+				for (int dx = 0; dx < 8; dx++)
+					if (pens[dx] && x + dx >= CLIP_LEFT - g_left && x + dx <= CLIP_RIGHT + g_right)
+						g_bitmap[(y + dy) * BITMAP_WIDTH + BITMAP_LEFT + x + dx] = (uint16_t)(HUD_PEN + 16 * colour + (pens[dx] & 15));
+			}
+		}
+	}
+}
+
 /* MOD: the ranking of eight's labels (src/system/mod_ranking.c, mod_set_ranking_labels): "1P" to "8P" at the top of
    each seat's column of 40 pixels, the fixed layer's font in the seat's colours, as the compact row's labels have
    theirs (players 5 to 8 their markers': update_seat_colours) */
@@ -1368,6 +1402,8 @@ void tmnt_video_vblank_start(tmnt_frame *frame)
 			draw_compact_seat(mod_hud(), seat);
 		if (mod_ranking_labels())
 			draw_ranking_labels(mod_ranking_labels());    /* MOD */
+		if (!scene)
+			draw_text_lines(mod_hud());     /* MOD */
 		/* MOD: where a player's box shows its turtle's head (4 by 2 tiles of the fixed layer, from MOD_HEAD_TILE
 		   and the row under it), an extra character's icon in its place (take_tile leaves the head's tiles out) */
 		for (int seat = 0; seat < 4; seat++)

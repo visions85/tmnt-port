@@ -19,7 +19,7 @@
 
 /* the other game's stages: 0 its first, Springfield (stage.bin), 1 its second, Krustyland (stage2.bin), 2 its third's
    first part, the forest (stage3.bin), 3 its third's second, the cemetery (stage4.bin) */
-#define STAGE_FILES 4u
+#define STAGE_FILES 5u
 static uint8_t *g_files[STAGE_FILES];
 static mod_stage_view g_views[STAGE_FILES];
 #define g_file g_files[0]
@@ -369,8 +369,9 @@ void mod_stage_load(const char *folder)
 }
 
 /* The stage the players chose before the game started (system/mod_select.c): 0 the turtle game's own stages, 1 the
-   other game's first, Springfield's downtown, 2 its second, Krustyland, 3 its third's forest and 4 its cemetery (the
-   choices offer the third from its forest). TMNT_STAGE=1 to 4 chooses one from the start, for tests. Only the stages
+   other game's first, Springfield's downtown, 2 its second, Krustyland, 3 its third's forest, 4 its cemetery and 5 its
+   fourth, Moe's Tavern (the choices offer the third from its forest). TMNT_STAGE=1 to 5 chooses one from the start,
+   for tests. Only the stages
    whose data is there can be chosen: the count, the turtles' and those loaded */
 static int g_chosen = -1;
 
@@ -383,11 +384,24 @@ unsigned mod_stage_count(void)
 	return count;
 }
 
-/* the stages to choose from: the turtles', Springfield, Krustyland and the third stage from its forest (its
-   cemetery, its second part, comes after it; TMNT_STAGE=4 starts there, for tests) */
+/* the games to choose from: the turtles' stages, and the other game's, when its data is there, from its first,
+   Springfield (all of its stages one after another, then the turtles'; TMNT_STAGE=2 to 5 starts at a later one, for
+   tests) */
 unsigned mod_stage_choices(void)
 {
-	return mod_stage_count() > 4u ? 4u : mod_stage_count();
+	return mod_stage_count() > 1u ? 2u : 1u;
+}
+
+/* the stage a choice starts the games on: the turtles' (0) or the other game's first (1) */
+unsigned mod_stage_of_choice(unsigned choice)
+{
+	return choice != 0u && mod_stage_count() > 1u ? 1u : 0u;
+}
+
+/* ... and the choice a stage is: any of the other game's, its */
+unsigned mod_choice_of_stage(unsigned stage)
+{
+	return stage != 0u ? 1u : 0u;
 }
 
 unsigned mod_stage_chosen(void)
@@ -592,6 +606,45 @@ void mod_stage_cemetery_floor(int on)
 				*cell = g_cemetery_kept[column][row];
 		}
 	g_cemetery_laid = on != 0;
+}
+
+/* Moe's Tavern's booths' scenery come down at its end (that game's moes_street_scenery_dropper, 02C37E): its floor
+   map's 32 columns from 'column' on, 6 cells down from 'row', laid as the ground, but for the top cell of the first
+   two (no floor there); or, off, as they were (the stage's start) */
+#define MOES_FLOOR_COLUMNS      32
+#define MOES_FLOOR_ROWS         6
+static uint8_t g_moes_kept[MOES_FLOOR_COLUMNS][MOES_FLOOR_ROWS];
+static int g_moes_laid_column = -1, g_moes_laid_row;
+
+void mod_stage_moes_floor(int on, int column, int row)
+{
+	mod_stage_view *const view = &g_views[4];
+	uint8_t *floor = (uint8_t *)view->floor;
+
+	if (!floor || (on != 0) == (g_moes_laid_column >= 0))
+		return;
+	if (!on)
+	{
+		column = g_moes_laid_column;
+		row = g_moes_laid_row;
+	}
+	if (column < 0 || row < 0 || column + MOES_FLOOR_COLUMNS > view->floor_columns || row + MOES_FLOOR_ROWS > view->floor_rows)
+		return;
+	for (int at = 0; at < MOES_FLOOR_COLUMNS; at++)
+		for (int down = 0; down < MOES_FLOOR_ROWS; down++)
+		{
+			uint8_t *cell = &floor[(column + at) * view->floor_rows + row + down];
+
+			if (on)
+			{
+				g_moes_kept[at][down] = *cell;
+				*cell = at < 2 && down == 0 ? 0xFFu : 0u;
+			}
+			else
+				*cell = g_moes_kept[at][down];
+		}
+	g_moes_laid_column = on ? column : -1;
+	g_moes_laid_row = row;
 }
 
 int mod_stage_floor(int column, int row)

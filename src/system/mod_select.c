@@ -30,9 +30,10 @@ static uint64_t g_title_frame;          /* the frame the title last drew them */
 static uint8_t g_shown[SEATS];          /* the name under a player's box, plus one; 0 when there is none */
 static uint64_t g_frame = ~(uint64_t)0;
 
-/* The choice of a stage, before a game starts: a player who waits to come in picks with up and down between the
-   turtle game's own stages and the other game's (runtime/src/mod_stage.c); its name shows under the boxes' names,
-   in the middle of the screen, while nobody is in play. Once a game is on, it is that game's. */
+/* The choice of a game, before a game starts: a player who waits to come in picks with up and down between the
+   turtle game's own stages and the other game's, from its first (runtime/src/mod_stage.c); GAME and its name show
+   under the boxes' names, in the middle of the screen, while nobody is in play. Once a game is on, it is that
+   game's. */
 #define STAGE_ROW       (NAME_ROW + 2u)
 #define STAGE_COLUMN    23u             /* (the screen is 40 columns from column 13: 20 in the middle of it) */
 #define STAGE_LENGTH    20u
@@ -41,8 +42,8 @@ static uint64_t g_frame = ~(uint64_t)0;
 #define INPUT_UP        0x04u
 #define INPUT_DOWN      0x08u
 
-static const char k_stages[5][STAGE_LENGTH + 1] = { "STAGE  TURTLES", "STAGE  SPRINGFIELD", "STAGE  KRUSTYLAND",
-	"STAGE  CEMETERY", "STAGE  CEMETERY" };    /* (the third stage's two parts: its forest, its cemetery) */
+static const char k_stages[2][STAGE_LENGTH + 1] = { "GAME  TURTLES", "GAME  SIMPSONS" };     /* (the turtle game's
+	                                               letters: without the other game's font) */
 static uint8_t g_stage_shown;           /* the stage's name is on the screen, plus one */
 
 static bool g_eight;                    /* the choice's screen laid out for eight (its pictures, names and stage) */
@@ -58,20 +59,39 @@ static void eight_layout(void);
 static void eight_names(void);
 static void eight_pictures(void);
 
-static void draw_stage(const char *name)
+/* (the other game's name in its own font, after GAME: runtime/src/mod_hud.c, mod_text_line) */
+static const char *const k_stage_titles[2] = { NULL, "SIMPSONS" };
+#define STAGE_LABEL     "GAME  "
+
+/* the game chosen, centred in its 20 cells: the turtle game's letters, or, for the other game ('title') when that
+   game's font is there, GAME in the turtle game's and its name in that game's over cells left blank; none, the cells
+   blank */
+static void draw_stage(const char *name, const char *title)
 {
 	/* (with eight pictures, under their names: see eight_layout) */
-	uint32_t place = TILE_RAM + 2u * ((g_eight ? EIGHT_STAGE_ROW : STAGE_ROW) * 64u + STAGE_COLUMN);
-	const size_t length = name ? strlen(name) : 0;
-	const size_t before = (STAGE_LENGTH - length) / 2u;
+	const unsigned row = g_eight ? EIGHT_STAGE_ROW : STAGE_ROW;
+	const bool own_font = title && mod_hud() && mod_hud()->font;
+	char line[STAGE_LENGTH + 1];
+	uint32_t place = TILE_RAM + 2u * (row * 64u + STAGE_COLUMN);
+	size_t length, before;
 
+	if (own_font)           /* (the label, and blanks where the name goes) */
+		snprintf(line, sizeof(line), "%s%*s", STAGE_LABEL, (int)strlen(title), "");
+	else
+		snprintf(line, sizeof(line), "%s", name ? name : "");
+	length = strlen(line);
+	before = (STAGE_LENGTH - length) / 2u;
 	for (size_t at = 0; at < STAGE_LENGTH; at++, place += 2u)
 	{
-		const char character = at >= before && at < before + length ? name[at - before] : ' ';
+		const char character = at >= before && at < before + length ? line[at - before] : ' ';
 
 		io_write8(place, 0u);
 		io_write8(place + 1u, character == ' ' ? TEXT_SPACE : (uint8_t)(character - 0x30));
 	}
+	mod_text_line(STAGE_ROW, 0u, NULL, 0u);
+	mod_text_line(EIGHT_STAGE_ROW, 0u, NULL, 0u);
+	if (own_font)
+		mod_text_line(row, STAGE_COLUMN + (unsigned)before + (unsigned)strlen(STAGE_LABEL), title, 0u);
 }
 
 /* a seat's controls this frame and the frame before (players 5 to 8's in the second bank: system/mod_seats.c) */
@@ -377,7 +397,8 @@ void mod_choose_characters(void)
 	{
 		/* the stage: chosen by those who wait, while nobody plays */
 		bool choosing = false;
-		unsigned choice = mod_stage_chosen();
+		const unsigned was = mod_choice_of_stage(mod_stage_chosen());
+		unsigned choice = was;
 
 		if (players_in_play == 0u && mod_stage_choices() > 1u && !g_fixed)
 			for (unsigned player = 0; player < SEATS; player++)
@@ -393,14 +414,15 @@ void mod_choose_characters(void)
 				}
 		if (choosing)
 		{
-			if (choice != mod_stage_chosen())
-				mod_stage_choose(choice);
-			draw_stage(k_stages[choice]);           /* (each frame, as the names: the screen is drawn again under it) */
+			if (choice != was)      /* (a change of game: from its first stage; a later one chosen before kept) */
+				mod_stage_choose(mod_stage_of_choice(choice));
+			draw_stage(k_stages[choice], k_stage_titles[choice]);   /* (each frame, as the names: the screen is drawn
+			                                                           again under it) */
 			g_stage_shown = (uint8_t)(choice + 1u);
 		}
 		else if (g_stage_shown)
 		{
-			draw_stage(NULL);
+			draw_stage(NULL, NULL);
 			g_stage_shown = 0u;
 		}
 	}
@@ -756,7 +778,7 @@ static void eight_layout(void)
 			g_shown[seat] = 0u;
 		}
 		if (g_stage_shown)
-			draw_stage(NULL);
+			draw_stage(NULL, NULL);
 		g_eight = true;
 		return;
 	}
@@ -765,7 +787,7 @@ static void eight_layout(void)
 	for (unsigned row = 0; row < 2u; row++)
 		for (unsigned column = 12; column < 52u; column++)
 			io_write8(TILE_RAM + 2u * ((EIGHT_NAME_ROW + row) * 64u + column) + 1u, TEXT_SPACE);
-	draw_stage(NULL);
+	draw_stage(NULL, NULL);
 	g_eight = false;
 	if (on_coin_screen())
 	{

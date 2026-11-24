@@ -399,6 +399,21 @@ static void taken(uint32_t object, pickup *p, unsigned player)
 	OBJECT(object)->routine = TAKEN;
 }
 
+/* MOD: a thing lying where 'at' is, as one of the other game's stages has it in its list (Moe's Tavern's food and
+   slingshot: a food's number, or a weapon's, 64 to 66), 'up' above its floor; 0 when there was no free object */
+uint32_t mod_lay_thing(uint32_t at, unsigned what, unsigned up)
+{
+	uint32_t object;
+
+	if (mod_pickups_block() == 0u || (object = start(at, what, LYING)) == 0u)
+		return 0u;
+	OBJECT(object)->height = (uint16_t)(OBJECT(object)->height + (up << 8));
+	if (logging())
+		fprintf(stderr, "pickup %u frame %llu: thing %02x laid\n", (unsigned)((object - OBJECT_ADDRESS(0)) / 0x50u),
+			(unsigned long long)tmnt_board.frame, what);
+	return object;
+}
+
 /* A thing given to a player at once (Krustyland's people: the girl's hot dog, the eating man's cake, Milhouse's hammer:
    a food's number, or a weapon's, 64 to 66), 'up' above where 'at' stands: as if the player had touched it, it is
    theirs, and it shows going up with its balloon and is gone. 0 when there was no free object (nothing given) */

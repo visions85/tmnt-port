@@ -52,7 +52,7 @@ static struct
 	int first_slot;
 	uint8_t own_dsw[3];        /* this device's settings, back after the game */
 	int own_region, own_wide;
-	int own_mod_stage;          /* (MOD: OPTIONS > MOD's, back after the game) */
+	int own_mod_game;          /* (MOD: OPTIONS > MOD's, back after the game) */
 	bool own_cross_enemies;
 	char waiting[LAN_NAME_LENGTH + 1];
 } lan;
@@ -201,7 +201,7 @@ void console_lan_start(void)
 	settings[3] = (uint8_t)console_settings.region;
 	settings[4] = (uint8_t)console_settings.wide;
 	settings[5] = 0;    /* (the mode: Splinter Way's NORMAL) */
-	settings[6] = (uint8_t)console_settings.mod_stage;    /* MOD */
+	settings[6] = (uint8_t)console_settings.mod_game;    /* MOD */
 	settings[7] = console_settings.cross_enemies;
 	if (console_lan_can_start())
 		lan_start(lan.device, settings, sizeof(settings));
@@ -250,7 +250,7 @@ void console_lan_begin(void)
 	memcpy(lan.own_dsw, console_settings.dsw, sizeof(lan.own_dsw));
 	lan.own_region = console_settings.region;
 	lan.own_wide = console_settings.wide;
-	lan.own_mod_stage = console_settings.mod_stage;
+	lan.own_mod_game = console_settings.mod_game;
 	lan.own_cross_enemies = console_settings.cross_enemies;
 	for (unsigned seat = 0; seat < 8u; seat++)
 		mod_set_player_character(seat, seat & 3u);    /* (MOD: every device the same; LAN's players are turtles) */
@@ -261,7 +261,7 @@ void console_lan_begin(void)
 		console_settings.dsw[2] = lan.settings[2];
 		console_settings.region = lan.settings[3] < CONSOLE_REGIONS ? lan.settings[3] : 0;
 		console_settings.wide = lan.settings[4] < WIDE_KINDS ? lan.settings[4] : WIDE_OFF;
-		console_settings.mod_stage = lan.settings[6] <= 3 ? lan.settings[6] : 0;
+		console_settings.mod_game = lan.settings[6] <= 1 ? lan.settings[6] : 0;
 		console_settings.cross_enemies = lan.settings[7] != 0;
 	}
 	console_power_on(true);
@@ -277,7 +277,7 @@ static void end_game(const char *problem)
 	memcpy(console_settings.dsw, lan.own_dsw, sizeof(lan.own_dsw));
 	console_settings.region = lan.own_region;
 	console_settings.wide = lan.own_wide;
-	console_settings.mod_stage = lan.own_mod_stage;
+	console_settings.mod_game = lan.own_mod_game;
 	console_settings.cross_enemies = lan.own_cross_enemies;
 	console_mod_settings();
 	console_apply_dip_switches();    /* (onto the board and into the game's copies, which the boot took from the

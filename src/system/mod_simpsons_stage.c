@@ -215,6 +215,7 @@ void mod_simpsons_stage_start(void)
 	memset(&g_cam, 0, sizeof(g_cam));
 	memset(&g_ride, 0, sizeof(g_ride));
 	mod_stage_cemetery_floor(0);
+	mod_stage_moes_floor(0, 0, 0);  /* (Moe's Tavern's booths' floor as it was: objects/mod_goon.c) */
 	mod_stage_layer_offset(0, 0, 0);
 	mod_stage_layer_offset(1, 0, 0);
 	list_reset();

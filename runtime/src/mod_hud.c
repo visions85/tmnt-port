@@ -65,13 +65,40 @@ void mod_hud_load(const char *folder)
 		g_hud.pulse_steps = at[0];
 		g_hud.pulse_delay = at[1];
 		g_hud.pulse = at + 2;
+		at += 2 + 3 * MOD_HUD_COLOUR_ROWS * at[0];
 	}
+	if (at + 4 + 2 * 96 <= g_file + size && memcmp(at, "FNT1", 4) == 0)   /* (its font, when there) */
+		g_hud.font = at + 4;
 	return;
 bad:
 	if (file)
 		fclose(file);
 	free(g_file);
 	g_file = NULL;
+}
+
+static struct
+{
+	char text[MOD_TEXT_LENGTH + 1];
+	unsigned column, colour;
+} g_text[MOD_TEXT_ROWS];
+
+void mod_text_line(unsigned row, unsigned column, const char *text, unsigned colour)
+{
+	if (row >= MOD_TEXT_ROWS)
+		return;
+	snprintf(g_text[row].text, sizeof(g_text[row].text), "%s", text ? text : "");
+	g_text[row].column = column;
+	g_text[row].colour = colour & 3u;
+}
+
+const char *mod_text_of(unsigned row, unsigned *column, unsigned *colour)
+{
+	if (row >= MOD_TEXT_ROWS || !g_text[row].text[0] || !g_file || !g_hud.font)
+		return NULL;
+	*column = g_text[row].column;
+	*colour = g_text[row].colour;
+	return g_text[row].text;
 }
 
 const mod_hud_data *mod_hud(void)

@@ -225,6 +225,8 @@ int draw_text_width(const char *text, int scale);
 void draw_game_letters(console_picture *frame, int x, int y, int scale, uint32_t colour, const char *text);
 void draw_game_letters_centred(console_picture *frame, int y, int scale, uint32_t colour, const char *text);
 int draw_game_letters_width(const char *text, int scale);
+bool draw_simpsons_letters(console_picture *frame, int x, int y, int scale, uint32_t colour, const char *text);    /* MOD */
+int draw_simpsons_letters_width(const char *text, int scale);
 
 /* The signature's small letters (5 pixels high, the console's own: "@cheviman"), centred, in the game's colours */
 void draw_small_letters_centred(console_picture *frame, int y, const char *text);

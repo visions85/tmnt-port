@@ -3986,17 +3986,19 @@ enum { M_RUN = 0x00, M_STAND = 0x01 };
 
 static bool animal(unsigned type)
 {
-	return (type >= 37u && type <= 44u) || (type >= 46u && type <= 49u) || type == 53u || type == 54u || type == 62u;
+	return (type >= 37u && type <= 44u) || (type >= 46u && type <= 49u) || type == 53u || type == 54u || type == 62u
+		|| (type >= 65u && type <= 67u);
 	/* (40 the bluebird, 41 the rabbit that stands about, 42 to 44, 46 to 48, 53 and 54 things, 49 the car's top, 62 a
-	   cemetery barrel's body) */
+	   cemetery barrel's body, 65 to 67 Moe's Tavern's things) */
 }
 
 /* a thing of a scene's that is picked up and thrown: a newspaper box, a folded sign, a barrel (its animation lying
    and carried; the next is it flying, and 00 the burst it ends in) */
 static bool obstacle(unsigned type)
 {
-	return (type >= 42u && type <= 44u) || (type >= 46u && type <= 48u) || type == 53u || type == 54u;     /* (53 and 54
-	                                                                           Krustyland's ball and soda can) */
+	/* (53 and 54 Krustyland's ball and soda can; 65 to 67 Moe's Tavern's crate and two things) */
+	return (type >= 42u && type <= 44u) || (type >= 46u && type <= 48u) || type == 53u || type == 54u
+		|| (type >= 65u && type <= 67u);
 }
 
 static unsigned obstacle_look(unsigned type)
@@ -5143,6 +5145,8 @@ static void teacup_enter(uint32_t object, goon *g);
 static void kb_enter(uint32_t object, goon *g);
 static void gang_enter(uint32_t object, goon *g);
 static void cemetery_thing(uint32_t object, goon *t);
+static void moes_thing_run(uint32_t object, goon *t);
+static uint32_t moes_thing(const uint8_t *record, int screen_x, int depth);
 static void gang_hit(uint32_t object, goon *g);
 static void gang(uint32_t object, goon *g);
 static void kb_hit(uint32_t object, goon *g);
@@ -6744,7 +6748,7 @@ unsigned mod_enemies_about(void)
    them the turtle game's own stages follow from their first. (mod_springfield: one of them is being played.) */
 int mod_springfield(void)
 {
-	return mod_stage_chosen() >= 1u && mod_stage_chosen() <= 4u && area == 0u;
+	return mod_stage_chosen() >= 1u && mod_stage_chosen() <= 5u && area == 0u;
 }
 
 /* The other game's second stage, Krustyland, is played the same way, from its own file (mod/tools/build_stage.py:
@@ -6765,6 +6769,12 @@ int mod_forest(void)
 int mod_cemetery(void)
 {
 	return mod_stage_chosen() == 4u && area == 0u;
+}
+
+/* ... and its fourth stage, Moe's Tavern (stage5.bin) */
+int mod_moes(void)
+{
+	return mod_stage_chosen() == 5u && area == 0u;
 }
 
 /* The stage's floor, as that game's (its file's 'FLR1': mod/tools/build_stage.py, from its map's blocks' floor
@@ -6887,7 +6897,7 @@ static uint32_t springfield_put(unsigned type, int screen_x, int depth, unsigned
 static uint32_t stage_end(void)
 {
 	/* (the third stage's parts: where their camera's record goes furthest) */
-	if (mod_forest() || mod_cemetery())
+	if (mod_forest() || mod_cemetery() || mod_moes())
 		return (uint32_t)(mod_simpsons_camera_most() + 32) << 8;
 	return mod_krustyland() ? KRUSTYLAND_END : SPRINGFIELD_END;
 }
@@ -7491,26 +7501,35 @@ static void run_prop(uint32_t object, goon *p)
    fixed layer, taken off again when the title's time is up (mod_goon_frame). */
 static uint64_t g_title_until;
 
+/* a line of the other game's stages' text, 20 cells across the middle of the fixed layer's row: in that game's font
+   (runtime/src/mod_hud.c, mod_text_line), its cells of the turtle game's blank; without that font's data, in the
+   turtle game's letters (which have no apostrophe: left out) */
+#define TITLE_COLOUR    0u              /* (the panels' colour row it is drawn in) */
+
 static void springfield_line(unsigned row, const char *text)
 {
 	const size_t length = strlen(text);
+	const bool own_font = mod_hud() && mod_hud()->font;
 	uint32_t place = TILE_RAM + 2u * (row * 64u + 13u + (40u - 20u) / 2u);
 
 	for (size_t at = 0; at < 20u; at++, place += 2u)
 	{
-		const char character = at >= (20u - length) / 2u && at < (20u - length) / 2u + length ? text[at - (20u - length) / 2u] : ' ';
+		const char character = !own_font && at >= (20u - length) / 2u && at < (20u - length) / 2u + length
+			? text[at - (20u - length) / 2u] : ' ';
 
 		io_write8(place, 0u);
-		io_write8(place + 1u, character == ' ' ? 0x10u : (uint8_t)(character - 0x30));
+		io_write8(place + 1u, character == ' ' || character == '\'' ? 0x10u : (uint8_t)(character - 0x30));
 	}
+	mod_text_line(row, 13u + (40u - 20u) / 2u + (20u - (unsigned)length) / 2u, own_font ? text : "", TITLE_COLOUR);
 }
 
 void mod_springfield_title(void)
 {
 	if (mod_cemetery())
 		return;         /* (the third stage's second part: none, as there) */
-	springfield_line(13u, mod_forest() ? "STAGE 3" : mod_krustyland() ? "STAGE 2" : "STAGE 1");
-	springfield_line(15u, mod_forest() ? "DISCOUNT CEMETERY" : mod_krustyland() ? "KRUSTYLAND" : "DOWNTOWN SPRINGFIELD");
+	springfield_line(13u, mod_moes() ? "STAGE 4" : mod_forest() ? "STAGE 3" : mod_krustyland() ? "STAGE 2" : "STAGE 1");
+	springfield_line(15u, mod_moes() ? "MOE'S TAVERN" : mod_forest() ? "DISCOUNT CEMETERY" : mod_krustyland() ? "KRUSTYLAND"
+		: "DOWNTOWN SPRINGFIELD");
 	g_title_until = tmnt_board.frame + 0xB4u;
 }
 
@@ -9450,6 +9469,11 @@ static void run_krusty_thing(uint32_t object, goon *t)
 		cemetery_thing(object, t);
 		return;
 	}
+	if (t->type == 64u)             /* (one of Moe's Tavern's things: its section) */
+	{
+		moes_thing_run(object, t);
+		return;
+	}
 	if (t->timer != 0u && t->step == 0u)    /* (its place on the screen is known from its second frame) */
 	{
 		if (--t->timer != 0u)
@@ -10586,7 +10610,8 @@ static void foot_arrivals(void)
 		if (x_step != 0)
 			heading = x_step > 0 ? 1 : -1;
 	}
-	if (mod_simpsons_camera_x() >= (mod_forest() || mod_cemetery() ? mod_simpsons_camera_most() : mod_krustyland() ? 0x74F : 1359) - 8)
+	if (mod_simpsons_camera_x() >= (mod_forest() || mod_cemetery() || mod_moes() ? mod_simpsons_camera_most() : mod_krustyland() ? 0x74F
+		: 1359) - 8)
 		boss_part = true;
 	if (mod_simpsons_controls_cut() || boss_part)
 		return;
@@ -10676,6 +10701,8 @@ uint32_t mod_springfield_take(unsigned number)
 	}
 	if (record[6] == 0xFAu)         /* (one of Krustyland's things: its section) */
 		return krusty_thing(record, across - scroll + 96, depth);
+	if (record[6] == 0xF9u)         /* (one of Moe's Tavern's things: its section) */
+		return moes_thing(record, across - scroll + 96, depth);
 	if (record[6] == 0xFBu)         /* (the police car stops: the ride goes) */
 	{
 		g_ride.car_stopped = true;
@@ -10707,6 +10734,888 @@ uint32_t mod_springfield_take(unsigned number)
 	return springfield_put(record[6], behind ? across - scroll + 96 : (flags & 1) ? MOD_SCREEN_LEFT - 16 : MOD_SCREEN_RIGHT + 16,
 		behind ? depth : depth < 0x10 ? 0x10 : depth > (mod_krustyland() ? 0x7C : 0x6C) ? (mod_krustyland() ? 0x7C : 0x6C) : depth,
 		record[5], record[7], record[8], (unsigned)flags);
+}
+
+/* ---- Moe's Tavern's things ----
+
+   Moe's Tavern's things of its lists, as that game has them (its objects/doors.c, stage_4_figures.c, stage_props.c,
+   floor_scenery.c, scripted_object.c), each an object of the fourth group (or the second) that shows a look of their
+   block (type 64, in the stage's palette: mod/tools/mapping.py, MOES_LOOKS) and does what it does there. The stage's
+   file has a record of type MOES_THING for each (mod/tools/build_stage.py): its 'way' which, its number that game's
+   param, its height its z:
+     0  the toilets' door (door_kind_0f): it opens once the screen brings it under its place (by its number), striking
+        as it swings (a player is knocked down), and lets out its goons (by the players), each standing in the doorway
+        and stepping out; 16 frames a goon later (24 if none) it closes
+     1  a shop's front at the street's end (door_kind_10): once the screen brings it under its place it waits (1, 24
+        or 48 frames, by its number), swings open, striking, lets out a goon, a fat goon, or a goon with a hat (and
+        with three players or more one with a shovel), and is gone
+     2  the man walking past (walking_kind_87): once the screen comes to him he waits, steps down, does his business,
+        and walks off to the right
+     3  a belly dancer's watcher (belly_dancer_watcher): standing; the first can be hit once the curtain is up
+     4  the belly dancer on her script (scripted_object's fifth): out of sight a while, then on her stage she dances
+        to and fro, steps down off it and walks off to the left
+     5  Bleeding Gums Murphy (kind CB): a blow sets him wailing, three times
+     6  Moe (moe_spawner, moe_update): once the screen is at 400 he comes out behind his bar, puts a glass down and
+        goes back; at 568 he comes out again and walks about it; at 832 he walks off
+     7  the curtain of the belly dancer's stage (rising_scenery): at 1072 it rises, 64 frames, holding the screen
+     8  the booths' scenery at the street's end (moes_street_scenery_dropper): once the screen has stopped there it
+        comes down from 32, and the first lays the floor under them (mod_stage_moes_floor)
+     9  the scenery there that rises once the boss is beaten (moes_street_scenery_riser)
+     10 a prop (prop_update: the set AA's, by its number)
+     11 Barney (barney_bystander): posing, a new pose every 128 frames; hit, or once the screen is at 624, he walks
+        off to the left
+     12 the woman in green (woman_in_green_carrier): she walks in from the right with a barrel on her back, tosses it
+        rolling at the players, and runs off; hit, she drops it and runs
+   Their places are that game's, turned as the list's are (x on the screen that game's plus 20; depth its y less 88
+   plus the camera's y). */
+#define MT_TYPE         64u
+#define MOES_THING      0xF9u
+enum { MT_DOOR, MT_FRONT, MT_WALKER, MT_WATCHER, MT_DANCER, MT_MURPHY, MT_MOE, MT_CURTAIN, MT_DROPPER, MT_RISER, MT_PROP,
+	MT_BARNEY, MT_WOMAN, MT_LAID_FOOD, MT_LAID_ITEM, MT_MOE_OUT, MT_BARREL };
+/* (their looks: MOES_LOOKS's order) */
+enum { ML_DOOR_SHUT, ML_DOOR_OPEN, ML_DOOR_CLOSE, ML_FRONT, ML_FRONT_OPEN, ML_WALKER, ML_WALKER_ACT, ML_WATCHER_A,
+	ML_WATCHER_B, ML_DANCER_WALK, ML_DANCER_TURN, ML_MURPHY, ML_MURPHY_HIT, ML_MOE_DOOR, ML_MOE_0, ML_MOE_1, ML_MOE_2,
+	ML_MOE_3, ML_MOE_4, ML_CURTAIN, ML_DROP_0, ML_DROP_1, ML_RISE_0, ML_RISE_1, ML_PROP_0, ML_PROP_1, ML_PROP_2,
+	ML_BARNEY_POSE_0, ML_BARNEY_POSE_1, ML_BARNEY_POSE_2, ML_BARNEY_POSE_3, ML_BARNEY_HIT, ML_BARNEY_WALK, ML_WOMAN_WALK,
+	ML_WOMAN_RUN, ML_WOMAN_AFTER, ML_WOMAN_TOSS, ML_BARREL, ML_BARREL_TOSS };
+
+static struct
+{
+	bool cue;                       /* (the curtain is half up: rising_scenery_cue) */
+	bool boss_beaten;               /* (its boss is beaten: the riser rises) */
+	uint32_t moe_door;              /* (Moe at his door, hidden while he is out) */
+} g_moes;
+
+static void mt_log(uint32_t object, const char *what)
+{
+	if (getenv("TMNT_GOONS_LOG"))
+		fprintf(stderr, "thing %u frame %llu: Moe's Tavern's %s\n", (unsigned)((object - OBJECT_ADDRESS(0)) / 0x50u),
+			(unsigned long long)tmnt_board.frame, what);
+}
+
+/* a look's frames once round */
+static unsigned mt_time(unsigned look)
+{
+	const unsigned own = g_block;
+	unsigned time;
+
+	g_block = MT_TYPE;
+	time = time_of(look + 1u);
+	g_block = own;
+	return time != 0u ? time : 1u;
+}
+
+/* a look, and its frames left in 'stay' */
+static void mt_look(uint32_t object, goon *t, unsigned look)
+{
+	kt_look(object, look);
+	t->stay = (uint16_t)mt_time(look);
+}
+
+/* moved across and in depth, in 256ths of a pixel (up the screen, its depth growing) */
+static void mt_move(uint32_t object, int across_it, int deep)
+{
+	OBJECT(object)->x += (uint32_t)across_it;
+	OBJECT(object)->y += (uint32_t)deep;
+}
+
+static void mt_face(uint32_t object, bool left)
+{
+	if (left)
+		OBJECT(object)->flags |= 0x40u;
+	else
+		OBJECT(object)->flags &= (uint8_t)~0x40u;
+}
+
+/* one of that game's goons let out of a doorway at a door's foot, by the mod's type: it stands in the doorway for
+   'wait' frames, then steps out onto the floor */
+static void mt_let_out(uint32_t door, unsigned type, unsigned wait)
+{
+	springfield_put(type, (int16_t)OBJECT(door)->screen_x, (int16_t)OBJECT(door)->screen_y + 2, 0u, E_DOOR, wait, 4u);
+}
+
+static uint32_t mt_make(unsigned which, unsigned param, int screen_x, int depth, unsigned height, unsigned look)
+{
+	const uint32_t object = kt_make_of(MT_TYPE, which, param, screen_x, depth, height, look);
+
+	if (object != 0u)
+	{
+		goon_of(object)->stay = (uint16_t)mt_time(look);
+		goon_of(object)->timer = 2u;    /* (its place on the screen is known from its second frame) */
+	}
+	return object;
+}
+
+/* one of them put in from its record (mod_springfield_take) */
+static uint32_t moes_thing(const uint8_t *record, int screen_x, int depth)
+{
+	static const uint8_t k_prop_looks[5] = { ML_PROP_0, ML_PROP_0, ML_PROP_1, ML_PROP_2, ML_PROP_0 };
+	const unsigned which = record[7], param = record[8], height = record[5];
+	uint32_t object;
+
+	switch (which)
+	{
+	case MT_DOOR:
+		return mt_make(which, param, screen_x, depth, height, ML_DOOR_SHUT);
+	case MT_FRONT:
+		return mt_make(which, param, screen_x, depth, height, ML_FRONT);
+	case MT_WALKER:
+		return mt_make(which, param, screen_x, depth, height, ML_WALKER);
+	case MT_WATCHER:
+		object = mt_make(which, param, screen_x, depth, height, param == 0u ? ML_WATCHER_A : ML_WATCHER_B);
+		if (object)
+			mt_face(object, param == 1u);
+		return object;
+	case MT_DANCER:         /* (her script's own place: that game's x 300 on the screen, y 256, height 16) */
+		object = mt_make(which, param, 300 + 0x20, 0x100 - 0x88 + mod_simpsons_camera_y(), 16u, ML_DANCER_WALK);
+		if (object)
+			OBJECT(object)->flags &= (uint8_t)~0x80u;       /* (out of sight: that game's still placeholder) */
+		return object;
+	case MT_MURPHY:
+		object = mt_make(which, param, screen_x, depth, height, ML_MURPHY);
+		if (object)
+		{
+			mt_face(object, true);
+			OBJECT(object)->flags |= 0x02u;
+			goon_of(object)->life = 3u;
+		}
+		return object;
+	case MT_MOE:
+		object = mt_make(which, param, screen_x, depth, height, ML_MOE_DOOR);
+		if (object)
+			mt_face(object, true);
+		g_moes.moe_door = object;
+		return object;
+	case MT_CURTAIN:        /* (8 right and 2 nearer than its record) */
+		g_moes.cue = false;
+		return mt_make(which, param, screen_x + 8, depth - 2, height, ML_CURTAIN);
+	case MT_DROPPER:
+		object = mt_make(which, param, screen_x + 16, depth, height, param == 0u ? ML_DROP_0 : ML_DROP_1);
+		if (object)
+			goon_of(object)->heading = record[4];   /* (its feet's row in the map, for the floor it lays) */
+		return object;
+	case MT_RISER:
+		return mt_make(which, param, screen_x + 16, depth, height, param == 0u ? ML_RISE_0 : ML_RISE_1);
+	case MT_PROP:
+		return mt_make(which, param, screen_x, depth, height, k_prop_looks[param % 5u]);
+	case MT_BARNEY:
+		object = mt_make(which, param, screen_x, depth, height, ML_BARNEY_POSE_0);
+		if (object)
+		{
+			mt_face(object, true);
+			OBJECT(object)->flags |= 0x02u;
+		}
+		return object;
+	case MT_LAID_FOOD:      /* (a food, or the slingshot, lying where its record is: a pickup's, mod_pickups.c) */
+	case MT_LAID_ITEM:
+		object = mt_make(which, param, screen_x, depth, 0u, ML_PROP_0);
+		if (object)
+		{
+			mod_lay_thing(object, param, height);
+			kt_gone(object, goon_of(object));
+		}
+		return 0u;
+	case MT_WOMAN:
+		object = mt_make(which, param, screen_x, depth, height, ML_WOMAN_WALK);
+		if (object)
+		{
+			mt_face(object, true);
+			OBJECT(object)->flags |= 0x02u;
+			goon_of(object)->life = 4u;
+		}
+		return object;
+	}
+	return 0u;
+}
+
+/* (the toilets' doors' and the shops' fronts' places on the screen there, where they open, and their goons) */
+static const int16_t k_door_opens[4] = { 320, 224, 256, 288 };
+static const int16_t k_front_opens[3] = { 256, 304, 352 };
+static const uint8_t k_front_waits[3] = { 1, 24, 48 };
+
+static void moes_door(uint32_t object, goon *t)
+{
+	switch (t->step)
+	{
+	case 0:                 /* (until the screen brings it under its place) */
+		if ((int16_t)OBJECT(object)->screen_x >= k_door_opens[t->bob & 3u] + 0x20)
+			break;
+		effect(0x6000u, 0u);
+		mt_look(object, t, ML_DOOR_OPEN);
+		kt_strikes(object, true, 1u);
+		{
+			/* (its list: the first two always, the third with two players or more, the fourth with three; the
+			   first's and the third's two, the second's always, the last's none) */
+			unsigned out = 0;
+
+			if ((t->bob & 3u) == 1u)
+				out = 2u + (players() >= 2u) + (players() >= 3u);
+			else if ((t->bob & 3u) != 3u)
+				out = 1u + (players() >= 2u);
+			for (unsigned goon_out = 0; goon_out < out; goon_out++)
+				mt_let_out(object, 0u, 0x10u + 0x10u * goon_out);
+			t->kept = (uint8_t)(out ? 16u * out : 24u);
+		}
+		mt_log(object, "toilet door opens");
+		t->step = 1u;
+		break;
+	case 1:                 /* (its swing: then no more blow) */
+		if (t->stay == 0u || --t->stay == 0u)
+		{
+			kt_strikes(object, false, 0u);
+			t->step = 2u;
+		}
+		break;
+	case 2:
+		if (t->kept == 0u || --t->kept == 0u)
+		{
+			mt_look(object, t, ML_DOOR_CLOSE);
+			t->step = 3u;
+		}
+		break;
+	case 3:
+		if (t->stay == 0u || --t->stay == 0u)
+		{
+			kt_look(object, ML_DOOR_SHUT);
+			t->step = 4u;
+		}
+		break;
+	}
+	kt_passed(object, t, 0x20);
+}
+
+static void moes_front(uint32_t object, goon *t)
+{
+	const unsigned which = t->bob % 3u;
+
+	switch (t->step)
+	{
+	case 0:
+		if ((int16_t)OBJECT(object)->screen_x >= k_front_opens[which] + 0x20)
+			break;
+		t->kept = k_front_waits[which];
+		t->step = 1u;
+		break;
+	case 1:                 /* (its wait; then it swings open and lets its goons out) */
+		if (t->kept != 0u && --t->kept != 0u)
+			break;
+		effect(0x6000u, 0u);
+		mt_look(object, t, ML_FRONT_OPEN);
+		kt_strikes(object, true, 1u);
+		if (which == 0u)
+			mt_let_out(object, 0u, 0x10u);
+		else if (which == 1u)
+			mt_let_out(object, 5u, 0x10u);
+		else
+		{
+			mt_let_out(object, 1u, 0x10u);
+			if (players() >= 3u)
+				mt_let_out(object, 3u, 0x30u);
+		}
+		mt_log(object, "shop front swings open");
+		t->step = 2u;
+		break;
+	default:                /* (its swing, and gone: the doorway open) */
+		if (t->stay == 0u || --t->stay == 0u)
+		{
+			kt_gone(object, t);
+			return;
+		}
+		break;
+	}
+	kt_passed(object, t, 0x20);
+}
+
+static void moes_walker(uint32_t object, goon *t)
+{
+	switch (t->step)
+	{
+	case 0:
+		if ((int16_t)OBJECT(object)->screen_x < 0x120 + 0x20)
+		{
+			t->kept = 32u;
+			t->step = 1u;
+		}
+		break;
+	case 1:
+		if (--t->kept == 0u)
+		{
+			t->kept = 16u;
+			t->step = 2u;
+		}
+		break;
+	case 2:                 /* (a step down the screen) */
+		mt_move(object, 0, -0x100);
+		if (--t->kept == 0u)
+		{
+			mt_look(object, t, ML_WALKER_ACT);
+			t->step = 3u;
+		}
+		break;
+	case 3:
+		if (t->stay == 0u || --t->stay == 0u)
+		{
+			mt_look(object, t, ML_WALKER);
+			t->kept = 64u;
+			t->step = 4u;
+		}
+		break;
+	case 4:
+		mt_move(object, 0x100, -0x100);
+		if (OBJECT(object)->frame_time == 0u)
+			kt_look(object, ML_WALKER);
+		if (--t->kept == 0u)
+			t->step = 5u;
+		break;
+	default:
+		mt_move(object, 0x200, 0);
+		if (OBJECT(object)->frame_time == 0u)
+			kt_look(object, ML_WALKER);
+		break;
+	}
+	kt_passed(object, t, 0x20);
+}
+
+/* the belly dancer's script there (scripted_object_scripts' fifth, 03D9F8): its moves, each its look (or none: as
+   it was), its speeds across and in depth (in 256ths, depth up the screen), its facing (1 left), its frames */
+static const struct { int8_t look; int16_t across_it, deep; uint8_t left, frames; } k_dancer[] = {
+	{ -1, 0, 0, 0, 255 },                                   /* (out of sight: the 0A A0 that waits none, 256 frames) */
+	{ ML_DANCER_WALK, -0x100, 0, 1, 96 },
+	{ ML_DANCER_TURN, 0, 0, 1, 80 },
+	{ ML_DANCER_WALK, 0x100, 0, 0, 48 },
+	{ ML_DANCER_TURN, 0, 0, 0, 80 },
+	{ ML_DANCER_WALK, -0x100, -0x100, 1, 12 },
+	{ ML_DANCER_WALK, 0, 0, 1, 0 },                         /* (off her stage: down to the floor) */
+	{ ML_DANCER_WALK, -0x100, 0, 1, 128 },
+	{ ML_DANCER_WALK, -0x100, -0x100, 1, 64 } };
+
+static void moes_dancer(uint32_t object, goon *t)
+{
+	const unsigned move = t->step;
+
+	if (move >= sizeof(k_dancer) / sizeof(k_dancer[0]))
+	{
+		kt_gone(object, t);
+		return;
+	}
+	if (move == 1u && t->paces == 0u && !g_moes.cue)   /* (out of sight until her curtain is up: there it always is by
+	                                                  then, the screen going on faster than the players here may) */
+		return;
+	if (t->paces == 0u)     /* (the move begins) */
+	{
+		t->paces = 1u;
+		t->kept = k_dancer[move].frames;
+		if (k_dancer[move].look >= 0)
+		{
+			OBJECT(object)->flags |= 0x80u;
+			kt_look(object, (unsigned)k_dancer[move].look);
+			mt_face(object, k_dancer[move].left != 0u);
+			if (move == 1u)
+				mt_log(object, "belly dancer dances");
+		}
+	}
+	mt_move(object, k_dancer[move].across_it, k_dancer[move].deep);
+	if (OBJECT(object)->frame_time == 0u && k_dancer[move].look == ML_DANCER_WALK)
+		kt_look(object, ML_DANCER_WALK);
+	if (k_dancer[move].frames == 0u)        /* (her drop: down from 16 under a gravity of 60) */
+	{
+		OBJECT(object)->height_speed = (int16_t)(OBJECT(object)->height_speed - 0x60);
+		if ((int)OBJECT(object)->height + OBJECT(object)->height_speed <= 0)
+		{
+			OBJECT(object)->height = 0u;
+			OBJECT(object)->height_speed = 0;
+			t->paces = 0u;
+			t->step++;
+		}
+		else
+			OBJECT(object)->height = (uint16_t)(OBJECT(object)->height + OBJECT(object)->height_speed);
+		return;
+	}
+	if (--t->kept == 0u)
+	{
+		t->paces = 0u;
+		t->step++;
+	}
+	if ((int16_t)OBJECT(object)->screen_x < 0x20 + 0x20 || (int16_t)OBJECT(object)->screen_x > 0x1A0 + 0x20)
+		kt_gone(object, t);
+}
+
+static void moes_murphy(uint32_t object, goon *t)
+{
+	switch (t->step)
+	{
+	case 0:                 /* (a blow sets him wailing) */
+		if (!kt_hit(object))
+			break;
+		effect(0x6600u, 0u);
+		mt_look(object, t, ML_MURPHY_HIT);
+		mt_log(object, "Bleeding Gums Murphy wails");
+		t->step = 1u;
+		break;
+	case 1:
+		if (t->stay == 0u || --t->stay == 0u)
+		{
+			kt_look(object, ML_MURPHY);
+			t->life--;
+			t->stay = 128u;
+			t->step = t->life ? 2u : 3u;
+		}
+		break;
+	case 2:                 /* (128 frames, then a blow reaches him again) */
+		if (--t->stay == 0u)
+		{
+			OBJECT(object)->flags |= 0x02u;
+			t->step = 0u;
+		}
+		break;
+	}
+	kt_passed(object, t, 0x20);
+}
+
+static void moes_moe_door(uint32_t object, goon *t)
+{
+	if (t->step == 0u && mod_simpsons_camera_x() >= 400)       /* (Moe comes out, 102 to its right) */
+	{
+		const uint32_t moe = mt_make(MT_MOE_OUT, 0u, (int16_t)OBJECT(object)->screen_x + 102, (int16_t)OBJECT(object)->screen_y,
+			16u, ML_MOE_1);
+
+		if (moe)
+		{
+			goon_of(moe)->kept = 72u;
+			mt_face(moe, true);
+		}
+		mt_log(object, "Moe comes out");
+		t->step = 1u;
+	}
+	kt_passed(object, t, 0x40);
+}
+
+static void moes_moe(uint32_t object, goon *t)
+{
+	const bool leaving = mod_simpsons_camera_x() >= 0x340;
+
+	if (leaving && t->step >= 5u && t->step < 8u)   /* (at 832: he stands a while, and walks off to the left) */
+	{
+		kt_look(object, ML_MOE_0);
+		t->kept = 128u;
+		t->step = 8u;
+	}
+	switch (t->step)
+	{
+	case 0:                 /* (in from the right, 72 frames) */
+		mt_move(object, -0x100, 0);
+		if (OBJECT(object)->frame_time == 0u)
+			kt_look(object, ML_MOE_1);
+		if (--t->kept == 0u)
+		{
+			if (g_moes.moe_door)
+				OBJECT(g_moes.moe_door)->flags &= (uint8_t)~0x80u;
+			mt_look(object, t, ML_MOE_2);
+			t->step = 1u;
+		}
+		break;
+	case 1:
+		if (t->stay == 0u || --t->stay == 0u)
+		{
+			kt_look(object, ML_MOE_3);
+			t->step = 2u;
+		}
+		break;
+	case 2:                 /* (until the screen is at 568) */
+		if (mod_simpsons_camera_x() >= 0x238)
+		{
+			mt_look(object, t, ML_MOE_4);
+			t->step = 3u;
+		}
+		break;
+	case 3:
+		if (t->stay == 0u || --t->stay == 0u)
+		{
+			if (g_moes.moe_door)
+				OBJECT(g_moes.moe_door)->flags |= 0x80u;
+			kt_look(object, ML_MOE_1);
+			mt_face(object, false);
+			t->step = 4u;
+		}
+		break;
+	case 4:                 /* (to the right, to his place) */
+		mt_move(object, 0x100, 0);
+		if (OBJECT(object)->frame_time == 0u)
+			kt_look(object, ML_MOE_1);
+		if ((int16_t)OBJECT(object)->screen_x >= 0x100 + 0x20)
+		{
+			mt_look(object, t, ML_MOE_0);
+			t->step = 5u;
+		}
+		break;
+	case 5:                 /* (standing; then 32 frames walking one way or the other, about his place) */
+		if (t->stay == 0u || --t->stay == 0u)
+		{
+			const bool left = (roll(object) & 1u) != 0u;
+
+			kt_look(object, ML_MOE_1);
+			mt_face(object, left);
+			t->kept = 32u;
+			t->step = 6u;
+		}
+		break;
+	case 6:
+		{
+			const bool left = (OBJECT(object)->flags & 0x40u) != 0u;
+			const int x = (int16_t)OBJECT(object)->screen_x;
+
+			if ((left && x > 0xE0 + 0x20) || (!left && x < 0x100 + 0x20))
+				mt_move(object, left ? -0x100 : 0x100, 0);
+			if (OBJECT(object)->frame_time == 0u)
+				kt_look(object, ML_MOE_1);
+			if (--t->kept == 0u)
+				mt_look(object, t, ML_MOE_0), t->step = 5u;
+		}
+		break;
+	case 8:
+		if (--t->kept == 0u)
+		{
+			kt_look(object, ML_MOE_1);
+			mt_face(object, true);
+			t->step = 9u;
+		}
+		break;
+	case 9:                 /* (off to the left) */
+		mt_move(object, -0x100, 0);
+		if (OBJECT(object)->frame_time == 0u)
+			kt_look(object, ML_MOE_1);
+		if ((int16_t)OBJECT(object)->screen_x < 0x30 + 0x20)
+		{
+			kt_gone(object, t);
+			return;
+		}
+		break;
+	}
+	kt_passed(object, t, 0x40);
+}
+
+static void moes_curtain(uint32_t object, goon *t)
+{
+	switch (t->step)
+	{
+	case 0:                 /* (until the screen is at 1072) */
+		if (mod_simpsons_camera_x() >= 1072)
+		{
+			t->kept = 64u;
+			mt_log(object, "curtain rises");
+			t->step = 1u;
+		}
+		break;
+	case 1:                 /* (up 2 a frame, 64 frames, holding the screen; half way up the watcher can be hit) */
+		OBJECT(object)->height = (uint16_t)(OBJECT(object)->height + 0x200u);
+		mod_simpsons_camera_hold(true, false);
+		if (--t->kept == 32u)
+			g_moes.cue = true;
+		if (t->kept == 0u)
+		{
+			kt_gone(object, t);
+			return;
+		}
+		break;
+	}
+	kt_passed(object, t, 0x40);
+}
+
+static void moes_dropper(uint32_t object, goon *t)
+{
+	switch (t->step)
+	{
+	case 0:                 /* (once the screen has stopped at the street's end: 32 frames, then down) */
+		if (mod_simpsons_camera_x() < mod_simpsons_camera_most())
+			break;
+		t->kept = 32u;
+		t->step = 1u;
+		break;
+	case 1:
+		if (--t->kept == 0u)
+		{
+			if (t->bob == 0u)
+				effect(0x1300u, 0u);
+			t->kept = 64u;
+			t->step = 2u;
+		}
+		break;
+	case 2:                 /* (down half a pixel a frame, from 32) */
+		OBJECT(object)->height = (uint16_t)(OBJECT(object)->height > 0x80u ? OBJECT(object)->height - 0x80u : 0u);
+		if (--t->kept == 0u)
+		{
+			if (t->bob == 0u)       /* (the floor under them laid: from 5 columns left of it, 6 cells from its own row;
+			                           its column as the stage engine finds a place's, cell_at) */
+			{
+				const int place = ((int16_t)OBJECT(object)->screen_x - 0x60 + (int)(LAYER(LAYER_B)->x >> 8)) & ~7;
+
+				mod_stage_moes_floor(1, (place - 26) / 8 - 5, t->heading / 8 - 16);
+			}
+			mt_log(object, "booths' scenery comes down");
+			t->step = 3u;
+		}
+		break;
+	}
+}
+
+static void moes_riser(uint32_t object, goon *t)
+{
+	switch (t->step)
+	{
+	case 0:
+		if (!g_moes.boss_beaten)
+			break;
+		if (t->bob != 0u)
+			effect(0x1500u, 0u);
+		t->kept = 32u;
+		OBJECT(object)->height_speed = 0x40;
+		t->step = 1u;
+		break;
+	case 1:                 /* (up a quarter of a pixel a frame, 32 frames; then faster and faster to 128) */
+		if (t->kept)
+			t->kept--;
+		else
+			OBJECT(object)->height_speed = (int16_t)(OBJECT(object)->height_speed + 4);
+		OBJECT(object)->height = (uint16_t)(OBJECT(object)->height + (uint16_t)OBJECT(object)->height_speed);
+		if (OBJECT(object)->height_whole >= 0x80u)
+			t->step = 2u;
+		break;
+	}
+}
+
+static void moes_barney(uint32_t object, goon *t)
+{
+	static const uint8_t k_poses[4] = { ML_BARNEY_POSE_0, ML_BARNEY_POSE_1, ML_BARNEY_POSE_2, ML_BARNEY_POSE_3 };
+
+	switch (t->step)
+	{
+	case 0:                 /* (posing, a new pose every 128 frames; hit, or the screen at 624, off) */
+		if (kt_hit(object))
+		{
+			effect(0x6300u, 0u);
+			mt_look(object, t, ML_BARNEY_HIT);
+			mt_log(object, "Barney is hit");
+			t->step = 1u;
+			break;
+		}
+		if ((tmnt_board.frame & 0x7Fu) == 0u)
+			kt_look(object, k_poses[++t->paces & 3u]);
+		if (mod_simpsons_camera_x() >= 0x270)
+		{
+			OBJECT(object)->flags &= (uint8_t)~0x02u;
+			mt_look(object, t, ML_BARNEY_POSE_2);
+			t->step = 1u;
+		}
+		break;
+	case 1:
+		if (t->stay == 0u || --t->stay == 0u)
+		{
+			OBJECT(object)->flags &= (uint8_t)~0x02u;
+			kt_look(object, ML_BARNEY_WALK);
+			mt_face(object, true);
+			t->step = 2u;
+		}
+		break;
+	default:                /* (off to the left) */
+		mt_move(object, -0x180, 0);
+		if (OBJECT(object)->frame_time == 0u)
+			kt_look(object, ML_BARNEY_WALK);
+		break;
+	}
+	kt_passed(object, t, 0x20);
+}
+
+static void moes_woman(uint32_t object, goon *t)
+{
+	const uint32_t barrel = t->its_hat;
+	const bool carrying = barrel != 0u && (OBJECT(barrel)->kind & 0x7Fu) == GOON_KIND && goon_of(barrel)->variant == MT_BARREL
+		&& goon_of(barrel)->step == 0u;
+
+	if (t->step < 4u && kt_hit(object))     /* (hit: she drops it, and runs) */
+	{
+		if (carrying)
+		{
+			goon_of(barrel)->step = 1u;
+			OBJECT(barrel)->height_speed = 0;
+		}
+		OBJECT(object)->flags &= (uint8_t)~0x02u;
+		kt_look(object, ML_WOMAN_RUN);
+		mt_face(object, false);
+		mt_log(object, "woman in green is hit");
+		t->step = 4u;
+	}
+	switch (t->step)
+	{
+	case 0:                 /* (her barrel on her back; in from the right, 64 frames) */
+		t->its_hat = mt_make(MT_BARREL, 0u, (int16_t)OBJECT(object)->screen_x, (int16_t)OBJECT(object)->screen_y,
+			OBJECT(object)->height_whole + 0x40u, ML_BARREL);
+		t->kept = 64u;
+		mt_log(object, "woman in green walks in");
+		t->step = 1u;
+		break;
+	case 1:
+		mt_move(object, -0x100, 0);
+		if (OBJECT(object)->frame_time == 0u)
+			kt_look(object, ML_WOMAN_WALK);
+		if (--t->kept == 0u)
+		{
+			mt_look(object, t, ML_WOMAN_TOSS);
+			t->kept = 8u;
+			t->step = 2u;
+		}
+		break;
+	case 2:                 /* (8 frames, and the barrel tossed at the players) */
+		if (--t->kept == 0u && carrying)
+		{
+			goon_of(barrel)->step = 2u;
+			OBJECT(barrel)->height_speed = 0x300;
+			mt_look(barrel, goon_of(barrel), ML_BARREL_TOSS);
+			kt_strikes(barrel, true, 1u);
+			mt_log(object, "woman in green tosses her barrel");
+		}
+		if (t->stay == 0u || --t->stay == 0u)
+		{
+			mt_look(object, t, ML_WOMAN_AFTER);
+			t->step = 3u;
+		}
+		break;
+	case 3:
+		if (t->stay == 0u || --t->stay == 0u)
+		{
+			OBJECT(object)->flags &= (uint8_t)~0x02u;
+			kt_look(object, ML_WOMAN_RUN);
+			mt_face(object, false);
+			t->step = 4u;
+		}
+		break;
+	default:                /* (off to the right) */
+		mt_move(object, 0x200, 0);
+		if (OBJECT(object)->frame_time == 0u)
+			kt_look(object, ML_WOMAN_RUN);
+		break;
+	}
+	if (carrying && t->step <= 2u)          /* (the barrel where she carries it) */
+	{
+		OBJECT(barrel)->x = OBJECT(object)->x;
+		OBJECT(barrel)->y = OBJECT(object)->y - 0x400u;
+		OBJECT(barrel)->height = (uint16_t)(OBJECT(object)->height + 0x4000u);
+		OBJECT(barrel)->flags = (uint8_t)((OBJECT(barrel)->flags & ~0x40u) | (OBJECT(object)->flags & 0x40u));
+	}
+	kt_passed(object, t, 0x20);
+}
+
+/* her barrel: carried (step 0), dropped (1), tossed rolling at the players, striking them (2), bouncing (3), then
+   sliding to a stop and bursting */
+static void moes_barrel(uint32_t object, goon *t)
+{
+	switch (t->step)
+	{
+	case 0:
+		break;
+	case 1:
+	case 2:
+	case 3:
+		if (t->step != 1u)
+			mt_move(object, (OBJECT(object)->flags & 0x40u) ? -0x300 : 0x300, 0);
+		OBJECT(object)->height_speed = (int16_t)(OBJECT(object)->height_speed - 0x40);
+		if ((int)OBJECT(object)->height + OBJECT(object)->height_speed <= 0)
+		{
+			OBJECT(object)->height = 0u;
+			effect(0x6500u, 0u);
+			if (t->step == 2u)
+			{
+				OBJECT(object)->height_speed = 0x200;   /* (a bounce) */
+				t->step = 3u;
+			}
+			else
+			{
+				OBJECT(object)->height_speed = 0;
+				t->kept = 24u;
+				t->step = 4u;
+			}
+		}
+		else
+			OBJECT(object)->height = (uint16_t)(OBJECT(object)->height + OBJECT(object)->height_speed);
+		break;
+	default:                /* (its slide, then gone in a burst of its sound) */
+		mt_move(object, (OBJECT(object)->flags & 0x40u) ? -0x100 : 0x100, 0);
+		if (--t->kept == 0u)
+		{
+			effect(0x6C00u, 0u);
+			kt_gone(object, t);
+			return;
+		}
+		break;
+	}
+	kt_passed(object, t, 0x20);
+}
+
+static void moes_thing_run(uint32_t object, goon *t)
+{
+	if (t->timer != 0u && --t->timer != 0u)     /* (its place on the screen is known from its second frame) */
+		return;
+	switch (t->variant)
+	{
+	case MT_DOOR:
+		moes_door(object, t);
+		break;
+	case MT_FRONT:
+		moes_front(object, t);
+		break;
+	case MT_WALKER:
+		moes_walker(object, t);
+		break;
+	case MT_WATCHER:        /* (standing; the first can be hit once the curtain is half up, once) */
+		if (t->bob == 0u && t->step == 0u && g_moes.cue)
+		{
+			OBJECT(object)->flags |= 0x02u;
+			t->step = 1u;
+		}
+		else if (t->step == 1u && kt_hit(object))
+		{
+			mt_log(object, "watcher is hit");
+			t->step = 2u;
+		}
+		if (OBJECT(object)->frame_time == 0u)
+			kt_look(object, t->sweep_way);
+		kt_passed(object, t, 0x20);
+		break;
+	case MT_DANCER:
+		moes_dancer(object, t);
+		break;
+	case MT_MURPHY:
+		moes_murphy(object, t);
+		break;
+	case MT_MOE:
+		moes_moe_door(object, t);
+		break;
+	case MT_MOE_OUT:
+		moes_moe(object, t);
+		break;
+	case MT_CURTAIN:
+		moes_curtain(object, t);
+		break;
+	case MT_DROPPER:
+		moes_dropper(object, t);
+		break;
+	case MT_RISER:
+		moes_riser(object, t);
+		break;
+	case MT_PROP:           /* (its look goes round; gone once the screen has passed it) */
+		if (OBJECT(object)->frame_time == 0u)
+			kt_look(object, t->sweep_way);
+		kt_passed(object, t, 0);
+		break;
+	case MT_BARNEY:
+		moes_barney(object, t);
+		break;
+	case MT_WOMAN:
+		moes_woman(object, t);
+		break;
+	case MT_BARREL:
+		moes_barrel(object, t);
+		break;
+	}
 }
 
 /* ---- the cemetery's boss, two gangsters ---- */
@@ -11527,10 +12436,12 @@ void mod_springfield_spawns(void)
 		g_forest_closing = 0u;
 		g_cem_closing = 0u;
 		g_cem_gone = 0u;
+		memset(&g_moes, 0, sizeof(g_moes));
 		mod_stage_picture(0, 0);
 		memset(&g_ride, 0, sizeof(g_ride));
 		if (!getenv("TMNT_GOONS_NO_TUNE"))
-			mod_music(mod_cemetery() ? 0x9600u : mod_forest() ? 0x8400u : mod_krustyland() ? 0x8200u : 0x8100u);    /* (each
+			mod_music(mod_moes() ? 0x8500u : mod_cemetery() ? 0x9600u : mod_forest() ? 0x8400u : mod_krustyland() ? 0x8200u
+				: 0x8100u);    /* (each
 			                                   stage's tune: its stage_music_lists; the cemetery's first, then its ride's) */
 	}
 	last_frame = tmnt_board.frame;
@@ -11545,8 +12456,8 @@ void mod_springfield_spawns(void)
 	foot_arrivals();
 	if (mod_krustyland())
 		teacup_ride_frame();
-	mod_simpsons_stage_end(!getenv("TMNT_NO_BOSS") && !mod_forest());      /* (its end: when its boss is gone; the
-	                                                                           forest has none) */
+	mod_simpsons_stage_end(!getenv("TMNT_NO_BOSS") && !mod_forest() && !mod_moes());       /* (its end: when its boss
+	                                                         is gone; the forest has none, Moe's Tavern's is to come) */
 	if (mod_krustyland())
 		krusty_balloon_put();
 	cemetery_boss_frame();

@@ -123,7 +123,7 @@ enum { VIDEO_WINDOW, VIDEO_FULL_SCREEN, VIDEO_PIXELS, VIDEO_INTEGER_SCALE, VIDEO
 	VIDEO_PRESS_START, VIDEO_BACK, VIDEO_ITEMS };
 #endif
 enum { SOUND_MUSIC, SOUND_EFFECT, SOUND_VOICE, SOUND_STOP, SOUND_BACK, SOUND_ITEMS };
-enum { MOD_STAGE, MOD_CROSS_ENEMIES, MOD_HUD, MOD_BACK, MOD_ITEMS };    /* (MOD: OPTIONS > MOD) */
+enum { MOD_GAME, MOD_CROSS_ENEMIES, MOD_HUD, MOD_BACK, MOD_ITEMS };    /* (MOD: OPTIONS > MOD) */
 
 #ifdef TMNT_SYSTEM_EXIT
 static const char *const menu_items[MENU_ITEMS] = { "ARCADE", "SPLINTER WAY", "MULTIPLAYER", "OPTIONS" };
@@ -768,12 +768,14 @@ static void video_page(uint32_t pressed)
 	settings->changed = true;
 }
 
-/* MOD: OPTIONS > MOD: the stage the games start on (the turtles', Springfield, Krustyland: those whose data is
-   there), the cross-game enemies, and eight players' boxes in WIDE (FULL: one row across the window, each box with
-   its character's icon; MINIMAL: the compact row of eight, as in 4:3 always); onto the game at once (console_mod_settings, console_wide_frame), kept by
-   the port */
-static const char *const mod_items[MOD_ITEMS] = { "STAGE", "CROSS-GAME ENEMIES", "HUD", "BACK" };
-static const char *const mod_stages[4] = { "TURTLES", "SPRINGFIELD", "KRUSTYLAND", "CEMETERY" };
+/* MOD: OPTIONS > MOD: the game the games start on (the turtles' stages, or the other game's, from its first, when its
+   data is there: all of them, then the turtles'), the cross-game enemies, and eight players' boxes in WIDE (FULL: one
+   row across the window, each box with its character's icon; MINIMAL: the compact row of eight, as in 4:3 always);
+   onto the game at once (console_mod_settings, console_wide_frame), kept by the port */
+static const char *const mod_items[MOD_ITEMS] = { "GAME", "CROSS-GAME ENEMIES", "HUD", "BACK" };
+static const char *const mod_games[2] = { "TURTLES", "SIMPSONS" };
+/* (the other game's name in its own font: mod_overlay) */
+static const char *const mod_game_titles[2] = { NULL, "SIMPSONS" };
 
 static void mod_page(uint32_t pressed)
 {
@@ -789,8 +791,8 @@ static void mod_page(uint32_t pressed)
 		return;
 	switch (console.choice)
 	{
-		case MOD_STAGE:
-			settings->mod_stage = (settings->mod_stage + by + (int)mod_stage_choices()) % (int)mod_stage_choices();
+		case MOD_GAME:
+			settings->mod_game = (settings->mod_game + by + (int)mod_stage_choices()) % (int)mod_stage_choices();
 			break;
 		case MOD_CROSS_ENEMIES:
 			settings->cross_enemies = !settings->cross_enemies;
@@ -1461,8 +1463,19 @@ static void video_overlay(void)
 
 static void mod_overlay(void)
 {
+	const int chosen = console_settings.mod_game % 2;
+	const char *const title = mod_game_titles[chosen];
+
 	page_box("MOD", MOD_ITEMS);
-	option_line(mod_items, MOD_STAGE, mod_stages[console_settings.mod_stage % 4]);
+	/* (the other game: its name in that game's font, when its data is there) */
+	if (title && mod_hud() && mod_hud()->font)
+	{
+		option_line(mod_items, MOD_GAME, NULL);
+		draw_simpsons_letters(target, LINE_RIGHT - draw_simpsons_letters_width(title, 1), LINE_Y + MOD_GAME * LINE_STEP, 1,
+			MOD_GAME == console.choice ? CHOSEN_COLOUR : GAME_LETTERS_OWN, title);
+	}
+	else
+		option_line(mod_items, MOD_GAME, mod_games[chosen]);
 	option_line(mod_items, MOD_CROSS_ENEMIES, console_settings.cross_enemies ? "ON" : "OFF");
 	option_line(mod_items, MOD_HUD, console_settings.minimal_hud ? "MINIMAL" : "FULL");
 	option_line(mod_items, MOD_BACK, NULL);

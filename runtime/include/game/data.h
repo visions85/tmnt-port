@@ -49,7 +49,7 @@ extern uint8_t game_title[GAME_TITLE_SIZE];
    the board's. */
 #define MOD_DATA            0x200000u
 #define MOD_PALETTE_ROW     48
-#define MOD_PAGES           9
+#define MOD_PAGES           10
 #define MOD_PALETTE_ROWS    (16 * MOD_PAGES)
 #define MOD_MARKER_PAGE     0xFE        /* (a cell's page: players 5 to 8's markers' rows, runtime/src/video.c) */
 extern uint8_t mod_pages[3 * GAME_SPRITES_SIZE / 128];
@@ -83,7 +83,7 @@ uint32_t mod_seat_marker(unsigned seat);    /* (players 5 to 8's markers' animat
 uint32_t mod_profile_count(void);
 uint32_t mod_profile(uint32_t number, uint32_t what);
 uint32_t mod_profile_forced(uint32_t number);
-#define MOD_GOON_TYPES 64u      /* (the types of the other game's enemies: mod_goon_block_of) */
+#define MOD_GOON_TYPES 68u      /* (the types of the other game's enemies: mod_goon_block_of) */
 uint32_t mod_goon_block(void);
 uint32_t mod_goon_block_of(unsigned type);      /* (0 the goon, 1 the goon with a hat, 2 an umbrella, 3 a shovel, 4 bombs, 5 to 8 the fat goons, 9 the zombie,
                                                    10 the lumberjack, 11 the gorilla, 12 the rabbit, 13 to 15 the ninjas, 16 the zombie that
@@ -155,6 +155,7 @@ typedef struct
 	const uint8_t *small;           /* the small digits 0 to 9 */
 	int pulse_steps, pulse_delay;   /* the gauge's colour (each row's 5th): how many steps, the frames less one of each */
 	const uint8_t *pulse;           /* ... and each row's steps' colours, red, green, blue */
+	const uint8_t *font;            /* the game's font: a tile (16 bits, FFFF none) a character, 20 to 7F */
 } mod_hud_data;
 void mod_hud_load(const char *folder);
 const mod_hud_data *mod_hud(void);
@@ -162,6 +163,12 @@ void mod_hud_set(unsigned seat, int on, const uint16_t *cells);
 int mod_hud_seat(unsigned seat);
 const uint16_t *mod_hud_cells(unsigned seat);
 void mod_hud_frame(void);
+/* lines of text in the other game's font over the fixed layer (its stages' titles), by the fixed layer's row: from
+   its column, in a colour row of the panels' (0 to 3); none, or empty, takes the row's away */
+#define MOD_TEXT_ROWS 32
+#define MOD_TEXT_LENGTH 40
+void mod_text_line(unsigned row, unsigned column, const char *text, unsigned colour);
+const char *mod_text_of(unsigned row, unsigned *column, unsigned *colour);
 /* A TRIAL: the other game's first stage's backdrop (runtime/src/mod_stage.c) */
 #define MOD_STAGE_ROWS 16
 typedef struct
@@ -206,10 +213,13 @@ int mod_wide_left(void);
 int mod_wide_right(void);
 unsigned mod_stage_count(void);
 unsigned mod_stage_choices(void);
+unsigned mod_stage_of_choice(unsigned choice);
+unsigned mod_choice_of_stage(unsigned stage);
 int mod_springfield(void);              /* (the first area is being played as one of the other game's stages: objects/mod_goon.c) */
 int mod_krustyland(void);               /* (... as its second, Krustyland) */
 int mod_forest(void);                   /* (... as its third's first part, the forest) */
 int mod_cemetery(void);                 /* (... and its second, the cemetery) */
+int mod_moes(void);                     /* (... its fourth stage, Moe's Tavern) */
 void mod_springfield_jump_in_start(uint32_t object);
 void mod_springfield_jump_in(void);
 void mod_turtle_arrivals(int list_through);
@@ -228,7 +238,8 @@ void mod_stage_picture(int which, int scroll_y);        /* (Krustyland's: a pict
 void mod_stage_fade(int steps);
 void mod_stage_flash(int frames);
 void mod_stage_layer_offset(int which, int dx, int dy);
-void mod_stage_cemetery_floor(int on);                   /* (the cemetery's elevator stopped: its floor joined to the corridor's) */    /* (a layer drawn so far from the camera's place) */                       /* (the screen lit white so many frames: the forest's lightning) */                         /* (... everything that much darker, 0 to 31) */         /* (Krustyland's stage broken open after its boss, or as it was: mod_stage.c) */
+void mod_stage_cemetery_floor(int on);
+void mod_stage_moes_floor(int on, int column, int row);    /* (Moe's Tavern's booths' floor laid, or as it was) */                   /* (the cemetery's elevator stopped: its floor joined to the corridor's) */    /* (a layer drawn so far from the camera's place) */                       /* (the screen lit white so many frames: the forest's lightning) */                         /* (... everything that much darker, 0 to 31) */         /* (Krustyland's stage broken open after its boss, or as it was: mod_stage.c) */
 void mod_boss_effect(unsigned which);
 /* (the other palette effects the boss's program asks for: mod/tools/build_stage.py, BOSS_EFFECTS) */
 enum { MOD_BOSS_HIT, MOD_BOSS_POSE, MOD_BOSS_LIGHTS_DOWN_A, MOD_BOSS_LIGHTS_DOWN_B, MOD_BOSS_LIGHTS_UP_B, MOD_BOSS_RIG,
@@ -239,6 +250,7 @@ unsigned mod_enemies_about(void);
 void mod_food_jumps_out(uint32_t object);
 void mod_food_jumps_out_as(uint32_t object, unsigned which);
 uint32_t mod_give_thing(uint32_t at, unsigned what, unsigned player, unsigned up);
+uint32_t mod_lay_thing(uint32_t at, unsigned what, unsigned up);
 const mod_stage_view *mod_stage(void);
 void mod_music(unsigned word);
 unsigned mod_music_now(void);

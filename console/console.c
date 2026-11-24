@@ -71,7 +71,7 @@ void console_mod_settings(void)
 {
 	mod_set_cross_enemies(console_settings.cross_enemies);
 	if (!getenv("TMNT_STAGE"))
-		mod_stage_choose((unsigned)console_settings.mod_stage);
+		mod_stage_choose(mod_stage_of_choice((unsigned)console_settings.mod_game));
 }
 
 void console_arcade_test(void)

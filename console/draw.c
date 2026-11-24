@@ -556,6 +556,45 @@ void draw_game_letters(console_picture *frame, int x, int y, int scale, uint32_t
 	}
 }
 
+/* MOD: letters of the other game's font (its panels' data, hud.bin's: runtime/src/mod_hud.c), for its stages' names:
+   a letter's pen 1 in 'colour' (the font's own white for GAME_LETTERS_OWN), its edge, pen 2, the font's own grey.
+   False, drawing nothing, without that font. */
+int draw_simpsons_letters_width(const char *text, int scale)
+{
+	return (int)strlen(text) * 8 * scale;
+}
+
+bool draw_simpsons_letters(console_picture *frame, int x, int y, int scale, uint32_t colour, const char *text)
+{
+	const mod_hud_data *hud = mod_hud();
+
+	if (!hud || !hud->font)
+		return false;
+	for (; *text; text++, x += 8 * scale)
+	{
+		const int character = (unsigned char)*text;
+		unsigned tile;
+
+		if (character < 0x20 || character >= 0x80)
+			continue;
+		tile = (unsigned)hud->font[2 * (character - 0x20)] << 8 | hud->font[2 * (character - 0x20) + 1];
+		if (tile == 0xFFFFu || (int)tile >= hud->tiles)
+			continue;
+		for (int row = 0; row < 8; row++)
+			for (int column = 0; column < 8; column++)
+			{
+				const int pen = hud->cells[64 * tile + 8 * row + column] & 15;
+				const uint8_t *own = hud->palette + 3 * pen;
+
+				if (!pen)
+					continue;
+				put_block(frame, x + column * scale, y + row * scale, scale,
+					pen == 1 && colour != GAME_LETTERS_OWN ? colour : (uint32_t)own[0] << 16 | (uint32_t)own[1] << 8 | own[2]);
+			}
+	}
+	return true;
+}
+
 /* (centred in what the window shows: draw_centred_x) */
 void draw_game_letters_centred(console_picture *frame, int y, int scale, uint32_t colour, const char *text)
 {

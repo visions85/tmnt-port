@@ -757,8 +757,9 @@ void area_exit_next_area(void)
 	if (mod_springfield())          /* MOD: after the other game's first stage its second (when its data is there), and
 	                                   after that the turtle game's own from its first area */
 	{
-		/* (Springfield, Krustyland, the forest, the cemetery, then the turtle game's: as far as their data is there) */
-		mod_stage_choose(mod_stage_chosen() >= 1u && mod_stage_chosen() < 4u && mod_stage_count() > mod_stage_chosen() + 1u
+		/* (Springfield, Krustyland, the forest, the cemetery, Moe's Tavern, then the turtle game's: as far as their data
+		   is there) */
+		mod_stage_choose(mod_stage_chosen() >= 1u && mod_stage_chosen() < 5u && mod_stage_count() > mod_stage_chosen() + 1u
 			? mod_stage_chosen() + 1u : 0u);
 		mod_music(0u);
 		area_cleared = 0u;
