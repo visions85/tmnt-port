@@ -457,8 +457,21 @@ void mod_simpsons_camera(void)
 	LAYER(WORKING_LAYER)->y_speed = (uint16_t)(vy >= 0 ? vy : -vy);
 	LAYER(WORKING_LAYER)->y_direction = vy > 0 ? -0x80 : vy < 0 ? 0x7F : 0;
 	if (getenv("TMNT_STAGE_LOG") && tmnt_board.frame % 120u == 0u)
-		fprintf(stderr, "simpsons stage: frame %llu the camera at %d, %d (entry %u%s)\n", (unsigned long long)tmnt_board.frame,
-			mod_simpsons_camera_x(), mod_simpsons_camera_y(), g_cam.entry, push_x && !vx ? ", stopped" : "");
+	{
+		int low = 0x7FFF, high = -0x7FFF;      /* (the players' y, that game's way: up the screen growing) */
+
+		for (unsigned seat = 0; seat < SEATS; seat++)
+			if (in_play(seat))
+			{
+				const int y = (int)((int32_t)OBJECT(SEAT_OBJECT(seat))->y >> 8);
+
+				low = y < low ? y : low;
+				high = y > high ? y : high;
+			}
+		fprintf(stderr, "simpsons stage: frame %llu the camera at %d, %d (entry %u%s; the players' y %d to %d)\n",
+			(unsigned long long)tmnt_board.frame, mod_simpsons_camera_x(), mod_simpsons_camera_y(), g_cam.entry,
+			push_x && !vx ? ", stopped" : "", low, high);
+	}
 }
 
 /* ---- the list, its holds and its events ----
