@@ -326,21 +326,25 @@ static void load_one(const char *path, unsigned which)
 			else if (memcmp(rest, "CAM1", 4) == 0 && length >= MOD_CAMERA_HEAD + 1u
 				&& length >= MOD_CAMERA_HEAD + 1u + (size_t)payload[MOD_CAMERA_HEAD] * MOD_CAMERA_ENTRY)
 				view->camera = payload;
-			else if (memcmp(rest, "CLF1", 4) == 0 && length >= 2u)
+			else if ((memcmp(rest, "CLF1", 4) == 0 && length >= 2u) || (memcmp(rest, "CLF2", 4) == 0 && length >= 4u))
 			{
-				const uint8_t *at = payload + 2;
+				const bool wider = rest[3] == '2';
+				const unsigned size = wider ? 4u : 2u;
+				const uint8_t *at = payload + (wider ? 4 : 2);
 				const unsigned count = payload[0] << 8 | payload[1];
 
-				for (unsigned picture = 0; picture < count && picture < 2u; picture++)
+				view->picture_cell = (int)size;
+				view->picture_sky = wider ? (payload[2] << 8 | payload[3]) : -1;
+				for (unsigned picture = 0; picture < count && picture < 4u; picture++)
 				{
 					const unsigned wide = at[0] << 8 | at[1], high = at[2] << 8 | at[3];
 
-					if ((size_t)(at + 4 + 2u * wide * high - payload) > length)
+					if ((size_t)(at + 4 + size * wide * high - payload) > length)
 						break;
 					view->picture[picture] = at + 4;
 					view->picture_width[picture] = (int)wide;
 					view->picture_height[picture] = (int)high;
-					at += 4 + 2u * wide * high;
+					at += 4 + size * wide * high;
 				}
 			}
 			else if (memcmp(rest, "PIT1", 4) == 0 && which == 1u && length >= 6u)
@@ -467,10 +471,19 @@ void mod_stage_picture(int which, int scroll_y)
 {
 	mod_stage_view *const view = &g_views[file_of_stage()];
 
-	view->picture_on = which >= 1 && which <= 2 && view->picture[which - 1] ? which : 0;
+	view->picture_on = which >= 1 && which <= 4 && view->picture[which - 1] ? which : 0;
+	view->picture_front = 0;
 	view->picture_y = scroll_y;
 	if (!view->picture_on)
 		view->fade = 0;
+}
+
+/* two of the stage's pictures shown in its layers' place, one over the other (Springfield Butte's end scene's: its
+   areas' layers A and B), or none (0) */
+void mod_stage_pictures(int back, int front)
+{
+	mod_stage_picture(back, 0);
+	g_views[file_of_stage()].picture_front = front >= 1 && front <= 4 && g_views[file_of_stage()].picture[front - 1] ? front : 0;
 }
 
 /* the screen lit white for so many frames (the forest's lightning: that game's palette job of kind 6, request 0E08,

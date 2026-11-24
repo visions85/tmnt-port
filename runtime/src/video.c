@@ -1049,10 +1049,47 @@ static void draw_stage_layer(const mod_stage_view *stage, int which, bool opaque
 
 /* MOD: a picture of the other game's stage's in its layers' place (Krustyland's cliff scene), its left at the screen's,
    its rows going round as they scroll up */
+static int picture_pen(const mod_stage_view *stage, int which, int x, int y)
+{
+	const int wide = 8 * stage->picture_width[which], high = 8 * stage->picture_height[which];
+	const uint8_t *cell;
+	int tile, row, pen;
+
+	if (x < 0 || x >= wide || y < 0 || y >= high)
+		return 0;
+	cell = stage->picture[which] + 4 * ((y >> 3) * stage->picture_width[which] + (x >> 3));
+	tile = cell[0] << 8 | cell[1];
+	row = cell[2];
+	pen = tile < stage->tiles ? stage->cells[64 * tile + 8 * (y & 7) + (x & 7)] & 15 : 0;
+	return pen ? 16 * row + pen : 0;
+}
+
 static void draw_stage_picture(const mod_stage_view *stage)
 {
 	const int which = stage->picture_on - 1, wide = 8 * stage->picture_width[which], high = 8 * stage->picture_height[which];
 
+	if (stage->picture_cell == 4)   /* (Springfield Butte's: its cells' tiles 16 bits, a picture over it, the sky) */
+	{
+		for (int y = CLIP_TOP; y <= CLIP_BOTTOM; y++)
+		{
+			uint16_t *line = &g_bitmap[y * BITMAP_WIDTH + BITMAP_LEFT];
+
+			for (int x = CLIP_LEFT - g_left; x <= CLIP_RIGHT + g_right; x++)
+			{
+				/* (that game's 288 columns, 16 in from the board's left as there, black at their sides) */
+				const int map_x = x - 16, map_y = y - 16 + stage->picture_y;
+				int pen = stage->picture_front ? picture_pen(stage, stage->picture_front - 1, map_x, map_y) : 0;
+
+				if (pen == 0)
+					pen = picture_pen(stage, which, map_x, map_y);
+				if (map_x < 0 || map_x >= 288 || map_x >= wide)
+					line[x] = STAGE_PEN;    /* (WIDE: black at its sides) */
+				else
+					line[x] = (uint16_t)(pen ? STAGE_PEN + pen : stage->picture_sky >= 0 ? STAGE_PEN + 16 * stage->picture_sky : STAGE_PEN);
+			}
+		}
+		return;
+	}
 	for (int y = CLIP_TOP; y <= CLIP_BOTTOM; y++)
 	{
 		const int map_y = ((y - 16 + stage->picture_y) % high + high) % high;

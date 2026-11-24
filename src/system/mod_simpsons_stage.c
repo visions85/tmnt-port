@@ -45,6 +45,8 @@ static struct
 	int32_t x, y;                   /* the camera, in 256ths of a pixel */
 	unsigned entry;                 /* the record's entry it follows */
 	bool held_x, held_y;            /* held this frame (by the enemies about, a lock, the waves) */
+	bool driven;                    /* moved by a closing scene, so far a frame (mod_simpsons_camera_drive) */
+	int32_t drive_x, drive_y;
 	unsigned wait_frames;
 	int32_t player_x[SEATS], player_y[SEATS];       /* the players' places before their moves this frame */
 	uint8_t player_floor[SEATS];                    /* ... their floors' heights */
@@ -105,6 +107,15 @@ int mod_simpsons_camera_x(void)
 int mod_simpsons_camera_y(void)
 {
 	return (int)(g_cam.y >> 8);
+}
+
+/* a closing scene moves the camera itself, so far a frame across and in y (256ths; that game's y, up the screen
+   growing), until it stops driving it (Springfield Butte's: down to the river, then on to the waterfall) */
+void mod_simpsons_camera_drive(bool on, int32_t x, int32_t y)
+{
+	g_cam.driven = on;
+	g_cam.drive_x = x;
+	g_cam.drive_y = y;
 }
 
 void mod_simpsons_camera_hold(bool x, bool y)
@@ -444,6 +455,11 @@ void mod_simpsons_camera(void)
 	default:
 		unknown_check(vy >= 0 ? "down" : "up", code);
 		break;
+	}
+	if (g_cam.driven)               /* (a closing scene's move, past the record's stops) */
+	{
+		vx = g_cam.drive_x;
+		vy = g_cam.drive_y;
 	}
 	g_cam.x += vx;
 	g_cam.y += vy;

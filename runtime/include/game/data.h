@@ -83,7 +83,7 @@ uint32_t mod_seat_marker(unsigned seat);    /* (players 5 to 8's markers' animat
 uint32_t mod_profile_count(void);
 uint32_t mod_profile(uint32_t number, uint32_t what);
 uint32_t mod_profile_forced(uint32_t number);
-#define MOD_GOON_TYPES 76u      /* (the types of the other game's enemies: mod_goon_block_of) */
+#define MOD_GOON_TYPES 77u      /* (the types of the other game's enemies: mod_goon_block_of) */
 uint32_t mod_goon_block(void);
 uint32_t mod_goon_block_of(unsigned type);      /* (0 the goon, 1 the goon with a hat, 2 an umbrella, 3 a shovel, 4 bombs, 5 to 8 the fat goons, 9 the zombie,
                                                    10 the lumberjack, 11 the gorilla, 12 the rabbit, 13 to 15 the ninjas, 16 the zombie that
@@ -191,9 +191,12 @@ typedef struct
 	int waves_length;
 	/* its pictures shown in its layers' place in a scene after it ('CLF1': Krustyland's cliff scene), the one shown
 	   (from 1; 0 none) and how far it is scrolled up, and how dark everything is (0 as it is, a step 8 of 255 less) */
-	const uint8_t *picture[2];
-	int picture_width[2], picture_height[2];
+	const uint8_t *picture[4];
+	int picture_width[4], picture_height[4];
 	int picture_on, picture_y, fade;
+	/* ('CLF2', Springfield Butte's end scene's: its cells 4 bytes, a tile of 16 bits and its row; a picture drawn over
+	   the one shown, from 1, 0 none; and the row whose first colour is where neither has a pen, -1 none) */
+	int picture_cell, picture_front, picture_sky;
 	int flash;                      /* (frames left of a white flash: the forest's lightning, mod_stage_flash) */
 	int layer_dx[2], layer_dy[2];   /* (each layer's own offset from the camera: the cemetery's shaft going by) */
 } mod_stage_view;
@@ -235,7 +238,8 @@ void mod_stage_shake(unsigned frames);
 void mod_boss_shade(unsigned level);    /* (the boss's colours by the fifths of his life left, 0 to 5: 5 as he is) */
 void mod_boss_reset(void);
 void mod_stage_pit(int on);
-void mod_stage_picture(int which, int scroll_y);        /* (Krustyland's: a picture of its cliff scene's, 1 or 2, or none) */
+void mod_stage_picture(int which, int scroll_y);
+void mod_stage_pictures(int back, int front);           /* (Springfield Butte's: two of its end scene's, 1 to 4) */        /* (Krustyland's: a picture of its cliff scene's, 1 or 2, or none) */
 void mod_stage_fade(int steps);
 void mod_stage_flash(int frames);
 void mod_stage_layer_offset(int which, int dx, int dy);
@@ -245,6 +249,7 @@ void mod_boss_effect(unsigned which);
 _Bool mod_boss_effect_on(unsigned which);
 void mod_simpsons_stand(uint32_t object);
 void mod_simpsons_lift(uint32_t object, _Bool on);
+void mod_simpsons_camera_drive(_Bool on, int32_t x, int32_t y);
 int mod_simpsons_floor_under(uint32_t object);
 void mod_simpsons_enemy_contacts(uint32_t object);
 /* (the other palette effects the boss's program asks for: mod/tools/build_stage.py, BOSS_EFFECTS) */
@@ -253,7 +258,7 @@ enum { MOD_BOSS_HIT, MOD_BOSS_POSE, MOD_BOSS_LIGHTS_DOWN_A, MOD_BOSS_LIGHTS_DOWN
 /* ... Krustyland's boss's (the Krusty balloon's, in stage2.bin): hit, and the backdrop's three as he rises into view */
 enum { MOD_BALLOON_HIT, MOD_BALLOON_RISE_A, MOD_BALLOON_RISE_B, MOD_BALLOON_RISE_C };
 enum { MOD_FOOTBALL_HIT };      /* (Moe's Tavern's boss's: mod/tools/build_stage.py, FOOTBALL_EFFECTS) */
-enum { MOD_BUTTE_HIT, MOD_BUTTE_WATER };        /* (Springfield Butte's: BUTTE_EFFECTS) */
+enum { MOD_BUTTE_HIT, MOD_BUTTE_WATER, MOD_BUTTE_FALLS_A, MOD_BUTTE_FALLS_B };        /* (Springfield Butte's: BUTTE_EFFECTS) */
 unsigned mod_enemies_about(void);
 void mod_food_jumps_out(uint32_t object);
 void mod_food_jumps_out_as(uint32_t object, unsigned which);

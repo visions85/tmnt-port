@@ -5178,6 +5178,9 @@ static void run_krusty_thing(uint32_t object, goon *t);
 static void krusty_closing_start(void);
 static void krusty_closing(void);
 static void krusty_cliff(void);
+static void butte_closing_start(void);
+static void butte_closing(void);
+static void butte_end(void);
 static void krusty_cliff_start(void);
 
 static void enter(uint32_t object, goon *g)
@@ -7691,6 +7694,13 @@ bool mod_springfield_closing_start(void)
 {
 	const uint64_t since = tmnt_board.frame - g_spring_boss_gone;
 
+	if (mod_butte())                /* (Springfield Butte's: after Maggie, over the waterfall, butte_closing) */
+	{
+		if (getenv("TMNT_NO_BOSS"))
+			return false;
+		butte_closing_start();
+		return true;
+	}
 	if (mod_moes())                 /* (Moe's Tavern's: onto the platform, moes_closing) */
 	{
 		if (getenv("TMNT_NO_BOSS"))
@@ -9522,6 +9532,12 @@ static void run_krusty_thing(uint32_t object, goon *t)
 {
 	g_type = t->type;
 	g_block = t->type;
+	if (t->type == 76u)             /* (Springfield Butte's closing scene's: what has its frames counts them, then gone) */
+	{
+		if (t->stay != 0u && --t->stay == 0u)
+			kt_gone(object, t);
+		return;
+	}
 	if (t->variant == KT_SCENE)     /* (a piece of the closing scene: it moves it, krusty_closing) */
 		return;
 	if (t->variant == KT_BARREL || t->variant == KT_PLAQUE)
@@ -13167,6 +13183,531 @@ static void moes_boss_frame(void)
 		0u, 0u) != 0u;
 }
 
+/* Springfield Butte's closing scene, as there (story scripts 24 to 2B, after its boss: the actor on 24, the family each
+   on 25), 772 frames from once the players stand still: the screen drifts down to the river (y 3/8 a frame, 96
+   frames) as the family walks to the middle and cheers; Maggie floats in down the river on her swim ring from the
+   left (1.5 a frame, a sound every 16 frames); one of them calls "MAGGIE!" (their voice, its balloon); the screen
+   goes on to the right (1.5 a frame) to the waterfall, as far as its record lets it (94F); the family jumps into the
+   river (a splash each), swims after her (2.25 a frame) and tumbles over the waterfall. Meanwhile Krusty's toy
+   helicopter swoops down to her (its sound 7A00, the scene's tune 95) and carries her off, her ring left empty, a
+   bluebird on it, sinking. Then its end scene. The family is the players' characters (by their seat for a turtle,
+   as the cliff scenes have it: kf_who), drawn by their own animations (mod/tools/mapping.py, BUTTE_CLOSING); the
+   players themselves are out of sight meanwhile. Its places are that game's (on the screen: x as the list's, y up it, 88
+   the turtle game's depth 0), put in where the screen is then and staying where they are on the stage as it moves. */
+#define BC_TYPE         76u
+enum { BC_WALK, BC_STAND, BC_CHEER, BC_SPEAK, BC_JUMP, BC_SWIM, BC_TUMBLE, BC_LOOKS_EACH };
+enum { BC_RING = 4 * BC_LOOKS_EACH, BC_RING_EMPTY, BC_HELICOPTER, BC_HELICOPTER_MAGGIE, BC_BIRD, BC_SPLASH, BC_LINE };
+enum { BC_FRAMES = 772 };
+typedef struct
+{
+	uint32_t object;
+	int32_t z, xs, ys, zs, ax, az;          /* (256ths: its height, speeds and accelerations) */
+	unsigned who;                           /* (0 Marge, 1 Homer, 2 Bart, 3 Lisa) */
+	int dropped;                            /* (its height under the floor, drawn as a drop down the screen) */
+	bool on;
+} bc_actor;
+static struct
+{
+	bool on;
+	unsigned t;
+	bc_actor family[SEATS], maggie, helicopter, bird, line;
+	bc_actor mark;                          /* (the mark they walk to, unseen: script 29's, where it is on the stage) */
+	bool camera_down, camera_on, tumbling[SEATS];
+} g_bc;
+
+static void bc_log(const char *what)
+{
+	if (getenv("TMNT_GOONS_LOG"))
+		fprintf(stderr, "frame %llu: Springfield Butte's closing scene: %s\n", (unsigned long long)tmnt_board.frame, what);
+}
+
+/* (one put in, at that game's place on the screen now: x, y up the screen, height) */
+static void bc_put(bc_actor *a, unsigned look, int x, int y, int z)
+{
+	memset(a, 0, sizeof(*a));
+	a->object = kt_make_of(BC_TYPE, KT_SCENE, 0u, x + 0x20, y - 0x88, z > 0 ? (unsigned)z : 0u, look);
+	a->z = z << 8;
+	a->on = a->object != 0u;
+	if (a->on)
+		goon_of(a->object)->timer = 0u;
+}
+
+static void bc_look(bc_actor *a, unsigned look)
+{
+	if (a->on)
+		kt_look(a->object, look);
+}
+
+static void bc_end(bc_actor *a)
+{
+	if (a->on && a->object != 0u && (OBJECT(a->object)->kind & 0x7Fu) == GOON_KIND && goon_of(a->object)->hat == KT_HAT)
+		kt_gone(a->object, goon_of(a->object));
+	a->on = false;
+}
+
+/* a frame of one: its speeds by its accelerations, its move (below its floor, down the screen) */
+static void bc_move(bc_actor *a)
+{
+	int drop;
+
+	if (!a->on)
+		return;
+	a->xs += a->ax;
+	a->zs += a->az;
+	a->z += a->zs;
+	OBJECT(a->object)->x += (uint32_t)a->xs;
+	OBJECT(a->object)->y += (uint32_t)a->ys;
+	drop = a->z < 0 ? a->z : 0;
+	OBJECT(a->object)->y += (uint32_t)(drop - a->dropped);
+	a->dropped = drop;
+	OBJECT(a->object)->height = (uint16_t)(a->z > 0 ? a->z : 0);
+	if ((int16_t)OBJECT(a->object)->screen_x < MOD_SCREEN_LEFT - 96 || (int16_t)OBJECT(a->object)->screen_x > MOD_SCREEN_RIGHT + 128
+		|| (a->z >> 8) < -0x140)
+		bc_end(a);
+}
+
+static void bc_face(bc_actor *a, int toward)
+{
+	if (a->on && toward != 0)
+		OBJECT(a->object)->flags = (uint8_t)((OBJECT(a->object)->flags & ~0x40u) | (toward < 0 ? 0x40u : 0u));
+}
+
+static void bc_family_look(unsigned seat, unsigned look)
+{
+	bc_look(&g_bc.family[seat], BC_LOOKS_EACH * g_bc.family[seat].who + look);
+}
+
+static void butte_end_start(void);
+
+/* its start: the stage engine's, once the players stand still (src/system/mod_simpsons_stage.c) */
+static void butte_closing_start(void)
+{
+	memset(&g_bc, 0, sizeof(g_bc));
+	g_bc.on = true;
+	bc_put(&g_bc.mark, BC_STAND, 0xE0, 0xB8, 0);
+	if (g_bc.mark.on)
+		OBJECT(g_bc.mark.object)->flags &= (uint8_t)~0x80u;
+	for (unsigned seat = 0; seat < SEATS; seat++)
+	{
+		const uint32_t object = SEAT_OBJECT(seat);
+		bc_actor *a = &g_bc.family[seat];
+
+		if (!in_play(seat))
+			continue;
+		bc_put(a, BC_WALK, (int16_t)OBJECT(object)->screen_x - 0x20, (int16_t)OBJECT(object)->screen_y + 0x88,
+			OBJECT(object)->height_whole);
+		a->who = kf_who(seat);
+		bc_family_look(seat, BC_WALK);
+		if (g_bc.mark.on)
+			bc_face(a, (int16_t)OBJECT(g_bc.mark.object)->screen_x - (int16_t)OBJECT(object)->screen_x);
+	}
+	mod_simpsons_camera_drive(true, 0, 0x60);       /* (down to the river, 3/8 a frame: the camera's y grows down the
+	                                                   screen, as far as its map goes) */
+	g_bc.camera_down = true;
+	bc_log("starts");
+}
+
+static void butte_closing(void)
+{
+	const unsigned t = g_bc.t;
+
+	if (!g_bc.on)
+		return;
+	for (unsigned seat = 0; seat < SEATS; seat++)  /* (the players are not in it: out of sight) */
+		if (in_play(seat))
+		{
+			OBJECT(SEAT_OBJECT(seat))->screen_y = (uint16_t)-0x100;
+			OBJECT(SEAT_OBJECT(seat))->y = (uint32_t)(-0x100 << 8);
+		}
+	if (g_bc.camera_down && mod_simpsons_camera_y() >= 32)
+		mod_simpsons_camera_drive(true, 0, 0);
+	if (t == 96u)           /* (the screen stops going down; Maggie floats in, the family cheers) */
+	{
+		mod_simpsons_camera_drive(true, 0, 0);  /* (held there: its own camera would take it back to its stops) */
+		g_bc.camera_down = false;
+		bc_put(&g_bc.maggie, BC_RING, 0x20, 0xA0, 0);
+		g_bc.maggie.xs = 0x180;
+		effect(0x7C00u, 0u);
+		for (unsigned seat = 0; seat < SEATS; seat++)
+		{
+			g_bc.family[seat].xs = g_bc.family[seat].ys = 0;
+			bc_family_look(seat, BC_CHEER);
+		}
+		bc_log("Maggie floats in");
+	}
+	if (t >= 96u && t < 320u && ((t - 96u) & 15u) == 0u && g_bc.maggie.on)     /* (her sound) */
+		effect(0x4A00u, 0u);
+	if (t == 192u)
+		for (unsigned seat = 0; seat < SEATS; seat++)
+			bc_family_look(seat, BC_STAND);
+	if (t == 240u)          /* ("MAGGIE!": one of them, at random) */
+	{
+		unsigned count = 0, seat = 0;
+
+		for (unsigned each = 0; each < SEATS; each++)
+			count += g_bc.family[each].on;
+		if (count)
+		{
+			unsigned pick = (unsigned)random_below((uint16_t)count, OBJECT_ADDRESS(0));
+
+			for (seat = 0; seat < SEATS; seat++)
+				if (g_bc.family[seat].on && pick-- == 0u)
+					break;
+			bc_family_look(seat, BC_SPEAK);
+			effect(0x3F08u + g_bc.family[seat].who, 0u);
+			bc_put(&g_bc.line, BC_LINE, (int16_t)OBJECT(g_bc.family[seat].object)->screen_x - 0x20,
+				(int16_t)OBJECT(g_bc.family[seat].object)->screen_y + 0x88 - 2,
+				OBJECT(g_bc.family[seat].object)->height_whole + 0x42);
+			bc_log("one of the family calls Maggie");
+		}
+	}
+	if (t == 300u)
+		bc_end(&g_bc.line);
+	if (t == 260u)          /* (the screen goes on to the waterfall, as far as its record goes) */
+	{
+		mod_simpsons_camera_drive(true, 0x180, 0);
+		g_bc.camera_on = true;
+	}
+	if (g_bc.camera_on && mod_simpsons_camera_x() >= 0x94F)
+	{
+		mod_simpsons_camera_drive(true, 0, 0);
+		g_bc.camera_on = false;
+	}
+	if (t == 264u)
+		for (unsigned seat = 0; seat < SEATS; seat++)
+		{
+			bc_family_look(seat, BC_STAND);
+			if (g_bc.family[seat].on && g_bc.maggie.on)
+				bc_face(&g_bc.family[seat], (int16_t)OBJECT(g_bc.maggie.object)->screen_x - (int16_t)OBJECT(g_bc.family[seat].object)->screen_x);
+		}
+	if (t == 288u)          /* (into the river) */
+	{
+		for (unsigned seat = 0; seat < SEATS; seat++)
+		{
+			bc_actor *a = &g_bc.family[seat];
+
+			bc_family_look(seat, BC_JUMP);
+			bc_face(a, 1);
+			a->ys = -0x120;
+			a->zs = 0x600;
+			a->az = -0x60;
+		}
+		bc_log("the family jumps into the river");
+	}
+	if (t == 320u)          /* (the helicopter swoops down to Maggie) */
+	{
+		bc_put(&g_bc.helicopter, BC_HELICOPTER, 0x18F, 0xC0, 0x60);
+		g_bc.helicopter.xs = 0x0E;
+		g_bc.helicopter.ax = 2;
+		effect(0x7A00u, 0u);
+		mod_music(0x9500u);
+		g_bc.maggie.ys = 0x40;
+		bc_log("the helicopter swoops down");
+	}
+	if (t == 320u)          /* (in: a splash each, and they swim after her) */
+	{
+		effect(0x4E00u, 0u);
+		for (unsigned seat = 0; seat < SEATS; seat++)
+		{
+			bc_actor *a = &g_bc.family[seat], splash;
+
+			if (!a->on)
+				continue;
+			a->ys = a->zs = a->az = 0;
+			OBJECT(a->object)->height = 0u;
+			a->z = 0;
+			bc_put(&splash, BC_SPLASH, (int16_t)OBJECT(a->object)->screen_x - 0x20,
+				(int16_t)OBJECT(a->object)->screen_y + 0x88 - 2, 0);
+			if (splash.on)
+				goon_of(splash.object)->stay = 80u;
+			bc_family_look(seat, BC_SWIM);
+			a->xs = 0x240;          /* (as there they are seen to go: 3/4 a frame across the screen as it goes on) */
+		}
+	}
+	if (t == 416u)          /* (the helicopter takes her) */
+	{
+		bc_look(&g_bc.helicopter, BC_HELICOPTER_MAGGIE);
+		g_bc.helicopter.ax = 8;
+		g_bc.helicopter.az = 3;
+	}
+	if (t == 432u)
+	{
+		g_bc.helicopter.ax = g_bc.helicopter.az = 0;
+		bc_look(&g_bc.maggie, BC_RING_EMPTY);
+		bc_log("the helicopter carries Maggie off");
+	}
+	if (t == 442u && g_bc.maggie.on)        /* (a bluebird on the empty ring) */
+	{
+		bc_put(&g_bc.bird, BC_BIRD, (int16_t)OBJECT(g_bc.maggie.object)->screen_x - 0x20,
+			(int16_t)OBJECT(g_bc.maggie.object)->screen_y + 0x88 - 1, 0x10);
+		g_bc.bird.xs = g_bc.maggie.xs;
+		g_bc.bird.ys = g_bc.maggie.ys;
+	}
+	if (t == 490u)
+	{
+		g_bc.helicopter.xs = 0x40;
+		g_bc.helicopter.zs = 0x20;
+	}
+	if (t == 496u)
+		g_bc.maggie.az = g_bc.bird.az = -0x30;
+	if (t == 570u)
+		g_bc.helicopter.az = 0x10;
+	for (unsigned seat = 0; seat < SEATS; seat++)  /* (past the waterfall's edge: over it) */
+	{
+		bc_actor *a = &g_bc.family[seat];
+
+		if (t >= 448u && a->on && !g_bc.tumbling[seat] && mod_simpsons_camera_x() >= 0x930
+			&& (int16_t)OBJECT(a->object)->screen_x - 0x20 + mod_simpsons_camera_x() - 0x40 >= 0xA17 - 0x22)  /* (its x A17
+			   there; here 34 short of it, where the water meets the rock as there it is seen to) */
+		{
+			g_bc.tumbling[seat] = true;
+			bc_family_look(seat, BC_TUMBLE);
+			a->xs = 0x60;
+			a->az = -1;
+		}
+	}
+	/* (each frame: the walk to the mark, the screen's middle (at first, and again as the screen goes on, 3 a frame),
+	   then everyone's moves) */
+	if (t < 96u || (t >= 272u && t < 288u))
+		for (unsigned seat = 0; seat < SEATS; seat++)
+		{
+			bc_actor *a = &g_bc.family[seat];
+
+			if (!a->on || !g_bc.mark.on)
+				continue;
+			{
+				const int dx = (int16_t)OBJECT(g_bc.mark.object)->screen_x - (int16_t)OBJECT(a->object)->screen_x;
+				const int dy = (int16_t)OBJECT(g_bc.mark.object)->screen_y - (int16_t)OBJECT(a->object)->screen_y;
+				const int ax = abs(dx), ay = abs(dy), length = ax > ay ? ax + ay / 2 : ay + ax / 2;
+
+				const int speed = t < 96u ? 0x180 : 0x300;
+
+				a->xs = length > 3 ? dx * speed / length : 0;
+				a->ys = length > 3 ? dy * speed / length : 0;
+				if (t < 96u && length <= 3)
+					bc_family_look(seat, BC_STAND);
+				else if (t >= 272u)
+				{
+					bc_family_look(seat, length > 16 ? BC_WALK : BC_STAND);
+					if (length <= 16)
+						a->xs = a->ys = 0;
+				}
+			}
+		}
+	for (unsigned seat = 0; seat < SEATS; seat++)
+		bc_move(&g_bc.family[seat]);
+	bc_move(&g_bc.maggie);
+	bc_move(&g_bc.helicopter);
+	bc_move(&g_bc.bird);
+	if (++g_bc.t > BC_FRAMES)
+	{
+		for (unsigned seat = 0; seat < SEATS; seat++)
+			bc_end(&g_bc.family[seat]);
+		bc_end(&g_bc.maggie);
+		bc_end(&g_bc.helicopter);
+		bc_end(&g_bc.bird);
+		bc_end(&g_bc.line);
+		bc_end(&g_bc.mark);
+		g_bc.on = false;
+		if (getenv("TMNT_GOONS_LOG"))
+			fprintf(stderr, "frame %llu: Springfield Butte's closing scene is over\n", (unsigned long long)tmnt_board.frame);
+		butte_end_start();
+	}
+}
+
+/* Springfield Butte's end scene after its closing scene, as there (its stage_5_end, bank 12): its waterfall from above
+   (its map's area 1: the cliffs on layer A, the falling water and the lake on B; stage6.bin's 'CLF2'), the spray at
+   its top, to its tune (9A00, with 7E00); each player's family member in turn (by the seat, or the extra character
+   the player is), 32 frames apart, with their scream, drifting right and falling into the distance (its zoom two
+   steps smaller each frame; then its far-off look), and splashing into the lake (4E00); 320 frames; then the family
+   afloat on the lake's bank (area 3), 64 frames; then everything grows dark over 224, and the stage ends. From its
+   frame 240 on, attack or jump skips it. Its figures are the cliff scene's (KF_TYPE). */
+enum { BE_SPLASH = 10, BE_SPRAY = 11 };
+static struct
+{
+	bool on;
+	unsigned e;
+	kf_figure f[4];
+	kc_actor spray;
+	uint32_t splash[4];
+} g_be;
+
+static void butte_end_clear(void)
+{
+	for (unsigned figure = 0; figure < 4u; figure++)
+	{
+		if (g_be.f[figure].a.on && g_be.f[figure].a.object != 0u && goon_of(g_be.f[figure].a.object)->hat == KT_HAT)
+			kt_gone(g_be.f[figure].a.object, goon_of(g_be.f[figure].a.object));
+		g_be.f[figure].a.on = false;
+		if (g_be.splash[figure] != 0u && goon_of(g_be.splash[figure])->hat == KT_HAT)
+			kt_gone(g_be.splash[figure], goon_of(g_be.splash[figure]));
+		g_be.splash[figure] = 0u;
+	}
+	if (g_be.spray.on && g_be.spray.object != 0u && goon_of(g_be.spray.object)->hat == KT_HAT)
+		kt_gone(g_be.spray.object, goon_of(g_be.spray.object));
+	g_be.spray.on = false;
+}
+
+/* (a figure's place: that game's on the screen, its camera at 0, 0, and its zoom) */
+static void be_place(const kf_figure *f)
+{
+	const int depth = (f->a.y >> 8) - 0x88 + mod_simpsons_camera_y();
+	const int screen_x = (f->a.x >> 8) + 0x20;
+
+	OBJECT(f->a.object)->x = (uint32_t)((spawn_x & ~0xFFu) + (uint32_t)((screen_x - 0x1A0) * 256));
+	OBJECT(f->a.object)->y = (uint32_t)((spawn_y & ~0xFFu) + (uint32_t)((depth - 0x100) * 256));
+	OBJECT(f->a.object)->height = (uint16_t)(((f->a.z >> 8) > 0 ? (f->a.z >> 8) : 0) << 8);
+	goon_of(f->a.object)->zoom = f->zoom;
+}
+
+static void butte_end_start(void)
+{
+	unsigned order = 0;
+
+	memset(&g_be, 0, sizeof(g_be));
+	g_be.on = true;
+	for (uint32_t object = OBJECT_ADDRESS(4); object < OBJECT_ADDRESS(60); object += 0x50u)
+		if (OBJECT(object)->flags != 0u && ((OBJECT(object)->kind & 0x7Fu) == GOON_KIND || (OBJECT(object)->kind & 0x7Fu) == 0x7Du))
+		{
+			goon_of(object)->hat = 0u;
+			remove_object(object);
+		}
+	mod_stage_pictures(1, 2);
+	mod_boss_effect(MOD_BUTTE_FALLS_A);     /* (its falling water's colours going round: palette effects 10, 11) */
+	mod_boss_effect(MOD_BUTTE_FALLS_B);
+	mod_music(0u);
+	effect(0x7E00u, 0u);
+	mod_music(0x9A00u);
+	for (unsigned seat = 0; seat < SEATS && order < 4u; seat++)    /* (the jumpers, above the screen's top) */
+		if (in_play(seat))
+		{
+			kf_figure *f = &g_be.f[order];
+
+			memset(f, 0, sizeof(*f));
+			f->who = kf_who(seat);
+			f->a.x = k_jumpers[f->who] << 8;
+			f->a.y = 0x80 << 8;
+			f->a.z = 0x100 << 8;
+			f->a.object = kt_make_of(KF_TYPE, KT_SCENE, 0u, k_jumpers[f->who] + 0x20, 0x80 - 0x88 + mod_simpsons_camera_y(), 0x100u,
+				KF_BIG + f->who);
+			f->a.on = f->a.object != 0u;
+			f->wait = 32u * (order + 1u);
+			if (f->a.on)
+				OBJECT(f->a.object)->flags &= (uint8_t)~0x80u;
+			order++;
+		}
+	g_be.spray.object = kt_make_of(KF_TYPE, KT_SCENE, 0u, 0xE8 + 0x20, 0x80 - 0x88 + mod_simpsons_camera_y(), 0x38u, BE_SPRAY);
+	g_be.spray.on = g_be.spray.object != 0u;
+	if (getenv("TMNT_GOONS_LOG"))
+		fprintf(stderr, "frame %llu: Springfield Butte's end scene starts\n", (unsigned long long)tmnt_board.frame);
+}
+
+static void butte_end_over(void)
+{
+	butte_end_clear();
+	g_be.on = false;
+	mod_simpsons_camera_drive(false, 0, 0);
+	mod_music(0u);
+	mod_stage_fade(0);
+	mod_stage_picture(0, 0);
+	if (getenv("TMNT_GOONS_LOG"))
+		fprintf(stderr, "frame %llu: Springfield Butte's end scene is over\n", (unsigned long long)tmnt_board.frame);
+	mod_simpsons_stage_closed();
+}
+
+static void butte_end(void)
+{
+	const unsigned e = g_be.e;
+
+	if (!g_be.on)
+		return;
+	for (unsigned seat = 0; seat < SEATS; seat++)
+		if (in_play(seat))
+		{
+			OBJECT(SEAT_OBJECT(seat))->screen_y = (uint16_t)-0x100;
+			OBJECT(SEAT_OBJECT(seat))->y = (uint32_t)(-0x100 << 8);
+		}
+	if (e >= 240u)          /* (attack or jump skips it from here) */
+		for (unsigned seat = 0; seat < SEATS; seat++)
+			if (in_play(seat) && ((player_inputs(seat) & (uint8_t)~player_inputs_last_frame(seat)) & 0x30u) != 0u)
+			{
+				butte_end_over();
+				return;
+			}
+	if (e < 320u)           /* (each jumps when its wait is over, falls into the distance and splashes into the lake) */
+	{
+		for (unsigned figure = 0; figure < 4u; figure++)
+		{
+			kf_figure *f = &g_be.f[figure];
+
+			if (g_be.splash[figure] != 0u && goon_of(g_be.splash[figure])->stay != 0u && --goon_of(g_be.splash[figure])->stay == 0u)
+			{
+				kt_gone(g_be.splash[figure], goon_of(g_be.splash[figure]));
+				g_be.splash[figure] = 0u;
+			}
+			if (!f->a.on)
+				continue;
+			if (f->wait != 0u)
+			{
+				if (--f->wait == 0u)
+				{
+					effect(0x3F28u + f->who, 0u);
+					f->a.xs = 0x200;
+					f->a.zs = -0x600;
+					f->zoom = 0x30u;
+				}
+				continue;
+			}
+			if (f->phase == 0u && f->zoom + 2u > 0xFFu)     /* (far off: its small look, its own size again) */
+			{
+				kt_look(f->a.object, KF_FAR + f->who);
+				f->zoom = 0x40u;
+				f->phase = 1u;
+			}
+			else
+				f->zoom = (uint8_t)(f->zoom + 2u);
+			if (f->phase == 1u && f->zoom >= 0x80u)         /* (into the lake) */
+			{
+				effect(0x4E00u, 0u);
+				g_be.splash[figure] = kt_make_of(KF_TYPE, KT_SCENE, 0u, (int16_t)OBJECT(f->a.object)->screen_x,
+					(int16_t)OBJECT(f->a.object)->screen_y, OBJECT(f->a.object)->height_whole, BE_SPLASH);
+				if (g_be.splash[figure] != 0u)
+					goon_of(g_be.splash[figure])->stay = (uint16_t)kt_time(BE_SPLASH);
+				kt_gone(f->a.object, goon_of(f->a.object));
+				f->a.on = false;
+				continue;
+			}
+			if (f->a.xs >= 8)
+				f->a.xs -= 8;
+			f->a.zs += 0x16;
+			if (f->a.zs >= -0x10)
+				f->a.zs = -0x10;
+			f->a.x += f->a.xs;
+			f->a.z += f->a.zs;
+			if ((f->a.z >> 8) < 0x100)
+				OBJECT(f->a.object)->flags |= 0x80u;
+			be_place(f);
+		}
+		if (g_be.spray.on && OBJECT(g_be.spray.object)->frame_time == 0u)
+			kt_look(g_be.spray.object, BE_SPRAY);
+	}
+	else if (e == 320u)     /* (the family afloat on the lake's bank) */
+	{
+		butte_end_clear();
+		mod_stage_pictures(3, 4);
+	}
+	else if (e >= 384u)     /* (everything grows dark) */
+	{
+		mod_stage_fade((int)((e - 384u) * 32u / 224u));
+		if (e >= 384u + 224u)
+		{
+			butte_end_over();
+			return;
+		}
+	}
+	g_be.e++;
+}
+
 /* Moe's Tavern's closing (its story actor on script 0C, the players each on 0E, after the boss: story_stage_4_end): the
    players stand still; then each walks to the mark the script puts (that game's x D8, y C0), stands, and walks onto
    the platform the boss's place leaves behind the booths (the set 10's 0C there, spaced 20 apart); it rises with
@@ -14191,6 +14732,9 @@ void mod_springfield_spawns(void)
 		memset(&g_fb, 0, sizeof(g_fb));
 		memset(&g_mc, 0, sizeof(g_mc));
 		g_mc_on = 0u;
+		memset(&g_bc, 0, sizeof(g_bc));
+		memset(&g_be, 0, sizeof(g_be));
+		mod_simpsons_camera_drive(false, 0, 0);
 		mod_stage_picture(0, 0);
 		memset(&g_ride, 0, sizeof(g_ride));
 		if (!getenv("TMNT_GOONS_NO_TUNE"))
@@ -14207,6 +14751,8 @@ void mod_springfield_spawns(void)
 	moes_closing();
 	krusty_closing();
 	krusty_cliff();
+	butte_closing();
+	butte_end();
 	mod_simpsons_spawns();
 	foot_arrivals();
 	if (mod_krustyland())
