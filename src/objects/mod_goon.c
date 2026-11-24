@@ -16433,7 +16433,7 @@ static struct
 		int fx;
 	} s[BN_SEATS + 1u];
 	unsigned last_result, place, placed, results_state, results_timer, tag_time;
-	int car_back, car_front, car_sign;      /* (the car scene's scrolls and its sign's place, in 256ths) */
+	int car_back, car_front, car_sign;      /* (the car scene's scrolls and its helicopter's place, in 256ths) */
 	bool flying, pumped;                    /* (bonus 1's: its flights begun; a pump this frame, for its puff) */
 	unsigned pump_count;
 	unsigned posed, car_timer;
