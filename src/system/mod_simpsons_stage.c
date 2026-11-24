@@ -880,6 +880,8 @@ void mod_simpsons_stage_won(void)
 /* its closing scene is over */
 void mod_simpsons_stage_closed(void)
 {
+	if (mod_bonus_after_stage())    /* (the bonus stage after it first: objects/mod_goon.c, the bonus stages) */
+		return;
 	g_end.state = STAGE_DONE;
 	if (log_on())
 		fprintf(stderr, "simpsons stage: frame %llu its closing scene is over: the stage ends\n", (unsigned long long)tmnt_board.frame);

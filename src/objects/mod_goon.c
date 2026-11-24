@@ -5213,6 +5213,7 @@ static void butte_closing_start(void);
 static void butte_closing(void);
 static void butte_end(void);
 static void dreamland_closing_start(void);
+static void mod_bonus_frame(void);
 static void dreamland_closing(void);
 static void krusty_cliff_start(void);
 
@@ -9415,8 +9416,8 @@ static uint32_t kt_make_of(unsigned type, unsigned which, unsigned param, int sc
 	take_free_object_in_group(3u, &object, &free);
 	if (!free)
 		take_free_object_in_group(1u, &object, &free);
-	if (!free && (type == KC_TYPE || type == DB_TYPE))      /* (the closing scene's, and Dreamland's boss's pieces: the
-	                                   enemies' group is empty then) */
+	if (!free && (type == KC_TYPE || type == DB_TYPE || (type >= 87u && type <= 93u)))      /* (the closing scene's,
+	                                   Dreamland's boss's pieces, the bonus stages': the enemies' group is empty then) */
 		take_free_object_in_group(0u, &object, &free);
 	if (!free)
 		return 0u;
@@ -16357,6 +16358,1443 @@ static void db_piece_run(uint32_t object, goon *t)
 	}
 }
 
+/* ---- the bonus stages ----
+
+   That game's two bonus stages (its src/stages/bonus_1.c, bonus_2.c, src/bonus/): the first after Springfield, the
+   second after Dreamland, before the next stage (mod_simpsons_stage_closed asks: mod_bonus_after_stage). Their
+   pictures and their fixed layer are their own files' (mod/tools/build_stage.py: bonus1.bin, bonus2.bin; the
+   runtime's mod_stage_bonus), their sprites the blocks 87 (its pieces, kind 0E), 88 to 91 (the family's bonus looks,
+   0A to 0D) and 92 (the computer's flyer falling and lying, a balloon's pop), in their palette (page 10). For up to
+   eight players: the four seats of that game's in front (a seat nobody plays, the computer's), players 5 to 8 in a
+   second row. TMNT_NO_BONUS=1 leaves them out, for tests.
+
+   Its title card, as there (balloon.c, bonus_pan, bonus_title, bonus_blink_hints; 1.3 of the notes): its tune
+   (8700); the TV set, its black screen's BONUS STAGE board rising behind it 3 a frame from 208 below; then its two
+   buttons being hit, HIT BUTTONS blinking 32 frames in 64, and 192 frames on its title in a speech balloon, spoken
+   (3F30, 3F31); attack or jump skips it from its 210th frame; at its 384th it is over (0000). Then its contest's
+   backdrop, READY (3F32) and the tags of the players over their places for 255 frames (a seat nobody plays: CPU);
+   GO (3F33) and the contest; its results (8800, results.c): the best result's boxes first, each 14 frames after the
+   last, its sign (WINNER, 2ND, 3RD, 4TH: places as competitions count them) hopping onto its box, its box's text
+   typed a letter every 4 frames (PLAYER, C P U or NO POINTS); 60 frames; the points counted up together a point
+   every 4 frames (0801; 0A01 a box done); and each first place played has 20 more life of 40. */
+#define BN_PIECES       87u             /* (its blocks: that game's kind 0E, the family's 0A to 0D, and the rest) */
+#define BN_FAMILY       88u
+#define BN_MISC         92u
+#define BN_TURTLES      93u             /* (the turtles' own frames held: mapping.py's TURTLE_POSES, 10 a turtle) */
+#define BN_SEATS        8u
+#define BN_DEMO         BN_SEATS        /* (the title card's player showing how: a seat of its own) */
+enum { TP_ASLEEP, TP_UP_1, TP_UP_2, TP_UP_3, TP_UP_4, TP_DAZED, TP_STAND, TP_CROUCH, TP_CROUCH_2, TP_HANG, TP_POSES };
+#define TP_PICTURES     (1u + 4u * TP_POSES)    /* (then each turtle's picture of the choice screen: its balloon) */
+enum { B2_WAIT, B2_LEVEL, B2_END_POSE = 6, B2_FULL, B2_SHAKE, B2_SQUASH, B2_JUMPS, B2_BOUNCE };    /* (bonus 2's seats' states) */
+#define BN_TITLE_WAIT   192u
+#define BN_SKIP         210u
+#define BN_INTRO        384u
+#define BN_TIME         491u            /* (its timer's: 10 'seconds' of 49 ticks, the last the 491st: bonus_timer_tick) */
+enum { BN_OFF, BN_TITLE_CARD, BN_READY, BN_CONTEST, BN_RESULTS, BN_END, BN_POSES, BN_CAR, BN_FLY };
+/* (its tables: mod_stage_bonus_tables, that game's 021D28 on: bonus 2's gloves' places across by the seat, its shake,
+   its squash across and up, its eyes' jumps by the seat, its heads' places, its eyes' places by the kind; the
+   signs' hop, the texts, the boxes' tiles) */
+enum { BR_GLOVES = 0x00, BR_SHAKE = 0x1C, BR_SQUASH_X = 0x25, BR_SQUASH_Y = 0x2D, BR_JUMPS = 0x35, BR_HEADS = 0x55,
+	BR_EYES = 0x5D, BR_HOP = 0x74, BR_CPU = 0x94, BR_PLAYER = 0xA7, BR_NONE = 0xBB, BR_TILES = 0xC9 };
+
+static struct
+{
+	unsigned which, state, e, after;        /* (which bonus, its state, its frames in it; the stage it followed) */
+	bool done;
+	bool one_row;                           /* (WIDE with room, more than four: the eight in one row, bn_layout) */
+	int pitch, zoom;                        /* (... a seat's width there, and their zoom) */
+	int slot[BN_SEATS], slots;              /* (... each seat shown its place in it, from the left; how many) */
+	int board_y;                            /* (the title card's board, scrolled: from -208 up to 0) */
+	uint32_t buttons, hints, rays, title, sign;     /* (the title card's sprites; READY and GO) */
+	unsigned ready_count;                   /* (GO's frames left) */
+	struct
+	{
+		bool shown, played;             /* (a seat shown: the four always, 5 to 8 played; played: not the computer's) */
+		uint32_t tag, result_sign, result_rays;
+		unsigned presses, wait, result;         /* (the stand-in contest's) */
+		int hop, sign_z, text_delay, text_wait;
+		unsigned cursor, shown_points, place;
+		const uint8_t *text;
+		bool placed, no_points, counted;
+		/* (bonus 2's: its figure, its character's: that game's family member, or a turtle in its own frames) */
+		bool turtle;
+		unsigned member, turtle_number, colour;
+		uint32_t head, eyes, glove;
+		int x, y, z, zoom;              /* (its head's place, that game's, and its zoom: 40, or the second row's) */
+		int head_x, head_y, meter, zoom_x, zoom_y;
+		unsigned level, quiet, st, timer, glove_look;
+		int glove_x, glove_y, glove_z;
+		/* (bonus 1's: its balloon's zooms across and up, its height and its flyer's, and their speeds, in 256ths) */
+		uint16_t width, height;
+		bool high;                      /* (its balloon higher: the second row's, crowded) */
+		int32_t bz, fz, bzs, fzs;
+		unsigned growing, pumping, flight, ftimer, fwait, rate, cwait;
+		uint32_t hose, pump;
+		int fx;
+	} s[BN_SEATS + 1u];
+	unsigned last_result, place, placed, results_state, results_timer, tag_time;
+	int car_back, car_front, car_sign;      /* (the car scene's scrolls and its sign's place, in 256ths) */
+	bool flying, pumped;                    /* (bonus 1's: its flights begun; a pump this frame, for its puff) */
+	unsigned pump_count;
+	unsigned posed, car_timer;
+} g_bn;
+
+static void bn_log(const char *what)
+{
+	if (getenv("TMNT_GOONS_LOG"))
+		fprintf(stderr, "frame %llu: bonus stage %u: %s\n", (unsigned long long)tmnt_board.frame, g_bn.which, what);
+}
+
+/* a sprite of one of its blocks: that game's animation 'look' (80 on) of 'type''s set, at that game's place (x on
+   the screen, y up the screen, z up, as its bonus objects have them), put or moved (0: made) */
+static uint32_t bn_put(uint32_t object, unsigned type, unsigned look, int x, int y, int z, bool restart)
+{
+	const int high = z > 255 ? z - 255 : 0;         /* (higher than this game's heights: the rest in its depth) */
+	const int screen_x = x + 0x20, depth = y + high - 0x88 + mod_simpsons_camera_y();
+	const unsigned number = type == BN_MISC || type == BN_TURTLES ? look : (look & 0x7Fu);
+
+	if (!object)
+	{
+		object = kt_make_of(type, KT_SCENE, 0u, screen_x, depth, (unsigned)(z < 0 ? 0 : z > 255 ? 255 : z), number - 1u);
+		if (!object)
+			return 0u;
+		OBJECT(object)->flags = 0x81u;
+		goon_of(object)->bob = (uint8_t)number;
+		return object;
+	}
+	OBJECT(object)->x = (uint32_t)((spawn_x & ~0xFFu) + (uint32_t)((screen_x - 0x1A0) * 256));
+	OBJECT(object)->y = (uint32_t)((spawn_y & ~0xFFu) + (uint32_t)((depth - 0x100) * 256));
+	OBJECT(object)->height = (uint16_t)((z < 0 ? 0 : z > 255 ? 255 : z) << 8);
+	OBJECT(object)->flags |= 0x80u;
+	if (restart || goon_of(object)->bob != number)
+	{
+		kt_look(object, number - 1u);
+		goon_of(object)->bob = (uint8_t)number;
+	}
+	return object;
+}
+
+static void bn_off(uint32_t *object)
+{
+	if (*object && (OBJECT(*object)->kind & 0x7Fu) == GOON_KIND && goon_of(*object)->hat == KT_HAT)
+		kt_gone(*object, goon_of(*object));
+	*object = 0u;
+}
+
+/* its seats' places: x across (that game's), and the second row's under the first's; or, in one row (WIDE: bn_layout),
+   the eight a seat's width ('g_bn.pitch') apart about the middle of that game's four */
+static int bn_seat_x(unsigned seat, int first, int pitch)
+{
+	if (g_bn.one_row && seat < BN_SEATS)
+		return first + 3 * pitch / 2 + g_bn.pitch * (2 * g_bn.slot[seat] - (g_bn.slots - 1)) / 2;
+	return first + pitch * (int)(seat & 3u);
+}
+
+/* whether a seat is the second row's (its box and sign lower): players 5 to 8's; in one row every other one shown */
+static bool bn_low(unsigned seat)
+{
+	return seat != BN_DEMO && (g_bn.one_row ? (g_bn.slot[seat] & 1) != 0 : seat >= 4u);
+}
+
+/* the seats' layout for the contest: with more than four shown and WIDE wide enough (a seat 48 across at least: 16:9
+   and 20:9), one row of those shown, in the middle, smaller as they are closer (three quarters with 60 across); else
+   two rows */
+static unsigned bn_shown_count(void);
+static void bn_layout(void)
+{
+	g_bn.pitch = (320 + mod_wide_left() + mod_wide_right() - 16) / 8;
+	g_bn.one_row = bn_shown_count() > 4u && g_bn.pitch >= 48;
+	g_bn.slots = 0;         /* (the seats shown side by side, those not shown leaving no gap) */
+	for (unsigned seat = 0; seat < BN_SEATS; seat++)
+		g_bn.slot[seat] = g_bn.s[seat].shown ? g_bn.slots++ : 0;
+	g_bn.zoom = !g_bn.one_row ? 0x55 : g_bn.pitch >= 60 ? 0x55 : 0x55 * 60 / g_bn.pitch;
+	if (getenv("TMNT_GOONS_LOG"))
+		fprintf(stderr, "frame %llu: bonus stage %u: %s, %d across a seat\n", (unsigned long long)tmnt_board.frame, g_bn.which,
+			g_bn.one_row ? "one row" : "two rows", g_bn.pitch);
+}
+
+static void bn_clear_sprites(void)
+{
+	for (uint32_t object = OBJECT_ADDRESS(4); object < OBJECT_ADDRESS(60); object += 0x50u)
+		if (OBJECT(object)->flags != 0u && (OBJECT(object)->kind & 0x7Fu) == GOON_KIND && goon_of(object)->hat == KT_HAT
+			&& goon_of(object)->type >= BN_PIECES && goon_of(object)->type <= BN_TURTLES)
+			kt_gone(object, goon_of(object));
+	g_bn.buttons = g_bn.hints = g_bn.rays = g_bn.title = g_bn.sign = 0u;
+	for (unsigned seat = 0; seat <= BN_SEATS; seat++)
+		g_bn.s[seat].tag = g_bn.s[seat].result_sign = g_bn.s[seat].result_rays = g_bn.s[seat].head = g_bn.s[seat].eyes
+			= g_bn.s[seat].glove = g_bn.s[seat].hose = g_bn.s[seat].pump = 0u;
+}
+
+static bool bn_pressed(unsigned seat)
+{
+	return in_play(seat) && ((player_inputs(seat) & (uint8_t)~player_inputs_last_frame(seat)) & 0x30u) != 0u;
+}
+
+static unsigned bn_shown_count(void);
+
+/* the second row's place from the first's: bonus 2's further back and 10 to the left; bonus 1's further back still and
+   half a place to the right, its balloons rising between the first's */
+static void bn_row_offset(int *dx, int *dy)
+{
+	if (g_bn.one_row)
+	{
+		*dx = *dy = 0;
+		return;
+	}
+	*dx = g_bn.which == 1u ? 0x08 : -0x10;
+	*dy = g_bn.which == 1u ? 0x20 : 0x40;  /* (the first's on the road still, just behind: their balloons over
+	                                           the first row's, as they may be) */
+}
+
+/* the bonus stage after the stage just closed, if it has one: begun (and the stage not done until it is over) */
+int mod_bonus_after_stage(void)
+{
+	const unsigned chosen = mod_stage_chosen(), which = chosen == 1u ? 1u : chosen == 7u ? 2u : 0u;
+
+	if (!which || getenv("TMNT_NO_BONUS") || (g_bn.done && g_bn.after == chosen && g_bn.which == which))
+		return false;
+	memset(&g_bn, 0, sizeof(g_bn));
+	g_bn.which = which;
+	g_bn.after = chosen;
+	if (mod_stage_bonus((int)which) != (int)which)
+	{
+		g_bn.done = true;
+		return false;
+	}
+	for (uint32_t object = OBJECT_ADDRESS(4); object < OBJECT_ADDRESS(60); object += 0x50u)
+		if (OBJECT(object)->flags != 0u && ((OBJECT(object)->kind & 0x7Fu) == GOON_KIND || (OBJECT(object)->kind & 0x7Fu) == 0x7Du))
+		{
+			goon_of(object)->hat = 0u;
+			remove_object(object);
+		}
+	for (unsigned seat = 0; seat < BN_SEATS; seat++)
+	{
+		g_bn.s[seat].played = in_play(seat);
+		g_bn.s[seat].shown = seat < 4u || g_bn.s[seat].played;
+	}
+	mod_stage_pictures(1, 2);
+	g_bn.board_y = -0xD0;
+	mod_stage_picture_y(g_bn.board_y, 0);
+	mod_stage_fix_clear();
+	mod_music(0u);
+	mod_music(0x8700u);
+	g_bn.state = BN_TITLE_CARD;
+	bn_log("its title card");
+	return true;
+}
+
+static void bn_over(void)
+{
+	bn_clear_sprites();
+	mod_stage_fix_clear();
+	mod_stage_picture(0, 0);
+	mod_stage_bonus(0);
+	mod_music(0u);
+	g_bn.state = BN_OFF;
+	g_bn.done = true;
+	bn_log("is over");
+	mod_simpsons_stage_closed();
+}
+
+/* the contest's start: its backdrop, READY and the tags */
+static void bn2_set_up_seats(void);
+static void b1_set_up_seats(void);
+
+static void bn_contest_start(void)
+{
+	bn_clear_sprites();
+	mod_music(0u);
+	mod_stage_pictures(3, 0);
+	g_bn.sign = bn_put(0u, BN_PIECES, 0x86u, 0xE8, 0x11C, 0, true);
+	effect(0x3F32u, 0u);
+	g_bn.tag_time = 0xFFu;
+	bn_layout();
+	if (g_bn.which == 2u)
+		bn2_set_up_seats();
+	else
+		b1_set_up_seats();
+	for (unsigned seat = 0; seat < BN_SEATS; seat++)        /* (the tags: nP in its colours, or CPU; 5P to 8P over the
+	                                                           second row, made: mapping.py) */
+	{
+		const bool back = seat >= 4u;
+		int dx = 0, dy = 0;
+
+		if (back)
+			bn_row_offset(&dx, &dy);
+		const int x = bn_seat_x(seat, g_bn.which == 1u ? 0x7C : 0x78, 0x48) + dx;
+		const int y = (g_bn.which == 1u ? 0x98 : 0xA8) + dy;
+
+		if (!g_bn.s[seat].shown)
+			continue;
+		g_bn.s[seat].tag = g_bn.s[seat].played ? bn_put(0u, BN_FAMILY + (seat & 3u), back ? 0x98u : 0x90u, x, y, 0, true)
+			: bn_put(0u, BN_PIECES, 0xAEu, x, y, 0, true);
+	}
+	g_bn.state = BN_READY;
+	g_bn.e = 0u;
+	bn_log("READY");
+}
+
+/* the results' cells: a box's text typed and its points, at that game's fixed layer's places (a seat's box 9 columns
+   from the last; the second row's 10 rows under the first's) */
+static int bn_box_column(unsigned seat)
+{
+	if (g_bn.one_row)       /* (under its sign, past the board's columns in WIDE: mod_stage_fix) */
+	{
+		const int from = bn_seat_x(seat, 0x78, 0x48) - 0x78;
+
+		return 3 + (from >= 0 ? from / 8 : -((-from + 7) / 8));
+	}
+	return 15 + 9 * (int)(seat & 3u) - 12;
+}
+
+static int bn_box_row(unsigned seat)
+{
+	return 11 - 2 + (bn_low(seat) ? 10 : 0);
+}
+
+static void bn_number(unsigned seat, unsigned number)
+{
+	const int column = bn_box_column(seat) + 3, row = bn_box_row(seat) + 5;
+	char digits[4];
+	const int length = snprintf(digits, sizeof(digits), "%u", number > 999u ? 999u : number);
+
+	for (int at = 0; at < length; at++)
+		mod_stage_fix(column + at, row, digits[at] - '0', g_bn.s[seat].played ? 0 : 1);
+}
+
+/* a seat's box placed, with its sign (that game's sign for the place as a competition counts it) */
+static void bn_place(unsigned seat, unsigned state)
+{
+	/* (WINNER, 2ND, 3RD, 4TH; then 5TH to 8TH, made from that game's 4TH and its digits: mapping.py, its pieces' CB on) */
+	static const uint8_t k_signs[8] = { 0x8Bu, 0x8Cu, 0x8Du, 0x8Eu, 0xCBu, 0xCCu, 0xCDu, 0xCEu };
+	const uint8_t *tables = mod_stage_bonus_tables();
+	const unsigned sign = k_signs[(state > 8u ? 8u : state) - 1u];
+	const int x = bn_seat_x(seat, 0x78, 0x48), z = bn_low(seat) ? 0xD0 - 0x50 : 0xD0;
+	const bool played = g_bn.s[seat].played;
+	const int rows = g_bn.s[seat].result ? 7 : 4;
+
+	g_bn.s[seat].result_sign = bn_put(0u, BN_PIECES, sign, x, 0x60, z, true);
+	g_bn.s[seat].result_rays = bn_put(0u, BN_PIECES, sign <= 0x8Eu ? sign + 5u : 0x93u, x, 0x60, z, true);
+	g_bn.s[seat].sign_z = z;
+	g_bn.s[seat].hop = 0x1F;
+	g_bn.s[seat].text_delay = 10;
+	g_bn.s[seat].text_wait = -1;
+	g_bn.s[seat].cursor = (unsigned)(bn_box_row(seat) + 1) * 64u + (unsigned)(bn_box_column(seat) + MOD_FIX_LEFT + 1);
+	g_bn.s[seat].placed = true;
+	g_bn.s[seat].place = g_bn.place;
+	if (played && g_bn.s[seat].result == 0u)
+	{
+		g_bn.s[seat].text = tables ? tables + BR_NONE : NULL;
+		g_bn.s[seat].no_points = true;
+		g_bn.s[seat].place = 4u;
+	}
+	else
+		g_bn.s[seat].text = tables ? tables + (played ? BR_PLAYER : BR_CPU) : NULL;
+	for (int row = 0; tables && row < rows; row++)  /* (its box: that game's tiles, in its colour row) */
+		for (int column = 0; column < 8; column++)
+			mod_stage_fix(bn_box_column(seat) + column, bn_box_row(seat) + row, tables[BR_TILES + 8 * row + column], played ? 0 : 1);
+	if (getenv("TMNT_GOONS_LOG"))
+		fprintf(stderr, "frame %llu: bonus stage %u: seat %u's result %u, its sign %02X, its place %u\n", (unsigned long long)tmnt_board.frame,
+			g_bn.which, seat + 1u, g_bn.s[seat].result, sign, g_bn.s[seat].place);
+	g_bn.s[seat].result++;
+	g_bn.placed++;
+}
+
+/* the next group: the best result not placed yet, each seat that has it */
+static void bn_place_next(void)
+{
+	unsigned best = 0u;
+	bool found = false;
+
+	for (unsigned seat = 0; seat < BN_SEATS; seat++)
+		if (g_bn.s[seat].shown && !g_bn.s[seat].placed && g_bn.s[seat].result < g_bn.last_result
+			&& (!found || g_bn.s[seat].result > best))
+		{
+			best = g_bn.s[seat].result;
+			found = true;
+		}
+	if (!found)
+		return;
+	g_bn.last_result = best;
+	{
+		const unsigned state = g_bn.placed + 1u;
+
+		for (unsigned seat = 0; seat < BN_SEATS; seat++)
+			if (g_bn.s[seat].shown && !g_bn.s[seat].placed && g_bn.s[seat].result == best)
+				bn_place(seat, state);
+	}
+	g_bn.place++;
+	g_bn.results_timer = 0x0Eu;
+}
+
+static unsigned bn_shown_count(void)
+{
+	unsigned count = 0u;
+
+	for (unsigned seat = 0; seat < BN_SEATS; seat++)
+		count += g_bn.s[seat].shown ? 1u : 0u;
+	return count;
+}
+
+/* each frame of the results: the signs hopping, the texts typed; then the count */
+static bool bn_results(void)
+{
+	const uint8_t *tables = mod_stage_bonus_tables();
+
+	if (g_bn.results_state == 0u)
+	{
+		g_bn.last_result = 0xFFFFu;
+		g_bn.place = 1u;
+		g_bn.placed = 0u;
+		bn_place_next();
+		g_bn.results_state = 1u;
+		return false;
+	}
+	if (g_bn.results_state <= 3u)           /* (its boxes' animation: the signs hopping, the texts typed, until the
+	                                           count) */
+	{
+		for (unsigned seat = 0; seat < BN_SEATS; seat++)
+		{
+			if (!g_bn.s[seat].placed)
+				continue;
+			if (g_bn.s[seat].hop > 0 && tables)
+			{
+				g_bn.s[seat].sign_z += (int8_t)tables[BR_HOP + g_bn.s[seat].hop];
+				g_bn.s[seat].hop--;
+				bn_put(g_bn.s[seat].result_sign, BN_PIECES, goon_of(g_bn.s[seat].result_sign)->bob | 0x80u,
+					bn_seat_x(seat, 0x78, 0x48), 0x60, g_bn.s[seat].sign_z, false);
+				bn_put(g_bn.s[seat].result_rays, BN_PIECES, goon_of(g_bn.s[seat].result_rays)->bob | 0x80u,
+					bn_seat_x(seat, 0x78, 0x48), 0x60, g_bn.s[seat].sign_z, false);
+			}
+			if (g_bn.s[seat].text_delay > 0 && --g_bn.s[seat].text_delay == 0)
+				g_bn.s[seat].text_wait = 1;
+			if (g_bn.s[seat].text_wait > 0 && --g_bn.s[seat].text_wait == 0 && g_bn.s[seat].text)
+			{
+				const uint8_t *at = g_bn.s[seat].text;
+
+				while (*at == '$')      /* (the cursor moved) */
+				{
+					g_bn.s[seat].cursor += (unsigned)(at[1] << 8 | at[2]);
+					at += 3;
+				}
+				if (*at == 0u)
+					g_bn.s[seat].text = NULL;
+				else
+				{
+					const int column = (int)(g_bn.s[seat].cursor & 63u) - MOD_FIX_LEFT, row = (int)(g_bn.s[seat].cursor >> 6);
+
+					if (*at == '%')
+						mod_stage_fix(column + 1, row, 0, g_bn.s[seat].played ? 0 : 1);
+					else
+						mod_stage_fix(column, row, *at - 0x30, g_bn.s[seat].played ? 0 : 1);
+					g_bn.s[seat].cursor++;
+					g_bn.s[seat].text = at + 1;
+					g_bn.s[seat].text_wait = 4;
+				}
+			}
+		}
+	}
+	if (g_bn.results_state <= 2u)           /* (placing: each group 14 frames after the last) */
+	{
+		if (g_bn.results_timer && --g_bn.results_timer == 0u)
+		{
+			if (g_bn.placed >= bn_shown_count())
+			{
+				g_bn.results_state = 3u;
+				g_bn.results_timer = 0x3Cu;
+			}
+			else
+				bn_place_next();
+		}
+		return false;
+	}
+	if (g_bn.results_state == 3u)           /* (60 frames) */
+	{
+		if (--g_bn.results_timer == 0u)
+		{
+			g_bn.results_state = 4u;
+			g_bn.results_timer = 4u;
+		}
+		return false;
+	}
+	if (--g_bn.results_timer != 0u)         /* (the count: a point every 4 frames, all boxes together) */
+		return false;
+	g_bn.results_timer = 4u;
+	{
+		bool all = true;
+
+		for (unsigned seat = 0; seat < BN_SEATS; seat++)
+		{
+			if (!g_bn.s[seat].placed || g_bn.s[seat].no_points)
+				continue;
+			if (g_bn.s[seat].shown_points + 1u >= g_bn.s[seat].result)
+			{
+				if (!g_bn.s[seat].counted)
+					effect(0x0A01u, 0u);
+				g_bn.s[seat].counted = true;
+				continue;
+			}
+			all = false;
+			g_bn.s[seat].shown_points++;
+			bn_number(seat, g_bn.s[seat].shown_points);
+		}
+		effect(0x0801u, 0u);
+		return all;
+	}
+}
+
+/* each first place played: 20 more life of 40 */
+static void bn_reward(void)
+{
+	for (unsigned seat = 0; seat < BN_SEATS; seat++)
+		if (g_bn.s[seat].played && g_bn.s[seat].place == 1u && !g_bn.s[seat].no_points && in_play(seat))
+		{
+			const uint32_t turtle = SEAT_OBJECT(seat);
+			const unsigned bars = OBJECT(turtle)->health_bars + 5u;
+
+			OBJECT(turtle)->health_bars = (uint8_t)(bars > 10u ? 10u : bars);
+			turtle_save_health(0u, turtle);
+			if (getenv("TMNT_GOONS_LOG"))
+				fprintf(stderr, "frame %llu: bonus stage %u: player %u wins, 20 more life\n",
+					(unsigned long long)tmnt_board.frame, g_bn.which, seat + 1u);
+		}
+}
+
+/* ---- the second bonus stage's contest (that game's src/bonus/wake_up.c) ----
+
+   Each seat's figure lies asleep: that game's family member its player plays (its head, 0A to 0D's 88, its eyes
+   over it, 91 to 96 as its level goes, and a glove, 0E's 88, or the computer's grey one, C5, for a seat nobody
+   plays: kind_of_seat), or a turtle its player plays, in its own frames (lying down, getting up in four steps as
+   its level goes, up and dazed, standing: mapping.py's TURTLE_POSES), slapped by the glove all the same. Its places
+   that game's (heads at 78, C0, 108, 150 across, C0 up; the eyes and the glove by its tables) for the four seats;
+   players 5 to 8's in a second row, further back: 40 higher, 10 to the left, three quarters their size. Each press
+   of attack or jump (the computer's: by chance, as there, one frame in eight) raises its level 180 (of 5400 full);
+   it falls 8 a frame, and B0 more a frame after 15 frames with none. A press while it lies still slaps it, and it
+   reacts for 16 frames (one of four by chance: shaking, squashed and stretched, its eyes jumping aside, bouncing;
+   each from a level on). The first level full, or the time up (491 frames), ends it; the results by the levels.
+   Then the winners' heads beam and their gloves make a V (a turtle stands up), the others' eyes open wide. */
+static unsigned bn2_random(void)
+{
+	return (unsigned)random_below(0x100u, 0u) & 0xFFu;
+}
+
+static int bn2_scale(const typeof(g_bn.s[0]) *s, int value)
+{
+	return value * 0x40 / s->zoom;
+}
+
+/* a seat's figure: whom it plays, and its place (the second row's further back and smaller) */
+static void bn2_seat_set_up(unsigned seat, unsigned cpu_character, unsigned player)
+{
+	static const uint8_t k_member[4] = { 3, 2, 0, 1 };      /* (Lisa, Bart, Marge, Homer: their sets there) */
+	typeof(g_bn.s[0]) *s = &g_bn.s[seat];
+	const uint8_t *tables = mod_stage_bonus_tables();
+	const unsigned column = seat == BN_DEMO ? 0u : seat & 3u;
+
+	s->turtle = false;
+	if (s->played)
+	{
+		const unsigned character = mod_player_character[player];
+
+		s->turtle = character < 4u;
+		s->turtle_number = character & 3u;
+		s->member = character >= 4u ? k_member[(character - 4u) & 3u] : 0u;
+		s->colour = OBJECT(SEAT_OBJECT(player))->colour;
+	}
+	else                    /* (the computer's: a character nobody plays, bn_cpu_characters) */
+	{
+		s->turtle = cpu_character < 4u;
+		s->turtle_number = cpu_character & 3u;
+		s->member = cpu_character >= 4u ? k_member[(cpu_character - 4u) & 3u] : 0u;
+		s->colour = 0xFFu;
+	}
+	s->x = tables ? (int)(tables[BR_HEADS + 2u * column] << 8 | tables[BR_HEADS + 2u * column + 1u]) : 0x78 + 0x48 * (int)column;
+	s->y = 0xC0;
+	s->z = 0;
+	s->zoom = 0x40;
+	if (g_bn.one_row && seat != BN_DEMO)    /* (one row: each a seat's width on from the first's place) */
+	{
+		s->x = bn_seat_x(seat, tables ? (int)(tables[BR_HEADS] << 8 | tables[BR_HEADS + 1u]) : 0x78, 0x48);
+		s->zoom = g_bn.zoom;
+	}
+	else if (seat >= 4u && seat != BN_DEMO)
+	{
+		s->x -= 0x10;
+		s->y += 0x40;
+		s->zoom = 0x55;
+	}
+	s->head_x = s->x;
+	s->head_y = s->y;
+	s->zoom_x = s->zoom_y = s->zoom;
+	s->level = 0u;
+	s->quiet = 0u;
+	s->meter = 0;
+	s->st = B2_WAIT;
+	s->timer = 0u;
+}
+
+/* its figure drawn as it is: the head (or the turtle) where its reaction has it, the eyes by its level, the glove */
+static void bn2_draw(unsigned seat)
+{
+	typeof(g_bn.s[0]) *s = &g_bn.s[seat];
+	const uint8_t *tables = mod_stage_bonus_tables();
+	const unsigned step = (s->level >> 8) >> 4 > 5u ? 5u : (s->level >> 8) >> 4;
+
+	if (!tables)
+		return;
+	if (s->turtle)
+	{
+		const unsigned pose = s->st == B2_FULL || (s->st == B2_END_POSE && g_bn.s[seat].place == 1u) ? TP_STAND
+			: s->st == B2_END_POSE ? TP_DAZED : step;
+
+		s->head = bn_put(s->head, BN_TURTLES, 1u + s->turtle_number * TP_POSES + pose, s->head_x, s->head_y, s->z, false);
+		if (s->head)
+		{
+			OBJECT(s->head)->colour = (uint8_t)s->colour;
+			goon_of(s->head)->zoom = (uint8_t)s->zoom_x;
+			goon_of(s->head)->zoom_y = (uint8_t)s->zoom_y;
+		}
+	}
+	else
+	{
+		/* (the eyes' place on the head as big as the head is drawn, across and up: so that, squashed, they stay on
+		   its face) */
+		const int eyes_x = s->head_x + (int8_t)tables[BR_EYES + 2u * s->member] * 0x40 / s->zoom_x + s->meter;
+		const int eyes_z = s->z + (int8_t)tables[BR_EYES + 2u * s->member + 1u] * 0x40 / s->zoom_y;
+		const unsigned eyes = s->st == B2_END_POSE ? 0x96u : 0x91u + step;
+
+		s->head = bn_put(s->head, BN_FAMILY + s->member, s->head ? goon_of(s->head)->bob | 0x80u : 0x88u, s->head_x, s->head_y, s->z, false);
+		s->eyes = bn_put(s->eyes, BN_FAMILY + s->member, eyes, eyes_x, s->head_y - 2, eyes_z, false);
+		if (s->head && s->eyes)
+		{
+			goon_of(s->head)->zoom = goon_of(s->eyes)->zoom = (uint8_t)s->zoom_x;
+			goon_of(s->head)->zoom_y = goon_of(s->eyes)->zoom_y = (uint8_t)s->zoom_y;
+		}
+	}
+}
+
+static void bn2_put(unsigned seat)
+{
+	typeof(g_bn.s[0]) *s = &g_bn.s[seat];
+	const uint8_t *tables = mod_stage_bonus_tables();
+	const int eyes_x = tables && !s->turtle ? s->x + bn2_scale(s, (int8_t)tables[BR_EYES + 2u * s->member]) : s->x - bn2_scale(s, 8);
+
+	s->glove_look = s->played ? 0x88u : 0xC5u;
+	bn2_draw(seat);
+	s->glove_x = eyes_x + bn2_scale(s, tables ? tables[BR_GLOVES + (s->member & 3u)] : 8);
+	s->glove_y = s->y - 0x30;
+	s->glove_z = bn2_scale(s, 0x30);
+	s->glove = bn_put(s->glove, BN_PIECES, s->glove_look, s->glove_x, s->glove_y, s->glove_z, true);
+	if (s->glove)
+		goon_of(s->glove)->zoom = (uint8_t)s->zoom;
+}
+
+/* its level, a frame of it (when the contest runs: 'active'); whether it is full */
+static bool bn2_level(unsigned seat, bool pressed, bool active)
+{
+	typeof(g_bn.s[0]) *s = &g_bn.s[seat];
+
+	if ((s->level >> 8) >> 2 > 0x14u)       /* (full) */
+	{
+		if (s->st < B2_SHAKE && s->st != B2_END_POSE)
+			s->st = B2_FULL;
+		bn2_draw(seat);
+		return true;
+	}
+	if (active)
+	{
+		s->level = s->level > 8u ? s->level - 8u : 0u;
+		if (pressed)
+		{
+			s->level += 0x180u;
+			s->quiet = 0u;
+			if (s->st == B2_LEVEL)          /* (a slap, and a reaction) */
+			{
+				s->st = B2_SHAKE + (bn2_random() >> 6);
+				s->timer = 0x10u;
+				s->head_y = s->y;
+				if (s->head && !s->turtle)
+					bn_put(s->head, BN_FAMILY + s->member, 0x88u, s->head_x, s->head_y, s->z, true);
+				if (s->glove)
+				{
+					bn_put(s->glove, BN_PIECES, s->glove_look + 1u, s->glove_x, s->glove_y, s->glove_z, true);
+					effect(0x4900u, 0u);
+				}
+			}
+		}
+		else if (s->quiet == 0x0Fu)
+		{
+			s->level = s->level > 0xB0u ? s->level - 0xB0u : 0u;
+			if (s->level == 0u)
+				s->quiet = 0u;
+		}
+		else
+			s->quiet++;
+	}
+	bn2_draw(seat);
+	return false;
+}
+
+/* a seat's frame: its press (the computer's by chance), its reaction, its level */
+static bool bn2_seat(unsigned seat, bool active, unsigned random)
+{
+	typeof(g_bn.s[0]) *s = &g_bn.s[seat];
+	const uint8_t *tables = mod_stage_bonus_tables();
+	const bool pressed = s->played && seat != BN_DEMO ? bn_pressed(seat) : ((s->member ^ random) & 0x0Fu) < 2u;
+
+	s->meter = 0;
+	if (s->st == B2_WAIT || s->st == B2_END_POSE || s->st == B2_FULL)
+	{
+		bn2_draw(seat);
+		return s->st == B2_FULL;
+	}
+	if (s->st >= B2_SHAKE)
+	{
+		if (--s->timer == 0u)
+		{
+			s->st = B2_LEVEL;
+			s->head_x = s->x;
+			/* (its squash over: drawn its size again, as there, where its zoom is kept but drawn only while its
+			   squash asks for it each frame) */
+			s->zoom_x = s->zoom_y = s->zoom;
+			if (s->glove)
+				bn_put(s->glove, BN_PIECES, s->glove_look, s->glove_x, s->glove_y, s->glove_z, true);
+			return bn2_level(seat, pressed, active);
+		}
+		{
+			const unsigned k = s->timer >> 1, hi = s->level >> 8;
+
+			switch (s->st)
+			{
+			case B2_SHAKE:
+				s->head_x = s->x + bn2_scale(s, (int8_t)tables[BR_SHAKE + k]);
+				break;
+			case B2_SQUASH:
+				if ((int8_t)hi > 0x30)
+				{
+					s->zoom_x = tables[BR_SQUASH_X + k] * s->zoom / 0x40;
+					s->zoom_y = tables[BR_SQUASH_Y + k] * s->zoom / 0x40;
+				}
+				break;
+			case B2_JUMPS:
+				if (hi > 0x48u && !s->turtle)
+				{
+					s->meter = (int8_t)tables[BR_JUMPS + 8u * (s->member & 3u) + k];
+					if (k == 7u && s->head)
+						bn_put(s->head, BN_FAMILY + s->member, 0x89u, s->head_x, s->head_y, s->z, true);
+				}
+				break;
+			default:
+				if (hi > 0x18u)
+					s->head_y = s->y + ((s->timer & 2u) ? 4 : -4);
+				break;
+			}
+		}
+	}
+	return bn2_level(seat, pressed, active);
+}
+
+/* its end pose: the eyes wide open; a winner's head beaming and its glove a V (a turtle standing up) */
+static void bn2_end_pose(unsigned seat)
+{
+	typeof(g_bn.s[0]) *s = &g_bn.s[seat];
+
+	s->st = B2_END_POSE;
+	s->level = 0x5C00u;
+	if (s->place == 1u)
+	{
+		if (s->head && !s->turtle)
+			bn_put(s->head, BN_FAMILY + s->member, 0x8Au, s->head_x, s->head_y, s->z, true);
+		if (s->glove)
+			bn_put(s->glove, BN_PIECES, s->glove_look + 2u, s->glove_x, s->glove_y, s->glove_z, true);
+	}
+	bn2_draw(seat);
+}
+
+/* the computer's seats' characters: each one nobody plays, never one shown twice: of the family first (the seat's
+   own there, Marge, Homer, Bart or Lisa, if it can), then a turtle */
+static void bn_cpu_characters(unsigned characters[BN_SEATS])
+{
+	static const uint8_t k_own[4] = { 6, 7, 5, 4 };         /* (the seats' own family member there, as a character here) */
+	bool taken[8] = { false, false, false, false, false, false, false, false };
+
+	for (unsigned seat = 0; seat < BN_SEATS; seat++)
+		if (g_bn.s[seat].shown && g_bn.s[seat].played)
+			taken[mod_player_character[seat] & 7u] = true;
+	for (unsigned seat = 0; seat < BN_SEATS; seat++)
+	{
+		unsigned character = k_own[seat & 3u];
+
+		if (!g_bn.s[seat].shown || g_bn.s[seat].played)
+			continue;
+		for (unsigned other = 4u; taken[character] && other < 8u; other++)
+			if (!taken[other])
+				character = other;
+		for (unsigned other = 0u; taken[character] && other < 4u; other++)
+			if (!taken[other])
+				character = other;
+		taken[character] = true;
+		characters[seat] = character;
+	}
+}
+
+static void bn2_set_up_seats(void)
+{
+	unsigned characters[BN_SEATS] = { 0 };
+
+	bn_cpu_characters(characters);
+	for (unsigned seat = 0; seat < BN_SEATS; seat++)
+	{
+		if (!g_bn.s[seat].shown)
+			continue;
+		bn2_seat_set_up(seat, characters[seat], seat);
+		bn2_put(seat);
+		if (getenv("TMNT_GOONS_LOG"))
+			fprintf(stderr, "frame %llu: bonus stage 2: seat %u is %s %u%s\n", (unsigned long long)tmnt_board.frame, seat + 1u,
+				g_bn.s[seat].turtle ? "turtle" : "family member", g_bn.s[seat].turtle ? g_bn.s[seat].turtle_number : g_bn.s[seat].member,
+				g_bn.s[seat].played ? "" : " (the computer's)");
+	}
+}
+
+/* ---- the first bonus stage's contest (that game's src/bonus/balloon.c) ----
+
+   Each seat's character stands at a pump with a hose to its balloon: one of the family at its own pump (0A to 0D's 81
+   idle, 82 pumping), its balloon its own head (85 empty, 86 blown up, drawn as big as its zooms say); a turtle in its
+   own frames (standing, crouched and up as it pumps), its balloon its picture of the choice screen (mapping.py's
+   TURTLE_POSES' block's last four), as tall as that game's Krusty head (its stand-ins' balloon).
+   Its places that game's (balloons at 7C, BC, FC, 13C across, 28 up; the pumps and hoses at 92, D0, 110, 14E); players
+   5 to 8's in a second row just behind, on the road still: 20 back, 8 to the right, their balloons on longer hoses
+   above the first row's (B1_HIGH), every balloon no taller full than B1_BAND (b1_fit), all three quarters their size. Each press of attack
+   or jump (the computer's every so many frames, as there: bonus_1_set_absent_rates) pumps, and for 16 frames the
+   balloon grows (1C00 in its step's terms) on an axis by chance (up three times in four), the other when that one is
+   at its most; then, with no press, it shrinks (1800). Its size from A0 to 1A0: full ends the contest, or the time up
+   (491 frames); its result (its size less A0) / 4. Then the results; then each balloon still too small (160 or less)
+   is pumped up by itself, and (AD00) each flies off with its character hanging from it, after 15 frames a place:
+   the balloon rising first, its character 32 frames later, faster and faster, gone above the screen. */
+#define B1_FULL         0x1A0u
+#define B1_SMALL        0x160u
+#define B1_BAND         76u             /* (crowded: a balloon's most height, full; the second row's over the first's) */
+#define B1_LOW          0x28            /* (a balloon's height over its character's place: the first row's) */
+#define B1_HIGH         0x56            /* (... the second row's, crowded: its balloons all over the first row's) */
+enum { BF_WAIT, BF_TAKE_OFF, BF_LIFT, BF_RISE, BF_GONE };
+
+static unsigned b1_size(const typeof(g_bn.s[0]) *s)
+{
+	return (0x100u - (s->width >> 8)) + (0x100u - (s->height >> 8));
+}
+
+/* a zoom of that game's for this seat's row (the second row's three quarters as big) */
+static unsigned b1_zoom(const typeof(g_bn.s[0]) *s, unsigned zoom)
+{
+	const unsigned scaled = zoom * (unsigned)s->zoom / 0x40u;
+
+	return scaled > 0xFFu ? 0xFFu : scaled;
+}
+
+/* crowded (more than four, the second row's balloons over the first's): how much less tall (40 as it is) a seat's
+   balloon is drawn, so that full (as tall as that game's zoom 20 makes it, its head twice its height) it is at most
+   B1_BAND high; the heads' own heights (0A to 0D's 86: Marge's hair, Homer, Bart, Lisa) and a turtle's picture's as
+   it is drawn (two thirds of 128) */
+static unsigned b1_fit(const typeof(g_bn.s[0]) *s)
+{
+	static const uint8_t k_tall[4] = { 127, 96, 96, 96 };
+	const unsigned tall = s->turtle ? 85u : k_tall[s->member & 3u], full = 0x20u * (unsigned)s->zoom / 0x40u;
+	const unsigned fit = (tall * 0x40u * 0x40u + full * B1_BAND - 1u) / (full * B1_BAND);
+
+	return s->zoom == 0x40 || g_bn.one_row || fit < 0x40u ? 0x40u : fit;      /* (in one row as there) */
+}
+
+static uint8_t b1_byte(unsigned zoom)
+{
+	return (uint8_t)(zoom > 0xFFu ? 0xFFu : zoom);
+}
+
+static void b1_draw(unsigned seat)
+{
+	typeof(g_bn.s[0]) *s = &g_bn.s[seat];
+	const bool empty = (s->width >> 8) == 0xB0u && (s->height >> 8) == 0xB0u;
+	const int bz = s->bz >> 8;
+
+	if (s->flight != BF_GONE)
+	{
+		/* (the balloon: the family's own head, the empty head at its own size; a turtle's its picture of the choice
+		   screen, two thirds as big as its zooms say: as tall as the Krusty head that game's stand-ins have) */
+		if (s->turtle)
+			s->head = bn_put(s->head, BN_TURTLES, TP_PICTURES + s->turtle_number, s->x, s->y, bz, false);
+		else
+			s->head = bn_put(s->head, BN_FAMILY + s->member, empty ? 0x85u : 0x86u, s->x, s->y, bz, false);
+		if (s->head && s->turtle)
+		{
+			goon_of(s->head)->zoom = b1_byte((s->width >> 8) * (unsigned)s->zoom / 0x40u * 3u / 2u);
+			goon_of(s->head)->zoom_y = b1_byte((s->height >> 8) * (unsigned)s->zoom / 0x40u * 3u / 2u * b1_fit(s) / 0x40u);
+			OBJECT(s->head)->colour = (uint8_t)s->turtle_number;
+		}
+		else if (s->head)
+		{
+			goon_of(s->head)->zoom = (uint8_t)b1_zoom(s, empty ? 0x40u : s->width >> 8);
+			goon_of(s->head)->zoom_y = empty ? (uint8_t)b1_zoom(s, 0x40u)
+				: b1_byte((s->height >> 8) * (unsigned)s->zoom / 0x40u * b1_fit(s) / 0x40u);
+		}
+	}
+	else
+		bn_off(&s->head);
+	if (s->flight >= BF_TAKE_OFF && s->flight != BF_GONE)  /* (its character hanging from it) */
+	{
+		s->eyes = s->turtle ? bn_put(s->eyes, BN_TURTLES, 1u + s->turtle_number * TP_POSES + TP_HANG, s->fx, s->y, s->fz >> 8, false)
+			: bn_put(s->eyes, BN_FAMILY + s->member, 0x83u, s->fx, s->y, s->fz >> 8, false);
+		if (s->eyes)
+			goon_of(s->eyes)->zoom = (uint8_t)(s->zoom == 0x40 ? 0u : s->zoom);
+	}
+	else
+		bn_off(&s->eyes);
+}
+
+/* its pump and hose: pumping, idle (stopped at its stroke's end), or the pump alone and the hose lying, flown */
+static void b1_pump(unsigned seat, unsigned how)
+{
+	typeof(g_bn.s[0]) *s = &g_bn.s[seat];
+
+	if (s->turtle)          /* (a turtle beside the pump, crouching and up as it pumps; the pump alone, that game's) */
+	{
+		const unsigned pose = how == 1u ? ((tmnt_board.frame >> 2) & 1u ? TP_CROUCH : TP_CROUCH_2) : TP_STAND;
+
+		s->pump = bn_put(s->pump, BN_FAMILY, 0x8Fu, s->glove_x, s->y, 0, false);
+		if (how == 2u)
+			bn_off(&s->glove);
+		else
+			s->glove = bn_put(s->glove, BN_TURTLES, 1u + s->turtle_number * TP_POSES + pose, s->glove_x - bn2_scale(s, 0x14), s->y + 1, 0, false);
+	}
+	else                    /* (one of the family at its pump; flown, the pump alone) */
+		s->glove = bn_put(s->glove, BN_FAMILY + (how == 2u ? 0u : s->member), how == 2u ? 0x8Fu : how == 1u ? 0x82u : 0x81u,
+			s->glove_x, s->y, 0, false);
+	s->hose = bn_put(s->hose, BN_PIECES, how == 2u ? 0x83u : how == 1u ? 0x82u : 0x81u, s->glove_x, s->y, 0, false);
+	if (s->glove)
+		goon_of(s->glove)->zoom = (uint8_t)(s->zoom == 0x40 ? 0u : s->zoom);
+	if (s->pump)
+		goon_of(s->pump)->zoom = (uint8_t)(s->zoom == 0x40 ? 0u : s->zoom);
+	if (s->hose)
+	{
+		goon_of(s->hose)->zoom = (uint8_t)(s->zoom == 0x40 ? 0u : s->zoom);
+		/* (the second row's, crowded, up to its balloon's height: its 48 pixels as much longer, up and down) */
+		goon_of(s->hose)->zoom_y = how != 2u && s->high
+			? (uint8_t)(48u * 0x40u / (48u * 0x40u / (unsigned)s->zoom + (unsigned)(B1_HIGH - B1_LOW))) : 0u;
+	}
+	if (s->turtle && s->glove)
+		OBJECT(s->glove)->colour = (uint8_t)s->colour;
+}
+
+static void b1_seat_set_up(unsigned seat, unsigned cpu_character, unsigned player)
+{
+	typeof(g_bn.s[0]) *s = &g_bn.s[seat];
+	const unsigned column = seat & 3u;
+
+	bn2_seat_set_up(seat, cpu_character, player);   /* (whom it plays) */
+	static const int16_t k_pumps[4] = { 0x92, 0xD0, 0x110, 0x14E };
+
+	s->x = 0x7C + 0x40 * (int)column;
+	s->fx = 0x92 + 0x40 * (int)column;
+	s->glove_x = k_pumps[column];
+	s->y = 0xB0;
+	s->zoom = 0x40;
+	if (seat != BN_DEMO && bn_shown_count() > 4u)   /* (more than four: all three quarters their size, the second
+	                                                   row further back and half a place across, its balloons
+	                                                   between the first's; or in one row, WIDE's: bn_layout) */
+		s->zoom = g_bn.zoom;
+	if (g_bn.one_row && seat != BN_DEMO)    /* (one row: each a seat's width on, its pump as the first's beside it) */
+	{
+		s->x = bn_seat_x(seat, 0x7C, 0x40);
+		s->fx = s->x + 0x16;
+		s->glove_x = s->x + 0x16;
+	}
+	if (seat >= 4u && seat != BN_DEMO)
+	{
+		int dx, dy;
+
+		bn_row_offset(&dx, &dy);
+		s->x += dx;
+		s->fx += dx;
+		s->glove_x += dx;
+		s->y += dy;
+	}
+	s->width = s->height = 0xB000u;
+	s->high = !g_bn.one_row && seat >= 4u && seat != BN_DEMO && s->zoom != 0x40;
+	s->bz = (s->high ? B1_HIGH : B1_LOW) << 8;
+	s->fz = 2 << 8;
+	s->bzs = s->fzs = 0;
+	s->growing = 0u;
+	s->pumping = 0u;
+	s->flight = BF_WAIT;
+	s->head = s->eyes = s->glove = s->hose = s->pump = 0u;
+	b1_draw(seat);
+	b1_pump(seat, 0u);
+}
+
+/* a frame of its blowing (READY: nothing yet) */
+static void b1_blow(unsigned seat, bool pressed, unsigned random)
+{
+	typeof(g_bn.s[0]) *s = &g_bn.s[seat];
+	int growth = 0;
+	bool shrink = false;
+
+	if (pressed)
+	{
+		s->pumping = 1u;
+		growth = 0x1C00;
+		s->growing = 16u;
+		g_bn.pumped = true;
+	}
+	else if (s->growing)
+		s->growing--;
+	else
+	{
+		s->pumping = 0u;
+		growth = -0x1800;
+	}
+	if (growth < 0)
+	{
+		growth = -growth;
+		shrink = true;
+	}
+	if (growth)             /* (up first three times in four, else across; the other when that one is at its limit) */
+	{
+		uint16_t *axis[2] = { (random & 3u) ? &s->height : &s->width, (random & 3u) ? &s->width : &s->height };
+
+		for (unsigned turn = 0; turn < 2u; turn++)
+		{
+			uint16_t *zoom = axis[turn];
+			const uint32_t z = *zoom, delta = (((z * z) >> 16) * (uint32_t)growth) >> 16;
+			const uint32_t least = zoom == &s->width ? 0x4000u : 0x2000u;
+			uint32_t now = shrink ? z + delta : (z > delta ? z - delta : 0u);
+			bool limit = false;
+
+			if (now < least)
+			{
+				now = least;
+				limit = true;
+			}
+			if (now > 0xB000u)
+			{
+				now = 0xB000u;
+				limit = true;
+			}
+			*zoom = (uint16_t)now;
+			if (!limit)
+				break;
+		}
+	}
+	b1_pump(seat, s->pumping);
+	b1_draw(seat);
+}
+
+/* the computer's: how often each presses, as there (by chance where its turn starts: the first every 6 frames, the
+   others more slowly) */
+static void b1_rates(void)
+{
+	const unsigned start = bn2_random() & 3u;
+	bool first = true;
+
+	for (unsigned turn = 0; turn < 4u; turn++)
+	{
+		const unsigned seat = (start + turn) & 3u;
+
+		if (!g_bn.s[seat].shown || g_bn.s[seat].played)
+			continue;
+		g_bn.s[seat].rate = first ? 5u : turn + seat + 5u;
+		g_bn.s[seat].cwait = 0u;
+		first = false;
+	}
+}
+
+static bool b1_pressed(unsigned seat)
+{
+	typeof(g_bn.s[0]) *s = &g_bn.s[seat];
+
+	if (s->played && seat != BN_DEMO)
+		return bn_pressed(seat);
+	if (s->cwait == 0u)
+	{
+		s->cwait = s->rate;
+		return true;
+	}
+	s->cwait--;
+	return false;
+}
+
+static void b1_set_up_seats(void)
+{
+	unsigned characters[BN_SEATS] = { 0 };
+
+	bn_cpu_characters(characters);
+	for (unsigned seat = 0; seat < BN_SEATS; seat++)
+		if (g_bn.s[seat].shown)
+			b1_seat_set_up(seat, characters[seat], seat);
+	b1_rates();
+}
+
+/* a frame of all of them blowing; whether a balloon is full */
+static bool b1_blow_all(bool active)
+{
+	const unsigned random = bn2_random();
+
+	for (unsigned seat = 0; seat < BN_SEATS; seat++)
+	{
+		typeof(g_bn.s[0]) *s = &g_bn.s[seat];
+
+		if (!s->shown)
+			continue;
+		b1_blow(seat, active && b1_pressed(seat), random);
+	}
+	if (g_bn.pump_count < 0x80u)            /* (a puff, at most every 33 frames: bonus_1_press_sound) */
+		g_bn.pump_count++;
+	if (g_bn.pumped && g_bn.pump_count > 0x20u)
+	{
+		g_bn.pump_count = 0u;
+		effect(0x2900u, 0u);
+	}
+	g_bn.pumped = false;
+	for (unsigned seat = 0; seat < BN_SEATS; seat++)
+		if (g_bn.s[seat].shown && b1_size(&g_bn.s[seat]) >= B1_FULL)
+			return true;
+	return false;
+}
+
+/* each frame after the results: the balloons still too small pumped up by themselves, a press every 2 frames; then
+   each one's flight, after its wait (15 frames a place); whether all are gone */
+static bool b1_finish(void)
+{
+	bool small = false, all_gone = true;
+	const unsigned random = bn2_random();
+
+	for (unsigned seat = 0; seat < BN_SEATS; seat++)
+	{
+		typeof(g_bn.s[0]) *s = &g_bn.s[seat];
+
+		if (!s->shown || g_bn.flying || b1_size(s) > B1_SMALL)
+			continue;
+		small = true;
+		b1_blow(seat, (tmnt_board.frame & 1u) == 0u, random);
+	}
+	if (small && !g_bn.flying)
+		return false;
+	if (!g_bn.flying)
+	{
+		g_bn.flying = true;
+		mod_music(0xAD00u);
+		for (unsigned seat = 0; seat < BN_SEATS; seat++)
+		{
+			g_bn.s[seat].fwait = 15u * (g_bn.s[seat].place ? g_bn.s[seat].place : 4u);
+			b1_pump(seat, 0u);
+		}
+	}
+	for (unsigned seat = 0; seat < BN_SEATS; seat++)
+	{
+		typeof(g_bn.s[0]) *s = &g_bn.s[seat];
+
+		if (!s->shown)
+			continue;
+		switch (s->flight)
+		{
+		case BF_WAIT:
+			if (s->fwait && --s->fwait)
+				break;
+			s->flight = BF_TAKE_OFF;
+			b1_pump(seat, 2u);
+			s->ftimer = 0x20u;
+			break;
+		case BF_TAKE_OFF:       /* (the balloon lifting off; its character 32 frames later) */
+			s->bzs = 0xA0;
+			if (--s->ftimer == 0u)
+			{
+				s->fzs = 0xA0;
+				s->flight = BF_RISE;
+			}
+			break;
+		case BF_RISE:           /* (faster and faster, gone above the screen) */
+			s->bzs += 8;
+			s->fzs += 8;
+			if ((s->bz >> 8) > 0x180)
+				s->flight = BF_GONE;
+			break;
+		default:
+			break;
+		}
+		s->bz += s->bzs;
+		s->fz += s->fzs;
+		b1_draw(seat);
+		all_gone = all_gone && s->flight == BF_GONE;
+	}
+	return all_gone;
+}
+
+static void mod_bonus_frame(void)
+{
+	const unsigned e = g_bn.e;
+
+	if (g_bn.state == BN_OFF)
+		return;
+	for (unsigned seat = 0; seat < SEATS; seat++)          /* (the players out of sight) */
+		if (in_play(seat))
+		{
+			OBJECT(SEAT_OBJECT(seat))->screen_y = (uint16_t)-0x100;
+			OBJECT(SEAT_OBJECT(seat))->y = (uint32_t)(-0x100 << 8);
+		}
+	switch (g_bn.state)
+	{
+	case BN_TITLE_CARD:
+		if (g_bn.board_y < 0)           /* (the board rising: 3 a frame, until its scroll goes round) */
+		{
+			g_bn.board_y += 3;
+			if (g_bn.board_y >= 0)
+			{
+				g_bn.board_y = 0;
+				g_bn.buttons = bn_put(0u, BN_PIECES, 0xC8u, 0x100, 0xB0, 0x40, true);
+				if (g_bn.which == 1u)   /* (the first player's character showing how, in the TV, a press every 4
+				                           frames: its balloon at 9C, its pump at AE, E8 up) */
+					for (unsigned seat = 0; seat < SEATS && seat < BN_SEATS; seat++)
+						if (in_play(seat))
+						{
+							typeof(g_bn.s[0]) *d = &g_bn.s[BN_DEMO];
+
+							d->played = true;
+							b1_seat_set_up(BN_DEMO, 0u, seat);
+							bn_off(&d->head);
+							bn_off(&d->glove);
+							bn_off(&d->hose);
+							bn_off(&d->pump);
+							d->x = 0x9C;
+							d->glove_x = 0xAE;
+							d->y = 0xE8;
+							b1_draw(BN_DEMO);
+							b1_pump(BN_DEMO, 0u);
+							break;
+						}
+				if (g_bn.which == 2u)   /* (the first player's figure showing how, in the TV, as the computer
+				                           would play it) */
+					for (unsigned seat = 0; seat < SEATS && seat < BN_SEATS; seat++)
+						if (in_play(seat))
+						{
+							g_bn.s[BN_DEMO].played = true;
+							bn2_seat_set_up(BN_DEMO, 0u, seat);
+							g_bn.s[BN_DEMO].x = g_bn.s[BN_DEMO].head_x = 0xA8;
+							g_bn.s[BN_DEMO].z = 0x28;
+							g_bn.s[BN_DEMO].st = B2_LEVEL;
+							bn2_put(BN_DEMO);
+							break;
+						}
+			}
+			mod_stage_picture_y(g_bn.board_y, 0);
+		}
+		else            /* (HIT BUTTONS blinking: 32 frames in 64, as the frame count goes) */
+		{
+			const unsigned phase = (unsigned)((tmnt_board.frame & 0x60u) >> 5);
+
+			if (phase & 1u)
+			{
+				g_bn.hints = bn_put(g_bn.hints, BN_PIECES, 0xBBu, 0x100, 0xB0, 0x20, true);
+				g_bn.rays = bn_put(g_bn.rays, BN_PIECES, 0xBCu, 0x100, 0xB0, 0x20, true);
+			}
+			else
+			{
+				bn_off(&g_bn.hints);
+				bn_off(&g_bn.rays);
+			}
+			if (g_bn.s[BN_DEMO].head && g_bn.which == 2u)
+				bn2_seat(BN_DEMO, true, bn2_random());
+			else if (g_bn.s[BN_DEMO].head)
+			{
+				b1_blow(BN_DEMO, (tmnt_board.frame & 3u) == 0u, bn2_random());
+				if (g_bn.pump_count < 0x80u)
+					g_bn.pump_count++;
+				if (g_bn.pumped && g_bn.pump_count > 0x20u)
+				{
+					g_bn.pump_count = 0u;
+					effect(0x2900u, 0u);
+				}
+				g_bn.pumped = false;
+			}
+		}
+		if (e == BN_TITLE_WAIT + 1u)    /* (its title, spoken) */
+		{
+			g_bn.title = bn_put(0u, BN_PIECES, g_bn.which == 1u ? 0xC1u : 0xC0u, g_bn.which == 1u ? 0x100 : 0x110, 0xB0, 0x68, true);
+			effect(g_bn.which == 1u ? 0x3F30u : 0x3F31u, 0u);
+		}
+		{
+			bool skip = false;
+
+			for (unsigned seat = 0; seat < SEATS && e >= BN_SKIP; seat++)
+				skip = skip || bn_pressed(seat);
+			if (skip || e + 1u >= BN_INTRO)
+			{
+				bn_log(skip ? "its title card skipped" : "its title card over");
+				bn_contest_start();
+				return;
+			}
+		}
+		break;
+	case BN_READY:
+		for (unsigned seat = 0; g_bn.which == 2u && seat < BN_SEATS; seat++)
+			if (g_bn.s[seat].shown)
+				bn2_seat(seat, false, 0u);
+		if (e + 1u >= (g_bn.which == 1u ? 0x60u : 0x64u))
+		{
+			for (unsigned seat = 0; seat < BN_SEATS; seat++)
+				g_bn.s[seat].st = B2_LEVEL;
+			mod_music(g_bn.which == 1u ? 0x8900u : 0x8A00u);
+			g_bn.ready_count = 0xA0u;
+			for (unsigned seat = 0; seat < BN_SEATS; seat++)
+			{
+				g_bn.s[seat].presses = 0u;
+				g_bn.s[seat].wait = 0u;
+			}
+			g_bn.state = BN_CONTEST;
+			g_bn.e = 0u;
+			bn_log("GO");
+			return;
+		}
+		break;
+	case BN_CONTEST:        /* (for now: presses counted, the computer's every 6 frames, until its time is up) */
+		if (g_bn.ready_count)
+		{
+			if (g_bn.ready_count == 0xA0u)
+				effect(0x3F33u, 0u);
+			if (--g_bn.ready_count)
+				g_bn.sign = bn_put(g_bn.sign, BN_PIECES, 0x87u, 0xE8, 0x11C, 0, false);
+			else
+				bn_off(&g_bn.sign);
+		}
+		{
+			bool full = false;
+
+			if (g_bn.which == 2u)   /* (each seat in turn, the first full ending it) */
+			{
+				const unsigned random = bn2_random();
+
+				for (unsigned seat = 0; seat < BN_SEATS && !full; seat++)
+					if (g_bn.s[seat].shown)
+						full = bn2_seat(seat, true, random);
+			}
+			else            /* (bonus 1: all blowing, a full balloon ending it) */
+				full = b1_blow_all(true);
+			if (!full && e + 1u < BN_TIME)
+				break;
+		}
+		{
+			bn_off(&g_bn.sign);
+			for (unsigned seat = 0; seat < BN_SEATS; seat++)
+			{
+				g_bn.s[seat].result = g_bn.which == 2u ? g_bn.s[seat].level >> 8 : (b1_size(&g_bn.s[seat]) - 0xA0u) >> 2;
+				if (g_bn.which == 1u && g_bn.s[seat].shown)
+					b1_pump(seat, 0u);
+			}
+			mod_music(0x8800u);
+			g_bn.state = BN_RESULTS;
+			g_bn.results_state = 0u;
+			g_bn.e = 0u;
+			bn_log("its results");
+			return;
+		}
+		break;
+	case BN_RESULTS:
+		for (unsigned seat = 0; g_bn.which == 2u && seat < BN_SEATS; seat++)    /* (their reactions ending) */
+			if (g_bn.s[seat].shown)
+				bn2_seat(seat, false, 0u);
+		if (bn_results())
+		{
+			g_bn.state = g_bn.which == 2u ? BN_POSES : BN_FLY;
+			g_bn.posed = 0u;
+			g_bn.e = 0u;
+			return;
+		}
+		break;
+	case BN_FLY:            /* (bonus 1's balloons topped up, then flying off; its reward, and on) */
+		if (b1_finish())
+		{
+			bn_reward();
+			bn_over();
+			return;
+		}
+		break;
+	case BN_POSES:          /* (bonus 2's end poses, a seat a frame; 10 frames; its reward; 64 frames) */
+		if (g_bn.posed < BN_SEATS)
+		{
+			while (g_bn.posed < BN_SEATS && !g_bn.s[g_bn.posed].shown)
+				g_bn.posed++;
+			if (g_bn.posed < BN_SEATS)
+				bn2_end_pose(g_bn.posed++);
+			g_bn.e = 0u;
+			return;
+		}
+		if (e == 10u)
+			bn_reward();
+		if (e >= 10u + 64u)
+		{
+			g_bn.state = BN_CAR;
+			g_bn.e = 0u;
+			return;
+		}
+		break;
+	case BN_CAR:            /* (the scene after it: the family in their car on the road to Channel 6, as there,
+		                       post_bonus_2_scene: its tune (A0), 128 frames, the road going by, 96 frames; attack or
+		                       jump skips it) */
+		if (e == 0u)
+		{
+			/* (the family not played left out of the car, a strip each, as that game's second blank) */
+			static const int k_strips[4][4] = { { 0, 0, 9, 32 }, { 27, 0, 9, 32 }, { 9, 0, 9, 32 }, { 18, 0, 9, 32 } };
+
+			bn_clear_sprites();
+			mod_stage_fix_clear();
+			mod_stage_pictures(4, 5);
+			mod_stage_picture_x(32, 0);
+			mod_stage_picture_wide(0);      /* (the family cut at its edges, as there: no wider) */
+			g_bn.car_back = 0x120 << 8;
+			g_bn.car_front = 0;
+			g_bn.car_sign = 0x80 << 8;
+			mod_stage_picture_y(g_bn.car_back >> 8, 0);
+			mod_stage_blank(family_absent());
+			mod_stage_blank_rects(k_strips);
+			mod_music(0u);
+			mod_music(0xA000u);
+			g_bn.sign = bn_put(0u, BN_MISC, 4u, 0xE0, 0x80, 0x110, true);
+			g_bn.car_timer = 0u;
+			bn_log("the road to Channel 6");
+		}
+		else
+		{
+			bool skip = false;
+
+			for (unsigned seat = 0; seat < SEATS; seat++)
+				skip = skip || bn_pressed(seat);
+			if (skip || g_bn.car_timer >= 96u)
+			{
+				bn_over();
+				return;
+			}
+			if (e >= 128u && g_bn.car_front < (0x20 << 8))
+			{
+				g_bn.car_back -= 0x80;
+				g_bn.car_front += 0x40;
+				g_bn.car_sign -= 0x80;
+				mod_stage_picture_y(g_bn.car_back >> 8, g_bn.car_front >> 8);
+				g_bn.sign = bn_put(g_bn.sign, BN_MISC, 4u, 0xE0, g_bn.car_sign >> 8, 0x110, false);
+			}
+			else if (e >= 128u)
+				g_bn.car_timer++;
+		}
+		break;
+	default:                /* (a moment, and the next stage) */
+		if (e >= 64u)
+		{
+			bn_over();
+			return;
+		}
+		break;
+	}
+	if (g_bn.tag_time && --g_bn.tag_time == 0u)     /* (the tags gone 255 frames on) */
+		for (unsigned seat = 0; seat < BN_SEATS; seat++)
+			bn_off(&g_bn.s[seat].tag);
+	g_bn.e++;
+}
+
 /* Dreamland's closing scene, as there (its scenes/stage_ends.c, stage_6_end and stage_6_wake): 128 frames after the
    players stand still the stage's tune gives way to its end's (AB) and everything but the players' panels is lit
    whiter and whiter (a step every 8 frames: that game's palette job of kind 5, 0EFF), 512 frames in all; then, the
@@ -16592,6 +18030,7 @@ void mod_springfield_spawns(void)
 	butte_closing();
 	butte_end();
 	dreamland_closing();
+	mod_bonus_frame();
 	mod_simpsons_spawns();
 	foot_arrivals();
 	if (mod_krustyland())

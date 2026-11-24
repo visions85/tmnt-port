@@ -1078,17 +1078,44 @@ static void draw_stage_picture(const mod_stage_view *stage)
 			for (int x = CLIP_LEFT - g_left; x <= CLIP_RIGHT + g_right; x++)
 			{
 				/* (that game's 288 columns, 16 in from the board's left as there, black at their sides) */
-				const int map_x = x - 16, map_y = y - 16 + stage->picture_y;
-				/* (a quarter of the family left out, 18 cells by 14, as that game's absent_player_blanks: Marge's the
-				   lower left, Homer's the upper left, Bart's the lower right, Lisa's the upper right) */
-				const int member = (map_x >> 3) >= 0 && (map_y >> 3) >= 0 && (map_x >> 3) < 36 && (map_y >> 3) < 28
-					? ((map_x >> 3) >= 18 ? 2 : 0) + ((map_y >> 3) >= 14 ? 0 : 1) : -1;
-				const bool blanked = member >= 0 && (stage->picture_blank & (1 << member)) != 0;
-				int pen = stage->picture_front && !blanked ? picture_pen(stage, stage->picture_front - 1, map_x, map_y) : 0;
+				const int map_x = x - 16 + stage->picture_x, map_y = y - 16 + stage->picture_y;
+				const int front_x = x - 16 + stage->picture_front_x, front_y = y - 16 + stage->picture_front_y;
+				/* (the family not played left out of the picture over the other, each its place's cells, as that
+				   game's absent_player_blanks: mod_stage_blank) */
+				bool blanked = false;
+
+				for (int member = 0; member < 4 && stage->picture_blank; member++)
+					if ((stage->picture_blank & (1 << member)) != 0 && (front_x >> 3) >= stage->blank_rect[member][0]
+						&& (front_x >> 3) < stage->blank_rect[member][0] + stage->blank_rect[member][2]
+						&& (front_y >> 3) >= stage->blank_rect[member][1] && (front_y >> 3) < stage->blank_rect[member][1] + stage->blank_rect[member][3])
+						blanked = true;
+				const int front_wide = stage->picture_front ? 8 * stage->picture_width[stage->picture_front - 1] : 0;
+				/* (a picture narrower than the screen goes round across, as the tile RAM there: a bonus stage's TV) */
+				int pen = stage->picture_front && !blanked ? picture_pen(stage, stage->picture_front - 1,
+					front_wide && front_wide < 288 ? ((front_x % front_wide) + front_wide) % front_wide : front_x, front_y) : 0;
+				/* (a bonus stage's: the back one going round across, its sides made where the screen goes past its
+				   288 columns, round its map's end at the left: mod/tools/build_stage.py, BONUS_SIDES) */
+				const int back_x = stage->picture_wide ? ((map_x + (stage->wave_on ? stage->wave[y & 255] : 0)) % wide + wide) % wide
+					: map_x + (stage->wave_on ? stage->wave[y & 255] : 0);
+				const int fix_column = (x + 8 * MOD_FIX_LEFT) >> 3;    /* (from MOD_FIX_LEFT left of the board's) */
+				const uint16_t fix = stage->fix_on && (y - 16) >= 0 && ((y - 16) >> 3) < MOD_FIX_ROWS && x + 8 * MOD_FIX_LEFT >= 0
+					&& fix_column < MOD_FIX_COLUMNS ? stage->fix[(y - 16) >> 3][fix_column] : 0;
+
+				if (fix)        /* (a bonus stage's fixed layer, over its pictures) */
+				{
+					const int tile = stage->fix_first + ((fix - 1) & 0xFF);
+					const int fix_pen = stage->cells[64 * tile + 8 * ((y - 16) & 7) + (x & 7)] & 15;
+
+					if (fix_pen)
+					{
+						line[x] = (uint16_t)(STAGE_PEN + 16 * stage->fix_row[(fix - 1) >> 8 & 1] + fix_pen);
+						continue;
+					}
+				}
 
 				if (pen == 0)   /* (the back one's lines put across by Dreamland's wave) */
-					pen = picture_pen(stage, which, map_x + (stage->wave_on ? stage->wave[y & 255] : 0), map_y);
-				if (map_x < 0 || map_x >= 288 || map_x >= wide)
+					pen = picture_pen(stage, which, back_x, map_y);
+				if (!stage->picture_wide && (x - 16 < 0 || x - 16 >= 288 || map_x < 0 || map_x >= wide))
 					line[x] = STAGE_PEN;    /* (WIDE: black at its sides) */
 				else
 					line[x] = (uint16_t)(pen ? STAGE_PEN + pen : stage->picture_sky >= 0 ? STAGE_PEN + 16 * stage->picture_sky : STAGE_PEN);

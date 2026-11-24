@@ -17,6 +17,7 @@
 #ifndef GAME_DATA_H
 #define GAME_DATA_H
 
+#include <stdbool.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -49,7 +50,7 @@ extern uint8_t game_title[GAME_TITLE_SIZE];
    the board's. */
 #define MOD_DATA            0x200000u
 #define MOD_PALETTE_ROW     48
-#define MOD_PAGES           10
+#define MOD_PAGES           12          /* (the last, 11, the turtles' pictures of the choice screen: bonus stage 1's balloons) */
 #define MOD_PALETTE_ROWS    (16 * MOD_PAGES)
 #define MOD_MARKER_PAGE     0xFE        /* (a cell's page: players 5 to 8's markers' rows, runtime/src/video.c) */
 extern uint8_t mod_pages[3 * GAME_SPRITES_SIZE / 128];
@@ -83,7 +84,7 @@ uint32_t mod_seat_marker(unsigned seat);    /* (players 5 to 8's markers' animat
 uint32_t mod_profile_count(void);
 uint32_t mod_profile(uint32_t number, uint32_t what);
 uint32_t mod_profile_forced(uint32_t number);
-#define MOD_GOON_TYPES 87u      /* (the types of the other game's enemies: mod_goon_block_of) */
+#define MOD_GOON_TYPES 94u      /* (the types of the other game's enemies: mod_goon_block_of) */
 uint32_t mod_goon_block(void);
 uint32_t mod_goon_block_of(unsigned type);      /* (0 the goon, 1 the goon with a hat, 2 an umbrella, 3 a shovel, 4 bombs, 5 to 8 the fat goons, 9 the zombie,
                                                    10 the lumberjack, 11 the gorilla, 12 the rabbit, 13 to 15 the ninjas, 16 the zombie that
@@ -193,6 +194,11 @@ void mod_text_line(unsigned row, unsigned column, const char *text, unsigned col
 const char *mod_text_of(unsigned row, unsigned *column, unsigned *colour);
 /* A TRIAL: the other game's first stage's backdrop (runtime/src/mod_stage.c) */
 #define MOD_STAGE_ROWS 16
+#define MOD_PICTURES 8                  /* (a stage's pictures at most: 'CLF1', 'CLF2') */
+#define MOD_FIX_COLUMNS 64              /* (a bonus stage's fixed layer: the screen's cells, and WIDE's past its sides) */
+#define MOD_FIX_LEFT 12                 /* (... its first column, so many left of the board's first) */
+#define MOD_FIX_ROWS 28
+#define MOD_BONUS_TABLES 257u           /* (021D28 to 021E29: bonus 2's, the signs' hop, the results' texts, the boxes' tiles) */
 typedef struct
 {
 	int on;                         /* it is shown */
@@ -213,8 +219,8 @@ typedef struct
 	int waves_length;
 	/* its pictures shown in its layers' place in a scene after it ('CLF1': Krustyland's cliff scene), the one shown
 	   (from 1; 0 none) and how far it is scrolled up, and how dark everything is (0 as it is, a step 8 of 255 less) */
-	const uint8_t *picture[4];
-	int picture_width[4], picture_height[4];
+	const uint8_t *picture[MOD_PICTURES];
+	int picture_width[MOD_PICTURES], picture_height[MOD_PICTURES];
 	int picture_on, picture_y, fade;
 	/* ('CLF2', Springfield Butte's end scene's: its cells 4 bytes, a tile of 16 bits and its row; a picture drawn over
 	   the one shown, from 1, 0 none; and the row whose first colour is where neither has a pen, -1 none) */
@@ -224,8 +230,16 @@ typedef struct
 	int layer_wrap[2];              /* (a layer going round in its height: Dreamland's sky) */
 	int sprite_dy;                  /* (the sprites drawn so far up: Dreamland's bob) */
 	int whiten;                     /* (everything but the panels lit toward white, 0 to 31 steps: Dreamland's end) */
+	int fix_on, fix_first, fix_row[2];
+	const uint8_t *fix_tables;      /* (... and its results' tables: MOD_BONUS_TABLES bytes, that game's 021D9C on) */  /* (a bonus stage's fixed layer ('FIX1'): its tiles' first, its two rows) */
+	uint16_t fix[MOD_FIX_ROWS][MOD_FIX_COLUMNS];    /* (... its cells: 0 none, else 1 + the tile, 100 its second row) */
+	int picture_front_y;            /* (the picture over the other scrolled up by its own: 0 as the other's is not) */
+	int picture_x, picture_front_x; /* (each picture's own scroll across: a bonus stage's car scene's) */
+	int blank_rect[4][4];           /* (each of the family's place left out of it: column, row, width, height) */
 	int picture_blank;              /* (the family on the lake's bank not played, its bits by that game's sets: their
 	                                   quarters of the picture over it left out) */
+	int picture_wide;               /* (its pictures drawn past that game's 288 columns, their sides made: a bonus
+	                                   stage's, mod/tools/build_stage.py's BONUS_SIDES; WIDE gives it room) */
 	int wave_on;                    /* (the back picture's lines put across each by its own: Dreamland's wave) */
 	int16_t wave[256];
 } mod_stage_view;
@@ -279,10 +293,10 @@ int mod_stage_sprite_dy(void);
 void mod_stage_cemetery_floor(int on);
 void mod_stage_moes_floor(int on, int column, int row);    /* (Moe's Tavern's booths' floor laid, or as it was) */                   /* (the cemetery's elevator stopped: its floor joined to the corridor's) */    /* (a layer drawn so far from the camera's place) */                       /* (the screen lit white so many frames: the forest's lightning) */                         /* (... everything that much darker, 0 to 31) */         /* (Krustyland's stage broken open after its boss, or as it was: mod_stage.c) */
 void mod_boss_effect(unsigned which);
-_Bool mod_boss_effect_on(unsigned which);
+bool mod_boss_effect_on(unsigned which);
 void mod_simpsons_stand(uint32_t object);
-void mod_simpsons_lift(uint32_t object, _Bool on);
-void mod_simpsons_camera_drive(_Bool on, int32_t x, int32_t y);
+void mod_simpsons_lift(uint32_t object, bool on);
+void mod_simpsons_camera_drive(bool on, int32_t x, int32_t y);
 int mod_simpsons_floor_under(uint32_t object);
 void mod_simpsons_enemy_contacts(uint32_t object);
 /* (the other palette effects the boss's program asks for: mod/tools/build_stage.py, BOSS_EFFECTS) */
@@ -295,6 +309,15 @@ enum { MOD_BUTTE_HIT, MOD_BUTTE_WATER, MOD_BUTTE_FALLS_A, MOD_BUTTE_FALLS_B, MOD
 	/* (Springfield Butte's: BUTTE_EFFECTS, then its end scene's: its falls' and its lake's bank's water) */
 enum { MOD_DREAM_BANK_A, MOD_DREAM_BANK_B };    /* (Dreamland's: its closing scene's water, effects 12 and 13) */
 void mod_stage_whiten(int steps);
+int mod_stage_bonus(int which);
+int mod_bonus_after_stage(void);
+void mod_stage_fix(int column, int row, int tile, int colour);
+void mod_stage_fix_clear(void);
+const uint8_t *mod_stage_bonus_tables(void);
+void mod_stage_picture_y(int back, int front);
+void mod_stage_picture_x(int back, int front);
+void mod_stage_picture_wide(int on);
+void mod_stage_blank_rects(const int rects[4][4]);
 void mod_stage_blank(int family);
 void mod_stage_wave(const int16_t *lines);
 unsigned mod_enemies_about(void);

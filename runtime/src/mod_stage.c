@@ -20,8 +20,10 @@
 /* the other game's stages: 0 its first, Springfield (stage.bin), 1 its second, Krustyland (stage2.bin), 2 its third's
    first part, the forest (stage3.bin), 3 its third's second, the cemetery (stage4.bin) */
 #define STAGE_FILES 7u
-static uint8_t *g_files[STAGE_FILES];
-static mod_stage_view g_views[STAGE_FILES];
+#define ALL_FILES (STAGE_FILES + 2u)    /* (and the two bonus stages': bonus1.bin, bonus2.bin, mod_stage_bonus) */
+static uint8_t *g_files[ALL_FILES];
+static mod_stage_view g_views[ALL_FILES];
+static unsigned g_bonus;                /* (a bonus stage shown, 1 or 2: its file's the current view; 0 none) */
 #define g_file g_files[0]
 #define g_view g_views[0]
 
@@ -44,7 +46,7 @@ static struct
 	struct { int effect; unsigned step, wait; } job[SHADE_JOBS];
 	uint8_t kept[SHADE_EFFECTS][SHADE_PLACES][2];   /* (each place's colour as loaded, for mod_boss_reset) */
 	bool have_kept;
-} g_shades[STAGE_FILES];        /* (each stage's boss's: Springfield's wrestler, Krustyland's balloon) */
+} g_shades[ALL_FILES];        /* (each stage's boss's: Springfield's wrestler, Krustyland's balloon) */
 unsigned mod_stage_chosen(void);
 static unsigned g_shade_which;  /* (whose: the stage being played's, or the one being loaded) */
 #define g_shade g_shades[g_shade_which]
@@ -54,6 +56,8 @@ static unsigned file_of_stage(void)
 {
 	const unsigned chosen = mod_stage_chosen();
 
+	if (g_bonus)
+		return STAGE_FILES - 1u + g_bonus;
 	return chosen >= 1u && chosen <= STAGE_FILES ? chosen - 1u : 0u;
 }
 
@@ -334,8 +338,8 @@ static void load_one(const char *path, unsigned which)
 				const unsigned count = payload[0] << 8 | payload[1];
 
 				view->picture_cell = (int)size;
-				view->picture_sky = wider ? (payload[2] << 8 | payload[3]) : -1;
-				for (unsigned picture = 0; picture < count && picture < 4u; picture++)
+				view->picture_sky = wider && (payload[2] << 8 | payload[3]) != 0xFFFF ? (payload[2] << 8 | payload[3]) : -1;
+				for (unsigned picture = 0; picture < count && picture < MOD_PICTURES; picture++)
 				{
 					const unsigned wide = at[0] << 8 | at[1], high = at[2] << 8 | at[3];
 
@@ -355,6 +359,14 @@ static void load_one(const char *path, unsigned which)
 				if (length >= 6u + 2u * (size_t)g_pit.columns * g_pit.rows && g_pit.first + g_pit.columns <= (unsigned)view->width
 					&& g_pit.rows <= (unsigned)view->height)
 					g_pit.cells = payload + 6;
+			}
+			else if (memcmp(rest, "FIX1", 4) == 0 && length >= 4u)       /* (a bonus stage's fixed layer) */
+			{
+				view->fix_first = payload[0] << 8 | payload[1];
+				view->fix_row[0] = payload[2];
+				view->fix_row[1] = payload[3];
+				view->fix_on = view->fix_first + 256 <= view->tiles;
+				view->fix_tables = length >= 4u + MOD_BONUS_TABLES ? payload + 4 : NULL;
 			}
 			else if (memcmp(rest, "WAV1", 4) == 0 && length >= 1u)
 			{
@@ -380,6 +392,52 @@ void mod_stage_load(const char *folder)
 		snprintf(path, sizeof(path), "%s/simpsons/stage%u.bin", folder, which + 1u);
 		load_one(path, which);
 	}
+	for (unsigned bonus = 1; bonus <= 2u; bonus++)  /* (the bonus stages': their pictures, mod/tools/build_stage.py) */
+	{
+		snprintf(path, sizeof(path), "%s/simpsons/bonus%u.bin", folder, bonus);
+		load_one(path, STAGE_FILES - 1u + bonus);
+	}
+}
+
+/* A bonus stage shown (1 or 2; 0 none): its file's pictures and fixed layer are the scene's from now on, whatever the
+   stage (src/objects/mod_goon.c, the bonus stages) */
+int mod_stage_bonus(int which)
+{
+	if (which < 0 || which > 2 || (which && !g_files[STAGE_FILES - 1u + (unsigned)which]))
+		which = 0;
+	g_bonus = (unsigned)which;
+	if (g_bonus)
+	{
+		mod_stage_view *const view = &g_views[STAGE_FILES - 1u + g_bonus];
+
+		view->on = 1;
+		view->picture_wide = 1;
+		memset(view->fix, 0, sizeof(view->fix));
+	}
+	return (int)g_bonus;
+}
+
+/* a cell of the bonus stage's fixed layer, on the screen's cells (40 by 28): its tile (0 to 255: that game's 3200
+   on) in its colour (0 or 1: that layer's rows 2 and 3, as the bonus's palette loads them), or none (tile < 0) */
+void mod_stage_fix(int column, int row, int tile, int colour)
+{
+	mod_stage_view *const view = &g_views[file_of_stage()];
+
+	column += MOD_FIX_LEFT;         /* (the screen's column: from MOD_FIX_LEFT left of the board's, in WIDE) */
+	if (column < 0 || column >= MOD_FIX_COLUMNS || row < 0 || row >= MOD_FIX_ROWS)
+		return;
+	view->fix[row][column] = (uint16_t)(tile < 0 ? 0u : 1u + ((unsigned)tile & 0xFFu) + ((colour & 1) ? 0x100u : 0u));
+}
+
+/* a bonus stage's results' tables (mod/tools/build_stage.py, BONUS_RESULTS: that game's 021D9C on), or NULL */
+const uint8_t *mod_stage_bonus_tables(void)
+{
+	return g_bonus ? g_views[file_of_stage()].fix_tables : NULL;
+}
+
+void mod_stage_fix_clear(void)
+{
+	memset(g_views[file_of_stage()].fix, 0, sizeof(g_views[file_of_stage()].fix));
 }
 
 /* The stage the players chose before the game started (system/mod_select.c): 0 the turtle game's own stages, 1 the
@@ -444,7 +502,7 @@ void mod_stage_camera(int on, int x, int y)
 	const unsigned which = file_of_stage();
 	mod_stage_view *const view = &g_views[which];
 
-	for (unsigned other = 0; other < STAGE_FILES; other++)
+	for (unsigned other = 0; other < ALL_FILES; other++)
 		if (other != which)
 			g_views[other].on = 0;
 	view->shake = g_shake ? ((g_shake & 2u) ? 3 : -3) : 0;
@@ -457,7 +515,7 @@ void mod_stage_camera(int on, int x, int y)
 		if (count++ % 600 == 0)
 			fprintf(stderr, "stage: wanted %d, loaded %d, the layer at %d, %d\n", on, g_files[which] != NULL, x, y);
 	}
-	view->on = on && g_files[which] != NULL;
+	view->on = (on || g_bonus) && g_files[which] != NULL;
 	if (view->flash > 0 && on)
 		view->flash--;
 	view->x = x;
@@ -471,8 +529,10 @@ void mod_stage_picture(int which, int scroll_y)
 {
 	mod_stage_view *const view = &g_views[file_of_stage()];
 
-	view->picture_on = which >= 1 && which <= 4 && view->picture[which - 1] ? which : 0;
+	view->picture_on = which >= 1 && which <= MOD_PICTURES && view->picture[which - 1] ? which : 0;
 	view->picture_front = 0;
+	view->picture_front_y = 0;
+	view->picture_x = view->picture_front_x = 0;
 	view->picture_blank = 0;
 	view->picture_y = scroll_y;
 	if (!view->picture_on)
@@ -484,7 +544,33 @@ void mod_stage_picture(int which, int scroll_y)
 void mod_stage_pictures(int back, int front)
 {
 	mod_stage_picture(back, 0);
-	g_views[file_of_stage()].picture_front = front >= 1 && front <= 4 && g_views[file_of_stage()].picture[front - 1] ? front : 0;
+	g_views[file_of_stage()].picture_front = front >= 1 && front <= MOD_PICTURES && g_views[file_of_stage()].picture[front - 1] ? front : 0;
+}
+
+/* ... and other places of theirs (the car scene after the second bonus stage: a strip each) */
+void mod_stage_blank_rects(const int rects[4][4])
+{
+	memcpy(g_views[file_of_stage()].blank_rect, rects, sizeof(g_views[file_of_stage()].blank_rect));
+}
+
+void mod_stage_picture_x(int back, int front)
+{
+	g_views[file_of_stage()].picture_x = back;
+	g_views[file_of_stage()].picture_front_x = front;
+}
+
+/* a bonus stage's pictures drawn past that game's 288 columns (their sides made), or as there (the car scene: the
+   family over it cut at its edges, which wider would show) */
+void mod_stage_picture_wide(int on)
+{
+	g_views[file_of_stage()].picture_wide = on;
+}
+
+/* the pictures shown scrolled up so far, each by its own (a bonus stage's TV: its screen's board rises behind it) */
+void mod_stage_picture_y(int back, int front)
+{
+	g_views[file_of_stage()].picture_y = back;
+	g_views[file_of_stage()].picture_front_y = front;
 }
 
 /* Dreamland's closing scene's: everything but the players' panels lit toward white, a step of 8 in each of a
@@ -499,7 +585,13 @@ void mod_stage_whiten(int steps)
    sets: 1 Marge, 2 Homer, 4 Bart, 8 Lisa) left out of the picture over the bank, as there (blank_absent_player) */
 void mod_stage_blank(int family)
 {
-	g_views[file_of_stage()].picture_blank = family & 0x0F;
+	/* (by default the lake's bank's: a quarter of the picture each, 18 cells by 14: Marge's the lower left, Homer's
+	   the upper left, Bart's the lower right, Lisa's the upper right) */
+	static const int k_quarters[4][4] = { { 0, 14, 18, 14 }, { 0, 0, 18, 14 }, { 18, 14, 18, 14 }, { 18, 0, 18, 14 } };
+	mod_stage_view *const view = &g_views[file_of_stage()];
+
+	view->picture_blank = family & 0x0F;
+	memcpy(view->blank_rect, k_quarters, sizeof(k_quarters));
 }
 
 void mod_stage_wave(const int16_t *lines)
@@ -608,6 +700,11 @@ int mod_stage_room(int *left, int *right)
 	*left = *right = 0;
 	if (!stage || !stage->on)
 		return 0;
+	if (stage->picture_on && stage->picture_wide)  /* (a bonus stage's pictures: their sides made, as wide as WIDE goes) */
+	{
+		*left = *right = 0x200;
+		return 1;
+	}
 	if (!stage->picture_on)
 	{
 		const int most = mod_simpsons_camera_most();    /* (the camera's furthest: past it, nothing of the stage) */
