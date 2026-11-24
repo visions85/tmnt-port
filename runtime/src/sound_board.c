@@ -476,11 +476,12 @@ void tmnt_sound_end_frame(uint64_t time)
 	{
 		const uint64_t at = (fm_first + index) * FM_RATE.den;    /* the Z80 cycle this sample starts at */
 		const uint64_t pcm = sample_at(at, PCM_RATE);
-		const float mixed = 0.40f * (g_fm_samples.taken[index * 2] + g_fm_samples.taken[index * 2 + 1])
+		const float mixed = (0.40f * (g_fm_samples.taken[index * 2] + g_fm_samples.taken[index * 2 + 1])
 			+ 0.15f * (value_at(&g_pcm_samples, pcm_first, pcm, 0) + value_at(&g_pcm_samples, pcm_first, pcm, 1))
 			+ 0.30f * value_at(&g_speech_samples, speech_first, sample_at(at, SPEECH_RATE), 0)
-			+ 0.25f * value_at(&g_title_samples, title_first, sample_at(at, TITLE_RATE), 0)
-			+ mod_sound_next(tmnt_sound_mix_rate());    /* MOD: the extra characters' voices */
+			+ 0.25f * value_at(&g_title_samples, title_first, sample_at(at, TITLE_RATE), 0)) * mod_attract_gain()
+			+ mod_sound_next(tmnt_sound_mix_rate())    /* MOD: the extra characters' voices */
+			+ mod_attract_sound_next(tmnt_sound_mix_rate());   /* (and the other game's attract's sound, in this one's place) */
 
 		g_mix[g_mix_count++] = clamp16((int)(mixed * 32768.0f));
 	}

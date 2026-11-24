@@ -229,6 +229,8 @@ void mod_simpsons_stage_start(void)
 	mod_stage_moes_floor(0, 0, 0);  /* (Moe's Tavern's booths' floor as it was: objects/mod_goon.c) */
 	mod_stage_layer_offset(0, 0, 0);
 	mod_stage_layer_offset(1, 0, 0);
+	mod_stage_layer_wrap(0, 0);
+	mod_stage_sprite_offset(0);
 	list_reset();
 	end_reset();
 	mod_stage_pit(0);       /* (Krustyland's stage whole again, its pit after its boss gone) */

@@ -93,6 +93,7 @@ int mod_sound_command(unsigned word)
    which goes down or comes back over a fraction of a second; its sound effects stay as they are). Nothing changes without that game's sound board. */
 static int g_tune;
 static unsigned g_tune_word;    /* (the tune asked for last, while one is: mod_music_now) */
+static uint32_t g_quiet, g_quiet_rate;  /* (the mix's samples in a row that board has had nothing in, and their rate) */
 
 void mod_music(unsigned word)
 {
@@ -100,6 +101,7 @@ void mod_music(unsigned word)
 	{
 		g_tune = mod_sound_command(word);
 		g_tune_word = g_tune ? word : 0u;
+		g_quiet = 0u;
 	}
 	else if (g_tune)
 	{
@@ -113,6 +115,13 @@ void mod_music(unsigned word)
 unsigned mod_music_now(void)
 {
 	return g_tune ? g_tune_word : 0u;
+}
+
+/* the other game's tune asked for has ended: that board has been quiet for a second (a tune that plays once, as its
+   theme, 8000, to be asked for again) */
+int mod_music_ended(void)
+{
+	return g_tune && g_quiet_rate && g_quiet > g_quiet_rate;
 }
 
 float mod_music_gain(void)
@@ -209,7 +218,13 @@ float mod_sound_next(uint32_t rate)
 		mixed += ((float)each->data[(size_t)each->position] - 128.0f) / 128.0f;
 		each->position += each->step;
 	}
-	mixed = mixed * GAIN + mod_simpsons_sound_next(rate);      /* (and what the other game's sound board plays) */
+	{
+		const float board = mod_simpsons_sound_next(rate);     /* (and what the other game's sound board plays) */
+
+		g_quiet = board > 0.0005f || board < -0.0005f ? 0u : g_quiet + 1u;
+		g_quiet_rate = rate;
+		mixed = mixed * GAIN + board;
+	}
 	/* for tests: the voices alone, 16 bits at the mix's rate, into the file TMNT_MOD_VOICES names */
 	{
 		static FILE *dump;

@@ -59,6 +59,32 @@ static void eight_layout(void);
 static void eight_names(void);
 static void eight_pictures(void);
 
+/* TMNT Arcade's attract (not the console version's, whose menu has its own: console/menu.c and console.c): with the
+   other game chosen, that game's own attract shows in this one's place, its picture and its sound
+   (runtime/src/mod_attract.c), this one's going on underneath; left or right on a player's stick, while the attract
+   shows and nobody has a credit, switches between the two games (and so between the two attracts), as up and down
+   on the coin's screen do */
+static uint8_t seat_pressed(unsigned seat);
+#define ATTRACT_STATE           1u
+#define COIN_SCREEN_STEP        1u
+static void arcade_attract(void)
+{
+	const bool attract = !g_fixed && game_state == ATTRACT_STATE && game_step != COIN_SCREEN_STEP && new_credit == 0u
+		&& mod_stage_choices() > 1u;
+
+	if (attract)
+	{
+		bool switched = false;
+
+		for (unsigned seat = 0; seat < SEATS; seat++)
+			switched = switched || (seat_pressed(seat) & (INPUT_LEFT | INPUT_RIGHT)) != 0u;
+		if (switched)
+			mod_stage_choose(mod_stage_of_choice(1u - mod_choice_of_stage(mod_stage_chosen())));
+	}
+	if (!g_fixed)
+		mod_attract_want(attract && mod_choice_of_stage(mod_stage_chosen()) == 1u);
+}
+
 /* (the other game's name in its own font, after GAME: runtime/src/mod_hud.c, mod_text_line) */
 static const char *const k_stage_titles[2] = { NULL, "SIMPSONS" };
 #define STAGE_LABEL     "GAME  "
@@ -393,6 +419,8 @@ void mod_choose_characters(void)
 	mod_hud_frame();
 	eight_layout();
 	mod_title_check();
+	arcade_attract();
+	mod_attract_frame();
 	mod_pickups_frame();
 	{
 		/* the stage: chosen by those who wait, while nobody plays */

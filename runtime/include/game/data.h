@@ -83,7 +83,7 @@ uint32_t mod_seat_marker(unsigned seat);    /* (players 5 to 8's markers' animat
 uint32_t mod_profile_count(void);
 uint32_t mod_profile(uint32_t number, uint32_t what);
 uint32_t mod_profile_forced(uint32_t number);
-#define MOD_GOON_TYPES 77u      /* (the types of the other game's enemies: mod_goon_block_of) */
+#define MOD_GOON_TYPES 87u      /* (the types of the other game's enemies: mod_goon_block_of) */
 uint32_t mod_goon_block(void);
 uint32_t mod_goon_block_of(unsigned type);      /* (0 the goon, 1 the goon with a hat, 2 an umbrella, 3 a shovel, 4 bombs, 5 to 8 the fat goons, 9 the zombie,
                                                    10 the lumberjack, 11 the gorilla, 12 the rabbit, 13 to 15 the ninjas, 16 the zombie that
@@ -158,6 +158,28 @@ typedef struct
 	const uint8_t *font;            /* the game's font: a tile (16 bits, FFFF none) a character, 20 to 7F */
 } mod_hud_data;
 void mod_hud_load(const char *folder);
+/* the other game's title screen (runtime/src/mod_title.c): its sky's colour, its colours (red, green, blue; 0 none),
+   its two cloud layers (a colour a pixel, 'layer_width' across, going round, from the frame's top) and its logo */
+typedef struct
+{
+	uint8_t background[3];
+	int colours;
+	const uint8_t *palette;
+	const uint8_t *layer[2];
+	int layer_width, layer_height;
+	const uint8_t *logo;
+	int logo_x, logo_y, logo_width, logo_height;
+} mod_title_data;
+void mod_title_load(const char *folder);
+const mod_title_data *mod_title(void);
+/* the other game's attract in this one's place (runtime/src/mod_attract.c) */
+void mod_attract_load(const char *folder);
+void mod_attract_want(int on);
+void mod_attract_frame(void);
+int mod_attract_shown(void);
+void mod_attract_line(uint32_t *colours, int y, int width, int left);
+float mod_attract_gain(void);
+float mod_attract_sound_next(uint32_t rate);
 const mod_hud_data *mod_hud(void);
 void mod_hud_set(unsigned seat, int on, const uint16_t *cells);
 int mod_hud_seat(unsigned seat);
@@ -199,6 +221,13 @@ typedef struct
 	int picture_cell, picture_front, picture_sky;
 	int flash;                      /* (frames left of a white flash: the forest's lightning, mod_stage_flash) */
 	int layer_dx[2], layer_dy[2];   /* (each layer's own offset from the camera: the cemetery's shaft going by) */
+	int layer_wrap[2];              /* (a layer going round in its height: Dreamland's sky) */
+	int sprite_dy;                  /* (the sprites drawn so far up: Dreamland's bob) */
+	int whiten;                     /* (everything but the panels lit toward white, 0 to 31 steps: Dreamland's end) */
+	int picture_blank;              /* (the family on the lake's bank not played, its bits by that game's sets: their
+	                                   quarters of the picture over it left out) */
+	int wave_on;                    /* (the back picture's lines put across each by its own: Dreamland's wave) */
+	int16_t wave[256];
 } mod_stage_view;
 int mod_stage_scroll_x(const mod_stage_view *stage);
 /* a record of a stage's list, and the camera block's head and its entries (mod/tools/build_stage.py) */
@@ -224,6 +253,7 @@ int mod_forest(void);                   /* (... as its third's first part, the f
 int mod_cemetery(void);                 /* (... and its second, the cemetery) */
 int mod_moes(void);                     /* (... its fourth stage, Moe's Tavern) */
 int mod_butte(void);                    /* (... its fifth, Springfield Butte) */
+int mod_dreamland(void);                /* (... its sixth, Dreamland) */
 void mod_springfield_jump_in_start(uint32_t object);
 void mod_springfield_jump_in(void);
 void mod_turtle_arrivals(int list_through);
@@ -243,6 +273,9 @@ void mod_stage_pictures(int back, int front);           /* (Springfield Butte's:
 void mod_stage_fade(int steps);
 void mod_stage_flash(int frames);
 void mod_stage_layer_offset(int which, int dx, int dy);
+void mod_stage_layer_wrap(int which, int on);
+void mod_stage_sprite_offset(int dy);
+int mod_stage_sprite_dy(void);
 void mod_stage_cemetery_floor(int on);
 void mod_stage_moes_floor(int on, int column, int row);    /* (Moe's Tavern's booths' floor laid, or as it was) */                   /* (the cemetery's elevator stopped: its floor joined to the corridor's) */    /* (a layer drawn so far from the camera's place) */                       /* (the screen lit white so many frames: the forest's lightning) */                         /* (... everything that much darker, 0 to 31) */         /* (Krustyland's stage broken open after its boss, or as it was: mod_stage.c) */
 void mod_boss_effect(unsigned which);
@@ -258,7 +291,12 @@ enum { MOD_BOSS_HIT, MOD_BOSS_POSE, MOD_BOSS_LIGHTS_DOWN_A, MOD_BOSS_LIGHTS_DOWN
 /* ... Krustyland's boss's (the Krusty balloon's, in stage2.bin): hit, and the backdrop's three as he rises into view */
 enum { MOD_BALLOON_HIT, MOD_BALLOON_RISE_A, MOD_BALLOON_RISE_B, MOD_BALLOON_RISE_C };
 enum { MOD_FOOTBALL_HIT };      /* (Moe's Tavern's boss's: mod/tools/build_stage.py, FOOTBALL_EFFECTS) */
-enum { MOD_BUTTE_HIT, MOD_BUTTE_WATER, MOD_BUTTE_FALLS_A, MOD_BUTTE_FALLS_B };        /* (Springfield Butte's: BUTTE_EFFECTS) */
+enum { MOD_BUTTE_HIT, MOD_BUTTE_WATER, MOD_BUTTE_FALLS_A, MOD_BUTTE_FALLS_B, MOD_BUTTE_BANK_A, MOD_BUTTE_BANK_B };
+	/* (Springfield Butte's: BUTTE_EFFECTS, then its end scene's: its falls' and its lake's bank's water) */
+enum { MOD_DREAM_BANK_A, MOD_DREAM_BANK_B };    /* (Dreamland's: its closing scene's water, effects 12 and 13) */
+void mod_stage_whiten(int steps);
+void mod_stage_blank(int family);
+void mod_stage_wave(const int16_t *lines);
 unsigned mod_enemies_about(void);
 void mod_food_jumps_out(uint32_t object);
 void mod_food_jumps_out_as(uint32_t object, unsigned which);
@@ -267,6 +305,7 @@ uint32_t mod_lay_thing(uint32_t at, unsigned what, unsigned up);
 const mod_stage_view *mod_stage(void);
 void mod_music(unsigned word);
 unsigned mod_music_now(void);
+int mod_music_ended(void);
 float mod_music_gain(void);
 void mod_goon_frame(void);
 int mod_animal_take(uint32_t turtle);

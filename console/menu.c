@@ -266,6 +266,8 @@ void console_attract_open(bool after_presentation)
 		song = 0u;
 		queue_sound(0u);    /* (the menus' song stopped: the attract's steps play their own) */
 	}
+	if (mod_music_now() == 0x8000u)
+		mod_music(0u);      /* (MOD: and the other game's title's theme) */
 	if (after_presentation)
 		show_step(ATTRACT_OPENING);    /* (from the menu: on from its title, no longer held there) */
 }
@@ -325,6 +327,8 @@ static int change(uint32_t pressed)
 }
 
 static int free_turtle(int player, int turtle, int by);
+static bool konami_code_under_way(void);    /* (MOD) */
+static void switch_game(void);
 
 static bool picked(uint32_t pressed)
 {
@@ -347,6 +351,11 @@ static void choose_turtle(int mode)
 
 static void menu_page(uint32_t pressed)
 {
+	if (change(pressed) && mod_stage_choices() > 1u && !konami_code_under_way())
+	{
+		switch_game();          /* (MOD: LEFT and RIGHT, the other game's title and its stages, or the turtles') */
+		return;
+	}
 	if (!picked(pressed))
 		return;
 	switch (console.choice)
@@ -595,6 +604,31 @@ static bool konami_code_entered(uint32_t pressed)
 		return false;
 	forget_code();
 	return true;
+}
+
+/* MOD: the code under way: its first presses, past its UP UP DOWN DOWN, the last ones pressed (its LEFT and RIGHT
+   then switch no game on the title) */
+static bool konami_code_under_way(void)
+{
+	for (int count = 5; count < CODE_LENGTH; count++)
+		if (memcmp(code_pressed + CODE_LENGTH - count, konami_code, (size_t)count) == 0)
+			return true;
+	return false;
+}
+
+/* MOD: the title the menu shows: the turtle game's, or the other game's (OPTIONS > MOD > GAME, which LEFT and RIGHT
+   switch on the menu's page): its title screen, from runtime/src/mod_title.c, with its theme */
+static bool simpsons_title(void)
+{
+	return console_settings.mod_game == 1 && mod_stage_choices() > 1u && mod_title() != NULL
+		&& (console.page == PAGE_MENU || console.page == PAGE_SPLINTER_WAY || console.page == PAGE_LEVEL_SELECT);
+}
+
+static void switch_game(void)
+{
+	console_settings.mod_game = (console_settings.mod_game + 1) % (int)mod_stage_choices();
+	console_settings.changed = true;
+	console_mod_settings();
 }
 
 /* The Konami code's level select: LEFT and RIGHT choose the area, the lives and the health, START or attack on START
@@ -1244,7 +1278,7 @@ void menu_frame(uint32_t pressed, const uint32_t player_pressed[CONSOLE_PLAYERS]
 	}
 	if (page != PAGE_SOUND_TEST && ((lines && (pressed & (ACTION_BIT(ACTION_UP) | ACTION_BIT(ACTION_DOWN))))
 		|| ((page == PAGE_OPTIONS || page == PAGE_VIDEO || page == PAGE_MOD || page == PAGE_CHOICE
-			|| page == PAGE_LEVEL_SELECT)
+			|| page == PAGE_LEVEL_SELECT || (page == PAGE_MENU && mod_stage_choices() > 1u))
 			&& change(pressed))
 		|| (page == PAGE_CONTROLS && controls_waiting < 0 && controls_settle == 0
 			&& (pressed & (ACTION_BIT(ACTION_UP) | ACTION_BIT(ACTION_DOWN) | ACTION_BIT(ACTION_LEFT)
@@ -1337,10 +1371,12 @@ void menu_frame(uint32_t pressed, const uint32_t player_pressed[CONSOLE_PLAYERS]
 	   attract's song (80), the coin's screen's quiet under it (mod_music), until the stage's own tune; off again back in
 	   the menus */
 	{
-		const bool theme = (console.page == PAGE_CHOICE || console.page == PAGE_STARTING) && mod_stage_chosen() != 0u
-			&& !getenv("TMNT_GOONS_NO_TUNE");
+		/* (and its title's: the theme with it, again once it has ended) */
+		const bool title = simpsons_title() && !getenv("TMNT_GOONS_NO_TUNE");
+		const bool theme = title || ((console.page == PAGE_CHOICE || console.page == PAGE_STARTING) && mod_stage_chosen() != 0u
+			&& !getenv("TMNT_GOONS_NO_TUNE"));
 
-		if (theme && console.page == PAGE_CHOICE && mod_music_now() != 0x8000u)
+		if (theme && (console.page == PAGE_CHOICE || title) && (mod_music_now() != 0x8000u || mod_music_ended()))
 			mod_music(0x8000u);
 		else if (!theme && mod_music_now() == 0x8000u)
 			mod_music(0u);
@@ -1790,11 +1826,22 @@ void console_pause_overlay(console_picture *frame, int choice)
 			item == choice ? CHOSEN_COLOUR : GAME_LETTERS_OWN, items[item]);
 }
 
+#define SIMPSONS_COPYRIGHT "@ KONAMI 1991"
+static unsigned title_frames;           /* (MOD: the other game's title's frames, its clouds' slide) */
+
 void menu_overlay(console_picture *frame)
 {
 	target = frame;
 	if (game_state != GAME_STATE_ATTRACT)
 		return;
+	if (simpsons_title())   /* (MOD: the other game's title over the turtles', and its copyright line) */
+	{
+		draw_simpsons_title(frame, title_frames++);
+		draw_simpsons_letters(frame, draw_centred_x(frame, draw_simpsons_letters_width(SIMPSONS_COPYRIGHT, 1)), 200, 1,
+			GAME_LETTERS_OWN, SIMPSONS_COPYRIGHT);
+	}
+	else
+		title_frames = 0u;
 	switch (console.page)
 	{
 		case PAGE_MENU:

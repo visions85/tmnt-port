@@ -629,6 +629,9 @@ void run_attract(void)
 		if (!presentation_skipped())
 			console_attract_open(true);
 	}
+	/* MOD: the other game's attract in the turtle game's place on the attract's page, with that game chosen
+	   (runtime/src/mod_attract.c) */
+	mod_attract_want(console.page == PAGE_ATTRACT && console_settings.mod_game == 1 && mod_stage_choices() > 1u);
 	if (console.page == PAGE_ATTRACT)
 	{
 		console_attract_frame(pressed, player_pressed);

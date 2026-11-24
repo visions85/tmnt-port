@@ -19,7 +19,7 @@
 
 /* the other game's stages: 0 its first, Springfield (stage.bin), 1 its second, Krustyland (stage2.bin), 2 its third's
    first part, the forest (stage3.bin), 3 its third's second, the cemetery (stage4.bin) */
-#define STAGE_FILES 6u
+#define STAGE_FILES 7u
 static uint8_t *g_files[STAGE_FILES];
 static mod_stage_view g_views[STAGE_FILES];
 #define g_file g_files[0]
@@ -384,8 +384,8 @@ void mod_stage_load(const char *folder)
 
 /* The stage the players chose before the game started (system/mod_select.c): 0 the turtle game's own stages, 1 the
    other game's first, Springfield's downtown, 2 its second, Krustyland, 3 its third's forest, 4 its cemetery, 5 its
-   fourth, Moe's Tavern, and 6 its fifth, Springfield Butte. TMNT_STAGE=1 to 6 chooses one from the start, for
-   tests. Only the stages
+   fourth, Moe's Tavern, 6 its fifth, Springfield Butte, and 7 its sixth, Dreamland. TMNT_STAGE=1 to 7 chooses one
+   from the start, for tests. Only the stages
    whose data is there can be chosen: the count, the turtles' and those loaded */
 static int g_chosen = -1;
 
@@ -473,6 +473,7 @@ void mod_stage_picture(int which, int scroll_y)
 
 	view->picture_on = which >= 1 && which <= 4 && view->picture[which - 1] ? which : 0;
 	view->picture_front = 0;
+	view->picture_blank = 0;
 	view->picture_y = scroll_y;
 	if (!view->picture_on)
 		view->fade = 0;
@@ -484,6 +485,30 @@ void mod_stage_pictures(int back, int front)
 {
 	mod_stage_picture(back, 0);
 	g_views[file_of_stage()].picture_front = front >= 1 && front <= 4 && g_views[file_of_stage()].picture[front - 1] ? front : 0;
+}
+
+/* Dreamland's closing scene's: everything but the players' panels lit toward white, a step of 8 in each of a
+   colour's parts a step (that game's palette job of kind 5, request 0EFF), up to 31; and its back picture's lines
+   each put across by its own (its dream's wave over layer A's line scroll), or straight (NULL) */
+void mod_stage_whiten(int steps)
+{
+	g_views[file_of_stage()].whiten = steps < 0 ? 0 : steps > 31 ? 31 : steps;
+}
+
+/* the family on the lake's bank (Springfield Butte's end scene, Dreamland's): those not played (bits by that game's
+   sets: 1 Marge, 2 Homer, 4 Bart, 8 Lisa) left out of the picture over the bank, as there (blank_absent_player) */
+void mod_stage_blank(int family)
+{
+	g_views[file_of_stage()].picture_blank = family & 0x0F;
+}
+
+void mod_stage_wave(const int16_t *lines)
+{
+	mod_stage_view *const view = &g_views[file_of_stage()];
+
+	view->wave_on = lines != NULL;
+	if (lines)
+		memcpy(view->wave, lines, sizeof(view->wave));
 }
 
 /* the screen lit white for so many frames (the forest's lightning: that game's palette job of kind 6, request 0E08,
@@ -504,6 +529,26 @@ void mod_stage_layer_offset(int which, int dx, int dy)
 		view->layer_dx[which] = dx;
 		view->layer_dy[which] = dy;
 	}
+}
+
+/* Dreamland's (that game's dreamland_scroll): its back layer, the starry sky, going round in its height as it scrolls
+   on without end, and the sprites drawn so far up as its front layer bobs */
+void mod_stage_layer_wrap(int which, int on)
+{
+	if (which >= 0 && which < 2)
+		g_views[file_of_stage()].layer_wrap[which] = on != 0;
+}
+
+void mod_stage_sprite_offset(int dy)
+{
+	g_views[file_of_stage()].sprite_dy = dy;
+}
+
+int mod_stage_sprite_dy(void)
+{
+	const mod_stage_view *const view = &g_views[file_of_stage()];
+
+	return view->on ? view->sprite_dy : 0;
 }
 
 void mod_stage_fade(int steps)

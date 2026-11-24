@@ -759,7 +759,7 @@ void area_exit_next_area(void)
 	{
 		/* (Springfield, Krustyland, the forest, the cemetery, Moe's Tavern, Springfield Butte, then the turtle game's: as
 		   far as their data is there) */
-		mod_stage_choose(mod_stage_chosen() >= 1u && mod_stage_chosen() < 6u && mod_stage_count() > mod_stage_chosen() + 1u
+		mod_stage_choose(mod_stage_chosen() >= 1u && mod_stage_chosen() < 7u && mod_stage_count() > mod_stage_chosen() + 1u
 			? mod_stage_chosen() + 1u : 0u);
 		mod_music(0u);
 		area_cleared = 0u;

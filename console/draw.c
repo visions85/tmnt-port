@@ -595,6 +595,43 @@ bool draw_simpsons_letters(console_picture *frame, int x, int y, int scale, uint
 	return true;
 }
 
+/* MOD: the other game's title screen (runtime/src/mod_title.c) over the whole picture, WIDE's sides too: its sky, its
+   two cloud layers sliding apart a quarter of a pixel a frame from where that game starts them (A to the left of its
+   map, B to the right; 'frames' since it was first shown), and its logo; as that game's frame has them, column for
+   column. False, drawing nothing, without it */
+bool draw_simpsons_title(console_picture *frame, unsigned frames)
+{
+	const mod_title_data *title = mod_title();
+	const int slide = (int)(frames / 4u);
+	uint32_t colours[256];
+
+	if (!title)
+		return false;
+	for (int colour = 0; colour < title->colours && colour < 256; colour++)
+		colours[colour] = (uint32_t)title->palette[3 * colour] << 16 | (uint32_t)title->palette[3 * colour + 1] << 8
+			| title->palette[3 * colour + 2];
+	colours[0] = (uint32_t)title->background[0] << 16 | (uint32_t)title->background[1] << 8 | title->background[2];
+	for (int y = 0; y < HEIGHT && y < title->layer_height; y++)
+		for (int x = PICTURE_FIRST(frame); x < PICTURE_END(frame); x++)
+		{
+			const uint8_t *row_a = title->layer[0] + (size_t)y * (size_t)title->layer_width;
+			const uint8_t *row_b = title->layer[1] + (size_t)y * (size_t)title->layer_width;
+			const int b = row_b[((x + 0x10 + slide) % 512 + 512) % 512];
+			const int a = row_a[((x + 0x10 - slide) % 512 + 512) % 512];
+
+			PIXEL(frame, x, y) = colours[b ? b : a];
+		}
+	for (int y = 0; y < title->logo_height; y++)
+		for (int x = 0; x < title->logo_width; x++)
+		{
+			const int colour = title->logo[(size_t)y * (size_t)title->logo_width + (size_t)x];
+
+			if (colour)
+				put(frame, title->logo_x + x, title->logo_y + y, colours[colour]);
+		}
+	return true;
+}
+
 /* (centred in what the window shows: draw_centred_x) */
 void draw_game_letters_centred(console_picture *frame, int y, int scale, uint32_t colour, const char *text)
 {

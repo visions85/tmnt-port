@@ -879,7 +879,7 @@ static void draw_sprites(void)
 			if (ox >= 768)
 				ox -= 1024;
 		}
-		oy = 256 - ((256 * sprite[4] + sprite[5]) & 0x1FF);
+		oy = 256 - ((256 * sprite[4] + sprite[5]) & 0x1FF) - mod_stage_sprite_dy();    /* (MOD: Dreamland's bob) */
 		flip_x = (sprite[6] & 0x02) != 0;
 		flip_y = (sprite[4] & 0x02) != 0;
 		/* (the zoom bits, 2-7 of bytes 4 and 6: tmnt never sets them, so the cells keep their 16 pixels) */
@@ -1022,7 +1022,8 @@ static void draw_stage_layer(const mod_stage_view *stage, int which, bool opaque
 
 	for (int y = CLIP_TOP; y <= CLIP_BOTTOM; y++)
 	{
-		const int map_y = y - 16 + scroll_y < 0 ? 0 : y - 16 + scroll_y >= high ? high - 1 : y - 16 + scroll_y;
+		const int map_y = stage->layer_wrap[which] ? ((y - 16 + scroll_y) % high + high) % high
+			: y - 16 + scroll_y < 0 ? 0 : y - 16 + scroll_y >= high ? high - 1 : y - 16 + scroll_y;
 		const uint8_t *cells = stage->layer[which] + 2 * (map_y >> 3) * stage->width;
 		uint16_t *line = &g_bitmap[y * BITMAP_WIDTH + BITMAP_LEFT];
 
@@ -1078,10 +1079,15 @@ static void draw_stage_picture(const mod_stage_view *stage)
 			{
 				/* (that game's 288 columns, 16 in from the board's left as there, black at their sides) */
 				const int map_x = x - 16, map_y = y - 16 + stage->picture_y;
-				int pen = stage->picture_front ? picture_pen(stage, stage->picture_front - 1, map_x, map_y) : 0;
+				/* (a quarter of the family left out, 18 cells by 14, as that game's absent_player_blanks: Marge's the
+				   lower left, Homer's the upper left, Bart's the lower right, Lisa's the upper right) */
+				const int member = (map_x >> 3) >= 0 && (map_y >> 3) >= 0 && (map_x >> 3) < 36 && (map_y >> 3) < 28
+					? ((map_x >> 3) >= 18 ? 2 : 0) + ((map_y >> 3) >= 14 ? 0 : 1) : -1;
+				const bool blanked = member >= 0 && (stage->picture_blank & (1 << member)) != 0;
+				int pen = stage->picture_front && !blanked ? picture_pen(stage, stage->picture_front - 1, map_x, map_y) : 0;
 
-				if (pen == 0)
-					pen = picture_pen(stage, which, map_x, map_y);
+				if (pen == 0)   /* (the back one's lines put across by Dreamland's wave) */
+					pen = picture_pen(stage, which, map_x + (stage->wave_on ? stage->wave[y & 255] : 0), map_y);
 				if (map_x < 0 || map_x >= 288 || map_x >= wide)
 					line[x] = STAGE_PEN;    /* (WIDE: black at its sides) */
 				else
@@ -1477,6 +1483,26 @@ void tmnt_video_vblank_start(tmnt_frame *frame)
 
 			for (int x = 0; x < width; x++)
 				colours[x] = g_colours[line[x]];
+			/* (MOD: Dreamland's end: everything but the panels lit toward white, the layers' pens and the sprites') */
+			if (stage && stage->on && stage->whiten)
+			{
+				const uint32_t more = (uint32_t)(8 * stage->whiten);
+
+				for (int x = 0; x < width; x++)
+				{
+					const unsigned pen = line[x] % ALL_PENS;
+
+					if (pen >= 256u && pen < HUD_PEN)
+					{
+						const uint32_t c = colours[x];
+						const uint32_t r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+
+						colours[x] = (r + more > 255u ? 255u : r + more) << 16 | (g + more > 255u ? 255u : g + more) << 8
+							| (b + more > 255u ? 255u : b + more);
+					}
+				}
+			}
+			mod_attract_line(colours, y, width, left);  /* (MOD: the other game's attract in this one's place, when chosen) */
 			/* (MOD: everything lit nearly white while the stage's flash lasts: the forest's lightning) */
 			if (stage && stage->on && stage->flash > 0)
 				for (int x = 0; x < width; x++)

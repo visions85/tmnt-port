@@ -83,6 +83,8 @@ add_library(tmnt_runtime STATIC
 	runtime/src/mod_sound.c
 	runtime/src/mod_stage.c
 	runtime/src/mod_hud.c
+	runtime/src/mod_title.c
+	runtime/src/mod_attract.c
 )
 target_include_directories(tmnt_runtime PUBLIC runtime/include PRIVATE runtime/src)
 
@@ -105,6 +107,28 @@ if(EXISTS ${MOD_SIMPSONS_DECOMP}/src/sound/main.c AND NOT MSVC)
 	target_compile_definitions(tmnt_runtime PRIVATE MOD_SIMPSONS_SOUND=1)
 	target_link_libraries(tmnt_runtime PUBLIC mod_simpsons_sound)
 	set(CMAKE_BUILD_RPATH_USE_ORIGIN ON)
+endif()
+
+# MOD: ... and the other game itself beside this one, for its attract (runtime/src/mod_simpsons_game.c): the whole
+# decompilation (its program, its board, its video and sound, read from its assets) in a library of its own, its
+# names inside it as the sound board's
+if(EXISTS ${MOD_SIMPSONS_DECOMP}/runtime/src/game.c AND EXISTS ${MOD_SIMPSONS_DECOMP}/src/system AND NOT MSVC)
+	file(GLOB_RECURSE MOD_SIMPSONS_PROGRAM CONFIGURE_DEPENDS ${MOD_SIMPSONS_DECOMP}/src/*.c)
+	list(FILTER MOD_SIMPSONS_PROGRAM EXCLUDE REGEX "/sound/[^/]*\\.c$")
+	set(MOD_SIMPSONS_RUNTIME machine.c sound.c script.c game_data.c inflate.c video.c ym2151.c k053260.c assets.c png.c
+		music.c sound_cpu.c sound_board.c game_program.c konami_ops.c board_game.c game.c)
+	list(TRANSFORM MOD_SIMPSONS_RUNTIME PREPEND ${MOD_SIMPSONS_DECOMP}/runtime/src/)
+	add_library(mod_simpsons_game SHARED runtime/src/mod_simpsons_game.c ${MOD_SIMPSONS_RUNTIME} ${MOD_SIMPSONS_PROGRAM}
+		${MOD_SIMPSONS_SOUND_PROGRAM})
+	target_include_directories(mod_simpsons_game PRIVATE ${MOD_SIMPSONS_DECOMP}/runtime/include
+		${MOD_SIMPSONS_DECOMP}/runtime/src ${MOD_SIMPSONS_DECOMP}/src ${MOD_SIMPSONS_DECOMP}/src/sound)
+	target_compile_options(mod_simpsons_game PRIVATE -fno-strict-aliasing -w)
+	find_package(Threads REQUIRED)
+	target_link_libraries(mod_simpsons_game PRIVATE Threads::Threads)
+	set_target_properties(mod_simpsons_game PROPERTIES C_VISIBILITY_PRESET hidden
+		LIBRARY_OUTPUT_DIRECTORY ${TMNT_BIN_DIR} BUILD_RPATH_USE_ORIGIN ON)
+	target_compile_definitions(tmnt_runtime PRIVATE MOD_SIMPSONS_GAME=1)
+	target_link_libraries(tmnt_runtime PUBLIC mod_simpsons_game)
 endif()
 
 # The reader of the player's ROM set: for the tools that run the original code, and for the game's first run,
