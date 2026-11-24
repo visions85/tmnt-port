@@ -2945,6 +2945,7 @@ void mod_simpsons_stage_won(void);
 void mod_simpsons_stage_closed(void);
 bool mod_simpsons_stage_done(void);
 bool mod_simpsons_controls_cut(void);
+unsigned mod_closing_stick(unsigned seat);     /* MOD: objects/mod_goon.c, a closing scene steering a player */
 void mod_simpsons_players_stop(void);
 bool mod_simpsons_players_idle(void);
 void mod_simpsons_stage_end(bool has_boss);

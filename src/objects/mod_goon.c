@@ -3982,8 +3982,9 @@ enum { M_RUN = 0x00, M_STAND = 0x01 };
 
 static bool animal(unsigned type)
 {
-	return (type >= 37u && type <= 44u) || (type >= 46u && type <= 49u) || type == 53u || type == 54u;
-	/* (40 the bluebird, 41 the rabbit that stands about, 42 to 44, 46 to 48, 53 and 54 things, 49 the car's top) */
+	return (type >= 37u && type <= 44u) || (type >= 46u && type <= 49u) || type == 53u || type == 54u || type == 62u;
+	/* (40 the bluebird, 41 the rabbit that stands about, 42 to 44, 46 to 48, 53 and 54 things, 49 the car's top, 62 a
+	   cemetery barrel's body) */
 }
 
 /* a thing of a scene's that is picked up and thrown: a newspaper box, a folded sign, a barrel (its animation lying
@@ -5137,6 +5138,7 @@ static void wrestler(uint32_t object, goon *g)
 static void teacup_enter(uint32_t object, goon *g);
 static void kb_enter(uint32_t object, goon *g);
 static void gang_enter(uint32_t object, goon *g);
+static void cemetery_thing(uint32_t object, goon *t);
 static void gang_hit(uint32_t object, goon *g);
 static void gang(uint32_t object, goon *g);
 static void kb_hit(uint32_t object, goon *g);
@@ -5230,7 +5232,8 @@ static void enter(uint32_t object, goon *g)
 	enemy_set_floor(object);        /* (as a Foot soldier's: it comes down to it if it comes in above it) */
 	OBJECT(object)->height_speed = 0;
 	stand_still(object);
-	if (g->type == 49u)             /* (the parked car's top: a solid thing of the turtle game's, to stand on) */
+	if (g->type == 49u || g->type == 62u)   /* (the parked car's top, a cemetery barrel's body: a solid thing of the
+	                                           turtle game's, to stand on) */
 	{
 		OBJECT(object)->flags = 0x01u;
 		OBJECT(object)->depth = 12u;
@@ -7537,9 +7540,112 @@ static void forest_closing(void)
 	}
 }
 
+/* The cemetery's closing (that game's story actor on script 58, after its boss: story_stage_3_end): its door open, the
+   players are taken and walk off through it, each gone as it is in; then that game goes on into Moe's Tavern, its
+   next step, and here the stage is over. Each player is steered to the doorway's foot as with its stick (stage
+   engine, mod_closing_stick), and once there (or walking against the screen's side there) it is gone; when all are,
+   or after ten seconds, a second later the stage ends. */
+#define CEM_CLOSING_MOST        600u
+static unsigned g_cem_closing;          /* (its frames since it began, plus one; 0 none) */
+static uint8_t g_cem_gone;              /* (the players gone through the door) */
+static unsigned g_cem_over;             /* (frames since all are gone, plus one) */
+
+/* the doorway's foot on the screen: across, and in depth */
+static int cem_door_x(void)
+{
+	return 0x2E0 + 0x20 - mod_simpsons_camera_x() + 0x08;
+}
+
+#define CEM_DOOR_DEPTH  0x28    /* (the floor's back there) */
+
+unsigned mod_closing_stick(unsigned seat)
+{
+	const uint32_t object = SEAT_OBJECT(seat & 7u);
+	int dx, dy;
+	unsigned stick = 0;
+
+	if (g_cem_closing == 0u || !mod_cemetery() || !in_play(seat) || (g_cem_gone & (1u << seat)))
+		return 0u;
+	dx = cem_door_x() - (int16_t)OBJECT(object)->screen_x;
+	dy = CEM_DOOR_DEPTH - (int16_t)OBJECT(object)->screen_y;
+	if (dx > 4)
+		stick |= 2u;
+	else if (dx < -4)
+		stick |= 1u;
+	if (dy > 3)
+		stick |= 4u;            /* (up the screen: its depth growing) */
+	else if (dy < -3)
+		stick |= 8u;
+	return stick;
+}
+
+static void cemetery_closing(void)
+{
+	unsigned playing = 0;
+
+	if (g_cem_closing == 0u)        /* (over: those gone through the door out of sight until the next stage) */
+	{
+		for (unsigned seat = 0; seat < SEATS && g_cem_gone != 0u && mod_cemetery(); seat++)
+			if (g_cem_gone & (1u << seat))
+				OBJECT(SEAT_OBJECT(seat))->flags &= (uint8_t)~0x80u;
+		return;
+	}
+	g_cem_closing++;
+	for (unsigned seat = 0; seat < SEATS; seat++)
+	{
+		const uint32_t object = SEAT_OBJECT(seat);
+
+		if (!in_play(seat))
+			continue;
+		playing |= 1u << seat;
+		if (g_cem_gone & (1u << seat))
+		{
+			OBJECT(object)->flags &= (uint8_t)~0x80u;       /* (in: out of sight) */
+			continue;
+		}
+		if (abs((int16_t)OBJECT(object)->screen_y - CEM_DOOR_DEPTH) <= 8
+			&& ((int16_t)OBJECT(object)->screen_x >= cem_door_x() - 6 || (int16_t)OBJECT(object)->screen_x >= 0x15C))
+		{
+			g_cem_gone |= (uint8_t)(1u << seat);
+			OBJECT(object)->flags &= (uint8_t)~0x80u;
+			if (getenv("TMNT_STAGE_LOG"))
+				fprintf(stderr, "frame %llu: player %u goes through the cemetery's door\n", (unsigned long long)tmnt_board.frame, seat + 1u);
+		}
+	}
+	if (g_cem_over == 0u && ((g_cem_gone & playing) == playing || g_cem_closing > CEM_CLOSING_MOST))
+	{
+		g_cem_over = 1u;
+		for (unsigned seat = 0; seat < SEATS && getenv("TMNT_STAGE_LOG"); seat++)
+			if ((playing & ~g_cem_gone) & (1u << seat))
+				fprintf(stderr, "frame %llu: player %u did not get to the cemetery's door (at %d, %d; the door's foot %d, %d)\n",
+					(unsigned long long)tmnt_board.frame, seat + 1u, (int16_t)OBJECT(SEAT_OBJECT(seat))->screen_x,
+					(int16_t)OBJECT(SEAT_OBJECT(seat))->screen_y, cem_door_x(), CEM_DOOR_DEPTH);
+	}
+	if (g_cem_over != 0u && g_cem_over++ == 60u)
+	{
+		g_cem_closing = 0u;
+		g_cem_over = 0u;
+		if (getenv("TMNT_STAGE_LOG"))
+			fprintf(stderr, "frame %llu: the cemetery's closing scene is over\n", (unsigned long long)tmnt_board.frame);
+		mod_simpsons_stage_closed();
+	}
+}
+
 bool mod_springfield_closing_start(void)
 {
 	const uint64_t since = tmnt_board.frame - g_spring_boss_gone;
+
+	if (mod_cemetery())             /* (the cemetery's: through the door, cemetery_closing) */
+	{
+		if (getenv("TMNT_NO_BOSS"))
+			return false;
+		g_cem_closing = 1u;
+		g_cem_gone = 0u;
+		g_cem_over = 0u;
+		if (getenv("TMNT_STAGE_LOG"))
+			fprintf(stderr, "frame %llu: the cemetery's closing scene: through the door\n", (unsigned long long)tmnt_board.frame);
+		return true;
+	}
 
 	if (mod_forest())               /* (the forest's: its lightning) */
 	{
@@ -9099,7 +9205,8 @@ static void krusty_balloon_put(void)
 #define KC_TYPE 57u                     /* (the closing scene's pieces: Krustyland's closing scene) */
 #define KT_HAT 14u
 enum { KT_PROP, KT_TREE, KT_CART, KT_GORILLA, KT_CAGE, KT_BEAR_UNUSED, KT_DOOR, KT_VENDOR, KT_EATER, KT_CARRIER, KT_GIRL,
-	KT_CRAWLER, KT_SWOOPER, KT_BEAR, KT_LEAF, KT_SCENE };
+	KT_CRAWLER, KT_SWOOPER, KT_BEAR, KT_LEAF, KT_SCENE,
+	KT_BARREL, KT_PLAQUE };         /* (the cemetery's: cemetery_thing) */
 /* (their looks: KRUSTYLAND_PROPS's order) */
 enum { KL_MOUSE, KL_CAT, KL_SMOKE, KL_TREE, KL_TREE_SHAKE, KL_GONE_1, KL_GONE_2, KL_GONE_3, KL_GONE_4, KL_CART,
 	KL_GORILLA_PEEK, KL_GORILLA_PEEK_2, KL_GORILLA_SWIPE, KL_BARS, KL_BARS_FLAT, KL_BEAR, KL_BEAR_ROAR, KL_BEAR_RUN,
@@ -9285,7 +9392,7 @@ static bool kt_hit(uint32_t object)
 
 /* a solid thing to stand on, the police car's top's kind (the turtle game's box 120: 56 a side, 32 high), 'lift' off
    the floor */
-static uint32_t kt_solid(int screen_x, int depth, unsigned lift)
+static uint32_t kt_solid_of(unsigned type, int screen_x, int depth, unsigned lift)
 {
 	uint32_t object = 0, free = 0;
 
@@ -9296,13 +9403,18 @@ static uint32_t kt_solid(int screen_x, int depth, unsigned lift)
 	OBJECT(object)->flags = 1u;
 	OBJECT(object)->kind = GOON_KIND;
 	OBJECT(object)->routine = ENTER;
-	OBJECT(object)->parameter = 49u;
+	OBJECT(object)->parameter = (uint8_t)type;
 	OBJECT(object)->x = (uint32_t)((spawn_x & ~0xFFu) + (uint32_t)((screen_x - 0x1A0) * 256));
 	OBJECT(object)->y = (uint32_t)((spawn_y & ~0xFFu) + (uint32_t)((depth - 0x100) * 256));
 	OBJECT(object)->height = (uint16_t)(lift << 8);
 	memset(goon_of(object), 0, sizeof(goon));
 	g_put_way[((object - OBJECT_ADDRESS(0)) / 0x50u) & 63u] = 0u;
 	return object;
+}
+
+static uint32_t kt_solid(int screen_x, int depth, unsigned lift)
+{
+	return kt_solid_of(49u, screen_x, depth, lift);
 }
 
 /* the tree's five foods there (02DE5C, from its last): a food when the players are more than its number, else a leaf */
@@ -9345,6 +9457,11 @@ static void run_krusty_thing(uint32_t object, goon *t)
 	g_block = t->type;
 	if (t->variant == KT_SCENE)     /* (a piece of the closing scene: it moves it, krusty_closing) */
 		return;
+	if (t->variant == KT_BARREL || t->variant == KT_PLAQUE)
+	{
+		cemetery_thing(object, t);
+		return;
+	}
 	if (t->timer != 0u && t->step == 0u)    /* (its place on the screen is known from its second frame) */
 	{
 		if (--t->timer != 0u)
@@ -10642,6 +10759,9 @@ static struct
 	unsigned apart_time;
 	bool together, put, door_put, arrived;
 	uint32_t door, half;
+	unsigned plaques;               /* (the shaft's plaques put in so far) */
+	bool barrels;                   /* (the corridor's barrels put in) */
+	int32_t plaque_z[64];           /* (each plaque's height there, in 256ths, by its object) */
 } g_gang;
 
 static unsigned gang_which(const goon *g)
@@ -11216,6 +11336,123 @@ static void gang(uint32_t object, goon *g)
 	}
 }
 
+/* ---- the cemetery's things ----
+
+   The plaques of the shaft's floors (that game's list 1 type F0: stage_props.c, cemetery_piece), each due by the ride
+   as its list has them: one picture of the set C6 at x 9A, at that game's y F0 and its height there (cemetery_pieces,
+   02BEA5), going up with the shaft at the ride's speed, behind the elevator, gone once out of -80 to A0. The barrels
+   of the corridor (its list 1 type DF, all due at the ride's end: obstacles.c, cemetery_obstacle), each at its place
+   there (cemetery_obstacle_xs, 02DB58, as the screen was then; its list's y less 2): a barrel standing on the floor
+   with a body of its size to stand on (that game's floor raised two steps under it); a blow breaks it (its sound
+   6C00), and by the players' scores (the sum of their last BCD bytes, its lowest three bits: cemetery_obstacle_food,
+   02DB68) an apple or an orange jumps out of it (its number's lowest bit), or nothing. */
+#define CEM_BARREL      62u
+#define CEM_PLAQUE      63u
+static const struct { int16_t due, z; } k_plaques[6] = {
+	{ 0, 0x40 }, { 64, -0x40 }, { 320, -0x80 }, { 576, -0x80 }, { 832, -0x80 }, { 1088, -0x80 } };
+static const struct { int16_t x, y; } k_barrels[7] = {
+	{ 0x190, 232 }, { 0x180, 200 }, { 0x1A0, 168 }, { 0x1E0, 232 }, { 0x260, 232 }, { 0x200, 128 }, { 0x2A0, 128 } };
+/* (which barrels hold food, by the players' scores: a row of seven a byte, bit n the barrel n) */
+static const uint8_t k_barrel_food[8] = { 0x09, 0x0A, 0x14, 0x12, 0x21, 0x22, 0x44, 0x42 };
+
+static void cemetery_thing(uint32_t object, goon *t)
+{
+	const unsigned n = ((object - OBJECT_ADDRESS(0)) / 0x50u) & 63u;
+
+	if (t->variant == KT_PLAQUE)    /* (up with the shaft; gone out of its range) */
+	{
+		const int speed = mod_simpsons_ride_speed();
+
+		g_gang.plaque_z[n] += speed;
+		OBJECT(object)->y += (uint32_t)speed;
+		if (g_gang.plaque_z[n] < -0x8000 || g_gang.plaque_z[n] >= 0xA000 || !mod_cemetery())
+			kt_gone(object, t);
+		return;
+	}
+	switch (t->step)
+	{
+	case 0:                 /* (standing, to stand on; a blow breaks it) */
+		if ((int16_t)OBJECT(object)->screen_x < MOD_SCREEN_LEFT - 0x40 || !mod_cemetery())
+		{
+			if (t->its_hat != 0u && (OBJECT(t->its_hat)->kind & 0x7Fu) == GOON_KIND)
+				remove_object(t->its_hat);
+			kt_gone(object, t);
+			break;
+		}
+		if (!kt_hit(object))
+			break;
+		effect(0x6C00u, 0u);
+		if (t->its_hat != 0u && (OBJECT(t->its_hat)->kind & 0x7Fu) == GOON_KIND)
+			remove_object(t->its_hat);
+		t->its_hat = 0u;
+		{
+			unsigned scores = 0;
+
+			for (unsigned seat = 0; seat < 4u; seat++)
+				scores += PLAYER(SEAT_RECORD(seat))->score & 0xFFu;
+			if (k_barrel_food[scores & 7u] & (1u << t->bob))
+				mod_food_jumps_out_as(object, t->bob & 1u);     /* (0 the apple, 1 the orange) */
+		}
+		{
+			const unsigned own = g_block;
+
+			g_block = CEM_BARREL;
+			replay(object, t, 0u);          /* (its burst) */
+			t->lying = (uint16_t)time_of(0u);
+			g_block = own;
+		}
+		OBJECT(object)->flags &= (uint8_t)~0x0Fu;
+		OBJECT(object)->flags |= 0x80u;
+		if (getenv("TMNT_GOONS_LOG"))
+			fprintf(stderr, "thing %u frame %llu: the cemetery's barrel %u breaks\n", n, (unsigned long long)tmnt_board.frame, t->bob);
+		t->step = 1u;
+		break;
+	default:                /* (its burst, and gone) */
+		if (t->lying == 0u || --t->lying == 0u)
+			kt_gone(object, t);
+		break;
+	}
+}
+
+/* each frame of the cemetery: its plaques as the ride comes to them, its barrels once it is over */
+static void cemetery_things_frame(void)
+{
+	if (!mod_cemetery() || mod_goon_block_of(CEM_PLAQUE) == 0u)
+		return;
+	while (g_gang.plaques < 6u && mod_simpsons_ride() >= k_plaques[g_gang.plaques].due && mod_simpsons_riding())
+	{
+		const unsigned which = g_gang.plaques++;
+		const uint32_t plaque = kt_make_of(CEM_PLAQUE, KT_PLAQUE, which, 0x9A + 0x20,
+			0xF0 - 0x88 + mod_simpsons_camera_y() + k_plaques[which].z, 0u, 2u * which - 1u);
+
+		if (plaque != 0u)
+		{
+			goon_of(plaque)->front = 2u;            /* (behind the elevator) */
+			g_gang.plaque_z[((plaque - OBJECT_ADDRESS(0)) / 0x50u) & 63u] = k_plaques[which].z << 8;
+			kt_look(plaque, 2u * which - 1u);       /* (its animation 2n: the block's 2n; look l is l + 1) */
+			if (getenv("TMNT_GOONS_LOG"))
+				fprintf(stderr, "thing %u frame %llu: the cemetery's plaque %u comes\n", (unsigned)((plaque - OBJECT_ADDRESS(0)) / 0x50u),
+					(unsigned long long)tmnt_board.frame, which);
+		}
+	}
+	if (g_gang.barrels || mod_simpsons_riding() || mod_goon_block_of(CEM_BARREL) == 0u)
+		return;
+	g_gang.barrels = true;
+	for (unsigned which = 0; which < 7u; which++)
+	{
+		/* (there at its x on the screen as the camera was at the ride's end, 16) */
+		const int x = k_barrels[which].x + 0x20 - (mod_simpsons_camera_x() - 16);
+		const int depth = k_barrels[which].y - 2 - 0x88 + mod_simpsons_camera_y();
+		const uint32_t barrel = kt_make_of(CEM_BARREL, KT_BARREL, which, x, depth, 0u, 5u);
+
+		if (barrel == 0u)
+			continue;
+		OBJECT(barrel)->flags |= 0x83u;
+		OBJECT(barrel)->depth = 8u;
+		goon_of(barrel)->its_hat = kt_solid_of(CEM_BARREL, x, depth, 0u);
+	}
+}
+
 /* The cemetery's door and its boss: the door put in once the screen is near it, after the ride (that game's list 1
    has it, ED); the two gangsters once the screen is at the stage's end with the corridor's enemies gone */
 static void cemetery_boss_frame(void)
@@ -11286,6 +11523,8 @@ void mod_springfield_spawns(void)
 		g_kc.on = false;
 		g_kf.on = false;
 		g_forest_closing = 0u;
+		g_cem_closing = 0u;
+		g_cem_gone = 0u;
 		mod_stage_picture(0, 0);
 		memset(&g_ride, 0, sizeof(g_ride));
 		if (!getenv("TMNT_GOONS_NO_TUNE"))
@@ -11297,6 +11536,7 @@ void mod_springfield_spawns(void)
 	mod_springfield_floor();
 	springfield_closing();
 	forest_closing();
+	cemetery_closing();
 	krusty_closing();
 	krusty_cliff();
 	mod_simpsons_spawns();
@@ -11308,6 +11548,7 @@ void mod_springfield_spawns(void)
 	if (mod_krustyland())
 		krusty_balloon_put();
 	cemetery_boss_frame();
+	cemetery_things_frame();
 	/* (the boss, once the screen is at the stage's end and there is room: his tune and his entrance) */
 	if (!mod_simpsons_full() && !g_spring_boss && mod_simpsons_camera_x() >= 1359 - 8 && !getenv("TMNT_NO_BOSS")
 		&& mod_stage_chosen() == 1u)

@@ -245,7 +245,8 @@ void mod_simpsons_camera_before(void)
 		{
 			const uint32_t bank = seat >= 4u ? SEAT_BANK : 0u;
 
-			PLAYER_INPUT(turtle_inputs_ADDRESS + bank + (seat & 3u))->bits = 0u;
+			PLAYER_INPUT(turtle_inputs_ADDRESS + bank + (seat & 3u))->bits = (uint8_t)mod_closing_stick(seat);   /* (or
+			                                   the closing scene's: objects/mod_goon.c) */
 			PLAYER_INPUT(turtle_presses_ADDRESS + bank + (seat & 3u))->bits = 0u;
 		}
 		g_cam.player_x[seat] = (int32_t)OBJECT(SEAT_OBJECT(seat))->x;
