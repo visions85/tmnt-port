@@ -4489,11 +4489,21 @@ static void animal_run(uint32_t object, goon *g)
 				g->step = obstacle(g->type) ? 31u : 5u;
 				break;
 			}
-			OBJECT(object)->x = OBJECT(turtle)->x;
-			OBJECT(object)->y = OBJECT(turtle)->y;
-			/* (a turtle carries it 52 up: it has no pictures of carrying, and walks as it always does) */
-			OBJECT(object)->height = (uint16_t)(OBJECT(turtle)->height
-				+ ((uint16_t)(mod_player_character[player] < 4u ? 52u : k_up[mod_player_character[player] & 3u]) << 8));
+			/* (where the player is on the screen: a player's x and y are not counted from where an object of the mod's
+			   are, so its own x would put the thing 64 across from it) */
+			/* (a turtle with its pictures of carrying (mod_turtle_carry_pictures) holds it on its hands: 61 up and 4
+			   further the way it faces, and in its throw on the ground, its arms out in front, 34 up and 28 ahead,
+			   where it leaves them; without them 52 up, as it walks as it always does) */
+			const bool pictured = mod_player_character[player] < 4u && mod_turtle_carry_pictures();
+			const bool throwing = pictured && OBJECT(turtle)->routine == 3u
+				&& OBJECT(turtle)->height_whole == OBJECT(turtle)->floor_height;
+			const int ahead = !pictured ? 0 : (OBJECT(turtle)->flags & 0x40u ? -1 : 1) * (throwing ? 28 : 4);
+			const unsigned up = mod_player_character[player] >= 4u ? k_up[mod_player_character[player] & 3u]
+				: !pictured ? 52u : throwing ? 34u : 61u;
+
+			OBJECT(object)->x = (uint32_t)((spawn_x & ~0xFFu) + (uint32_t)(((int16_t)OBJECT(turtle)->screen_x + ahead - 0x1A0) * 256));
+			OBJECT(object)->y = (uint32_t)((spawn_y & ~0xFFu) + (uint32_t)(((int16_t)OBJECT(turtle)->screen_y - 0x100) * 256));
+			OBJECT(object)->height = (uint16_t)(OBJECT(turtle)->height + (uint16_t)(up << 8));
 			OBJECT(object)->flags = (uint8_t)((OBJECT(turtle)->flags & 0x40u) | 0x81u);
 		}
 		break;

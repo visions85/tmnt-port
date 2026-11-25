@@ -857,6 +857,8 @@ static void draw_sprites(void)
 
 			if (raw == MOD_MARKER_PAGE)     /* (players 5 to 8's markers: rows of their own) */
 				colour = MARKER_PEN / 16 + (colour & 0x03);
+			else if (raw == MOD_BOARD_PAGE) /* (the board's own rows, as a cell of the sprite ROM's: a turtle's colours) */
+				colour = k_sprite_colour_base + (colour & 0x0F);
 			else
 				colour = (page ? PENS / 16 + 16 * (page - 1) : MOD_PALETTE_ROW) + (colour & 0x0F);
 		}

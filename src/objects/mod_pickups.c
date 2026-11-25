@@ -558,6 +558,20 @@ void mod_attack_started(uint32_t turtle)
 	}
 }
 
+/* a turtle standing or walking stands again, its standing animation started anew: with a thing taken or put down,
+   its pictures of carrying it (mod_animation) shown or its own again at once, not when it next moves */
+static void turtle_stands_again(uint32_t turtle)
+{
+	uint32_t ignored = 0, ignored_2 = 0, ignored_3 = 0;
+
+	if (OBJECT(turtle)->routine > 1u)
+		return;
+	OBJECT(turtle)->x_speed = 0;
+	OBJECT(turtle)->y_speed = 0;
+	OBJECT(turtle)->flags &= (uint8_t)~0xCu;
+	turtle_set_state(0x000u, turtle, &ignored, &ignored_2, &ignored_3);
+}
+
 /* A player on the floor presses its buttons (turtle_stand, turtle_walk), an extra character's:
      attack on a weapon lying there, with nothing in hand: it takes it (taken);
      jump and attack together with a weapon in hand: it throws it away, an attack of the turtle game's that shows
@@ -577,6 +591,8 @@ uint32_t mod_weapon_buttons(uint32_t turtle, uint32_t pressed)
 	{
 		mod_animal_let_go(player);
 		mod_lose_weapon(player);
+		if (is_turtle)
+			turtle_stands_again(turtle);    /* (... and its own again, put down) */
 		return 1u;
 	}
 	if (weapon == 0u && (pressed & 0x30u) == 0x20u && (carried = mod_animal_take(turtle)) != 0)    /* (an animal standing there, or
@@ -586,6 +602,8 @@ uint32_t mod_weapon_buttons(uint32_t turtle, uint32_t pressed)
 
 		mod_take_weapon(player, carried == 2 ? MOD_HELD_OBSTACLE : MOD_HELD_ANIMAL);
 		queue_sound(0x19u);
+		if (is_turtle)
+			turtle_stands_again(turtle);    /* (a turtle with pictures of carrying shows them from now) */
 		if (OBJECT(turtle)->routine <= 1u && !is_turtle)        /* (it shows that it has it, as on taking a weapon) */
 		{
 			mod_show_next(player, DATA32(mod_pickups_block() + MOD_PICKUPS_TAKING + 4u * (mod_player_character[player] & 3u)));

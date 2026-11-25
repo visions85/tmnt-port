@@ -88,6 +88,19 @@ uint32_t mod_team_block(void)
 	return mod_characters_available() ? read32(PROFILES + 4u + 8u * 8u + 8u + 4u * MOD_GOON_TYPES) : 0u;
 }
 
+/* the turtles' sets for carrying a thing: its address after the team-ups' (mod/tools/build_simpsons.py,
+   turtle_carry_block); 0 without, where their pictures were not made: a turtle carries as it walks */
+static uint32_t carry_block(void)
+{
+	return mod_characters_available() ? read32(PROFILES + 4u + 8u * 8u + 8u + 4u * MOD_GOON_TYPES + 4u) : 0u;
+}
+
+/* whether the turtles have their pictures of carrying a thing overhead */
+bool mod_turtle_carry_pictures(void)
+{
+	return carry_block() != 0u;
+}
+
 uint32_t mod_pickups_block(void)
 {
 	return mod_characters_available() ? read32(PROFILES + 4u + 8u * 8u + 4u) : 0u;
@@ -161,6 +174,16 @@ uint32_t mod_animation(uint32_t player, uint32_t animation)
 		for (unsigned turtle = 0; turtle < 4u; turtle++)
 			if (read32(held + 12u * turtle) == animation)
 				return read32(held + 12u * turtle + (character < 4u ? 4u : 8u));
+	}
+	/* a turtle carrying a thing overhead (objects/mod_pickups.c): its own set's copy with its pictures of carrying it,
+	   standing, walking and throwing (mod/tools/build_simpsons.py, turtle_carry_block), where they were made */
+	if (character < 4u && g_weapon[player & 7u] >= MOD_HELD_ANIMAL && carry_block() != 0u)
+	{
+		const uint32_t own = carry_block() + 12u * character;
+
+		start = read32(own);
+		end = read32(own + 4u);
+		return animation >= start && animation < end ? animation - start + read32(own + 8u) : animation;
 	}
 	if (character < 4u || !mod_characters_available())
 		return animation;

@@ -54,6 +54,8 @@ extern uint8_t game_title[GAME_TITLE_SIZE];
                                            other game's eighth stage's) */
 #define MOD_PALETTE_ROWS    (16 * MOD_PAGES)
 #define MOD_MARKER_PAGE     0xFE        /* (a cell's page: players 5 to 8's markers' rows, runtime/src/video.c) */
+#define MOD_BOARD_PAGE      0xFD        /* (... and the board's own sprite rows: a turtle's own colours, drawn with an extra
+                                           cell, so that one set of pictures is each turtle's in its colours) */
 extern uint8_t mod_pages[3 * GAME_SPRITES_SIZE / 128];
 extern uint8_t mod_sprites[3 * GAME_SPRITES_SIZE];     /* (three times the sprite ROM's cells: codes 4000 to FFFF) */
 extern uint8_t mod_palette[MOD_PALETTE_ROWS * 16 * 2];
@@ -372,6 +374,8 @@ void mod_stumble(unsigned player);
 /* the other game's team-ups (src/system/mod_team.c): its animations' block (mod/tools/build_simpsons.py, team_block),
    each frame's pairing, a teamed player's frame in place of the turtle game's control and move, a pair's blow there */
 uint32_t mod_team_block(void);
+/* whether the turtles have pictures of carrying a thing overhead (mod/tools/build_simpsons.py, turtle_carry_block) */
+bool mod_turtle_carry_pictures(void);
 void mod_team_frame(void);
 bool mod_team_turtle(uint32_t object, uint32_t inputs, uint32_t presses);
 unsigned mod_team_blow(uint32_t object);
