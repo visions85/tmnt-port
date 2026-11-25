@@ -295,7 +295,8 @@ void mod_simpsons_camera_before(void)
 
 			PLAYER_INPUT(turtle_inputs_ADDRESS + bank + (seat & 3u))->bits = (uint8_t)mod_closing_stick(seat);   /* (or
 			                                   the closing scene's: objects/mod_goon.c) */
-			PLAYER_INPUT(turtle_presses_ADDRESS + bank + (seat & 3u))->bits = 0u;
+			PLAYER_INPUT(turtle_presses_ADDRESS + bank + (seat & 3u))->bits = (uint8_t)mod_closing_presses(seat);       /* (a turtle's
+			                                   jump for joy in the power plant's closing scenes) */
 		}
 		g_cam.player_x[seat] = (int32_t)OBJECT(SEAT_OBJECT(seat))->x;
 		g_cam.player_y[seat] = (int32_t)OBJECT(SEAT_OBJECT(seat))->y;

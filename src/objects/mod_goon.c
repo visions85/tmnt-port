@@ -20927,8 +20927,7 @@ static void smithers_frame(void)
    the next (3F35); its tank sheds its pieces as it goes. The tunes: FD and AA as its first form lies broken, AC as
    its fourth begins. Its last form broken, it staggers to 420 along the stage (192 frames or more), stops (6E), and
    Mr. Burns steps out of it as it falls away; 192 frames on he gives up (98, 3F39), and the closing scenes follow
-   (their section, below); a blow on him (63) makes him give up at once. Not here yet: the white flash of a bomb's
-   blast. */
+   (their section, below); a blow on him (63) makes him give up at once. */
 enum { BK_CC, BK_CD, BK_CE, BK_D2, BK_D4, BK_D3 };
 #define BL(kind, animation) ((unsigned)(kind) << 8 | (animation))
 static const uint16_t k_br_stand[5] = { BL(BK_CC, 0x0B), BL(BK_CD, 0x0B), BL(BK_CE, 0x04), BL(BK_D2, 0x00), BL(BK_D4, 0x00) };
@@ -21088,8 +21087,19 @@ static void br_thing_run(uint32_t object, goon *t)
 	case BT_SHOT:           /* (level across the office: it strikes from 16 frames on, and bursts at a wall) */
 		if (g_br.thing[which].timer == 0x10u)
 			kt_strikes(object, true, 1u);
-		if (sm_wall(object, g_br.thing[which].xs, 0) || (int16_t)OBJECT(object)->screen_x < MOD_SCREEN_LEFT - 0x20
-			|| (int16_t)OBJECT(object)->screen_x > MOD_SCREEN_RIGHT + 0x20)
+		{
+			bool struck = false;    /* (a player it has just struck, by it: it bursts there) */
+
+			for (unsigned seat = 0; seat < SEATS && g_br.thing[which].timer > 0x10u; seat++)
+				struck = struck || (in_play(seat) && OBJECT(SEAT_OBJECT(seat))->routine == 4u
+					&& abs(across(object, SEAT_OBJECT(seat))) < 0x18 && abs(in_depth(object, SEAT_OBJECT(seat))) < 0x0C);
+			if (!struck && !sm_wall(object, g_br.thing[which].xs, 0) && (int16_t)OBJECT(object)->screen_x >= MOD_SCREEN_LEFT - 0x20
+				&& (int16_t)OBJECT(object)->screen_x <= MOD_SCREEN_RIGHT + 0x20)
+			{
+				OBJECT(object)->x += (uint32_t)g_br.thing[which].xs;
+				return;
+			}
+		}
 		{
 			kt_strikes(object, false, 0u);
 			br_thing_look(object, BK_CC, BX_BURST);
@@ -21097,8 +21107,6 @@ static void br_thing_run(uint32_t object, goon *t)
 			g_br.thing[which].timer = 0u;
 			return;
 		}
-		OBJECT(object)->x += (uint32_t)g_br.thing[which].xs;
-		return;
 	case BT_BURST:
 		if (g_br.thing[which].timer >= 33u)
 			br_thing_gone(which);
@@ -21128,6 +21136,7 @@ static void br_thing_run(uint32_t object, goon *t)
 		{
 			effect(0x4C00u, 0u);
 			mod_stage_shake(0x20u);
+			mod_stage_flash(4);             /* (its white flash) */
 			br_thing_look(object, BK_CC, BX_BLAST);
 			kt_strikes(object, true, 2u);
 			g_br.thing[which].kind = BT_BLAST;
@@ -21972,11 +21981,12 @@ static const struct { pe_line title, name[3]; } k_pe_pages[] = {
 	{ { 0x0A, 0x14, "SUPERVISOR" }, { { 0x0C, 0x18, "K.NAKAMURA" } } },
 	{ { 0x0A, 0x14, "CREATED BY" }, { { 0x0C, 0x14, "MATT GROENING" } } },
 	{ { 0, 0, NULL }, { { 8, 0x16, "THANK YOU" }, { 0x0B, 0x1C, "FOR" }, { 0x0E, 0x18, "PLAYING" } } },
-	{ { 0, 0, NULL }, { { 0, 0, NULL } } } };
+	/* (its maker's logo, small tiles of the fixed layer, 41 on: the font's 'a' on has them here) */
+	{ { 0x0C, 0x1A, "abcdefghijklm" }, { { 0, 0, NULL } } } };
 static struct
 {
 	unsigned state, f, story_f, maggie_step, maggie_wait, bounces, walkers, page, gesture, tossed_step, zoom, family_zoom;
-	bool story, maggie_done, landed;
+	bool story, maggie_done, landed, turtles_stay;
 	bc_actor ball, maggie, piece[3], walker[7], burns, cast[SEATS];
 	uint8_t walker_set[7], walker_step[7];
 	int16_t walker_stop[7];
@@ -22118,10 +22128,36 @@ static void pe_maggie(void)
 	g_pe.maggie_wait = k_wait[g_pe.maggie_step % 4u];
 }
 
+/* A player whose character is a turtle stays a turtle in the family's glad poses: it jumps for joy where it stands,
+   every 48 frames (the turtle game has no cheer for its players: its turtle_cheer_animation is a far-off figure of
+   one scene's), and they shout "Cowabunga" (the turtle game's coin's sound's sample, once: its sound command
+   8D, the second of the two the coin's 86 plays) */
+static bool pe_turtle(unsigned seat)
+{
+	return mod_player_character[seat & 7u] < 4u;
+}
+
+static void pe_turtles_cheer(bool shout)
+{
+	bool any = false;
+
+	for (unsigned seat = 0; seat < SEATS; seat++)
+		if (in_play(seat) && pe_turtle(seat))
+			any = true;
+	if (any && shout)
+		queue_sound(0x8Du);
+}
+
+/* (... its jump: the press the stage engine gives it while the players' controls are cut, src/system/mod_simpsons_stage.c) */
+unsigned mod_closing_presses(unsigned seat)
+{
+	return mod_power_plant() && g_pe.turtles_stay && in_play(seat) && pe_turtle(seat) && (tmnt_board.frame + 12u * seat) % 48u == 0u ? 0x10u : 0u;
+}
+
 static void pe_hide_players(void)
 {
 	for (unsigned seat = 0; seat < SEATS; seat++)
-		if (in_play(seat))
+		if (in_play(seat) && !(g_pe.turtles_stay && pe_turtle(seat)))
 		{
 			OBJECT(SEAT_OBJECT(seat))->screen_y = (uint16_t)-0x100;
 			OBJECT(SEAT_OBJECT(seat))->y = (uint32_t)(-0x100 << 8);
@@ -22175,9 +22211,23 @@ static void pe_reunion_start(void)
 
 			taker = taker || takes;
 			present |= 1u << set;
+			if (pe_turtle(seat))    /* (a turtle: itself, there, cheering) */
+			{
+				const uint32_t player = SEAT_OBJECT(seat);
+
+				OBJECT(player)->x = (uint32_t)(x << 8);
+				OBJECT(player)->y = (uint32_t)(y << 8);
+				OBJECT(player)->screen_x = (uint16_t)x;
+				OBJECT(player)->screen_y = (uint16_t)y;
+				OBJECT(player)->height = 0u;
+				OBJECT(player)->flags |= 0x40u;
+				continue;
+			}
 			pe_put(&g_pe.cast[seat], C7_TYPE, C7_LOOKS_EACH * set + (takes ? C7_STAND : C7_CHEER), x, y, 0);
 			bc_face(&g_pe.cast[seat], -1);
 		}
+	g_pe.turtles_stay = true;
+	pe_turtles_cheer(true);
 	g_pe.walkers = 0u;
 	for (unsigned set = 0; set < 4u; set++)         /* (the family's members nobody plays) */
 		if (!(present & (1u << set)))
@@ -22242,7 +22292,7 @@ static void pe_reunion(void)
    times; the family's gesture at 560, 1371 and 1942; at 2912 one of them tosses a thing up (2991, its sound 0101),
    which rises, comes down past them growing and is gone at 3327; from 3052 the family drifts up and shrinks; THANK
    YOU FOR PLAYING at 3059; from 3327 the picture is dimmed; over at 3712. Attack or jump ends it from its 193rd
-   frame. Not here: that game's maker's logo after the last page, and its flash. */
+   frame. Its maker's logo after the last page is there; its flash is not. */
 static void pe_texts_clear(void)
 {
 	for (unsigned row = 6u; row <= 0x10u; row++)
@@ -22294,6 +22344,11 @@ static void pe_roll(void)
 		pe_texts_clear();
 		if (k_pe_pages[page - 1u].title.text)
 			mod_text_line(k_pe_pages[page - 1u].title.row, k_pe_pages[page - 1u].title.column, k_pe_pages[page - 1u].title.text, MOD_TEXT_STAGE);
+		if (page == sizeof(k_pe_pages) / sizeof(k_pe_pages[0]))        /* (the logo's two other rows) */
+		{
+			mod_text_line(0x0Du, 0x19u, "nopqrstuvwxyz{", MOD_TEXT_STAGE);
+			mod_text_line(0x0Eu, 0x19u, "|}", MOD_TEXT_STAGE);
+		}
 		for (unsigned name = 0; name < 3u; name++)
 			if (k_pe_pages[page - 1u].name[name].text)
 				mod_text_line(k_pe_pages[page - 1u].name[name].row, k_pe_pages[page - 1u].name[name].column,
@@ -22378,6 +22433,21 @@ static void plant_end_frame(void)
 			const int x = g_br.burns ? (int16_t)OBJECT(g_br.burns)->screen_x : 0xD0, camera = mod_simpsons_camera_x();
 
 			g_pe.story_f++;
+			if (g_pe.story_f == 0xA0u)      /* (there: the family's glad pose, the players drawn as it from here; a
+			                                   turtle stays itself and cheers) */
+			{
+				for (unsigned seat = 0; seat < SEATS; seat++)
+					if (in_play(seat) && !pe_turtle(seat))
+						pe_put(&g_pe.cast[seat], C7_TYPE, C7_LOOKS_EACH * k_c7_set[kf_who(seat)] + C7_CHEER,
+							(int16_t)OBJECT(SEAT_OBJECT(seat))->screen_x, (int16_t)OBJECT(SEAT_OBJECT(seat))->screen_y, 0);
+				g_pe.turtles_stay = true;
+				pe_turtles_cheer(true);
+			}
+			if (g_pe.story_f > 0xA0u)
+			{
+				pe_hide_players();
+				pe_turtles_cheer(false);
+			}
 			mod_simpsons_camera_drive(true, x < 0xCF && camera > 0x310 ? -0x200 : x > 0xD1 && camera < 0x3C0 ? 0x200 : 0,
 				mod_simpsons_camera_y() < 0x1F ? 0x100 : 0);
 		}
@@ -22391,6 +22461,9 @@ static void plant_end_frame(void)
 		}
 		br_things_gone();
 		g_br.burns = 0u;
+		g_pe.turtles_stay = false;
+		for (unsigned seat = 0; seat < SEATS; seat++)
+			bc_end(&g_pe.cast[seat]);
 		bc_end(&g_pe.maggie);
 		bc_end(&g_pp.poster);
 		mod_simpsons_camera_drive(true, 0, 0);
@@ -22445,9 +22518,11 @@ static void plant_end_frame(void)
 	case PC_REUNION:
 		mod_simpsons_camera_drive(true, 0, 0);
 		pe_hide_players();
+		pe_turtles_cheer(false);
 		pe_reunion();
 		if (g_pe.f < 0x1C0u)
 			break;
+		g_pe.turtles_stay = false;
 		for (unsigned each = 0; each < g_pe.walkers; each++)
 			bc_end(&g_pe.walker[each]);
 		for (unsigned seat = 0; seat < SEATS; seat++)
@@ -22514,10 +22589,22 @@ static void power_plant_frame(void)
 {
 	if (!mod_power_plant())
 	{
+		mod_stage_plant_begun(0);
 		if (g_pp.on || g_pp.done)
 			memset(&g_pp, 0, sizeof(g_pp));
 		return;
 	}
+	/* (its backdrop is black until its entrance scene is on: runtime/src/mod_stage.c) */
+	mod_stage_plant_begun(g_pp.yard || g_pp.yard_done || g_pp.on || g_pp.done);
+	/* (before and in its entrance scene nothing of the players shows: not their coming in, nor their markers) */
+	if (!g_pp.on && !g_pp.done && !g_pp.yard_done)
+		for (unsigned seat = 0; seat < SEATS; seat++)
+			if (in_play(seat))
+			{
+				OBJECT(SEAT_OBJECT(seat))->screen_y = (uint16_t)-0x100;
+				OBJECT(SEAT_OBJECT(seat))->y = (uint32_t)(-0x100 << 8);
+				OBJECT(OBJECT_ADDRESS(40u + (seat & 3u)) + (seat >= 4u ? SEAT_BANK : 0u))->flags = 0u;     /* (its marker) */
+			}
 	if (!g_pp.on && !g_pp.done && !g_pp.yard_done && mod_simpsons_stage_started())  /* (its entrance scene first) */
 	{
 		for (unsigned seat = 0; seat < SEATS; seat++)

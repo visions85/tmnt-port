@@ -510,6 +510,15 @@ void mod_stage_black(int on)
 	g_black = on != 0;
 }
 
+/* The power plant begins with its entrance scene, a picture: its own backdrop is black until the game's code says the
+   stage has begun (src/objects/mod_goon.c, power_plant_frame, which the frames before the stage starts do not run) */
+#define PLANT_FILE 8u
+static int g_plant_begun;
+void mod_stage_plant_begun(int on)
+{
+	g_plant_begun = on != 0;
+}
+
 /* the backdrop shaken up and down for some frames (as that game's screen shakes when its boss lands) */
 void mod_stage_shake(unsigned frames)
 {
@@ -535,7 +544,7 @@ void mod_stage_camera(int on, int x, int y)
 			fprintf(stderr, "stage: wanted %d, loaded %d, the layer at %d, %d\n", on, g_files[which] != NULL, x, y);
 	}
 	view->on = (on || g_bonus) && g_files[which] != NULL;
-	view->black = g_black && !g_bonus;
+	view->black = (g_black || (which == PLANT_FILE && !g_plant_begun)) && !g_bonus;
 	view->lift_from = g_lift_from;
 	view->lift = g_lift;
 	if (view->flash > 0 && on)

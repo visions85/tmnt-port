@@ -335,6 +335,7 @@ void mod_stage_picture_x(int back, int front);
 void mod_stage_picture_wide(int on);
 void mod_stage_black(int on);
 void mod_stage_lift(int from_x, int pixels);
+void mod_stage_plant_begun(int on);
 void mod_stage_hole(int on);       /* (the power plant's office's wall broken open, or as it was) */
 void mod_stage_picture_bars(int on);
 void mod_stage_blank_rects(const int rects[4][4]);
