@@ -22920,6 +22920,8 @@ void mod_music_frame(void)
 {
 	int now = 0;
 
+	if (!(scene == 7u && scene_step == 2u))
+		mod_simpsons_game_over(0);       /* (that game's GAME OVER, once the game has left it) */
 	if (scene == 7u)
 		mod_springfield_continued(1);    /* (the stage, if it goes on, goes on as it was) */
 	else if (scene == 0u)

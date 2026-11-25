@@ -945,6 +945,57 @@ void mod_simpsons_players_stop(void)
 	g_end.stop = true;
 }
 
+/* (the game is over after that game's last stage and its ending: scenes/game.c, area_exit_next_area) */
+static bool g_game_ended;
+
+void mod_simpsons_game_ends(void)
+{
+	g_game_ended = true;
+	if (log_on())
+		fprintf(stderr, "simpsons stage: frame %llu the game is over after its last stage: GAME OVER, then the ranking\n",
+			(unsigned long long)tmnt_board.frame);
+}
+
+/* That game's GAME OVER on its stages (its game/game_over.c: game_over_start, game_over_show, game_over_wait), in the
+   turtle game's GAME OVER's place (scenes/continue.c): its letters across the screen, their colour pulsing (the
+   runtime draws them: mod_game_over_show), the stage darkened in 8 steps over 128 frames, 384 frames in all, of which
+   the turtle game's own count is the last 240. With 1 it starts; with -1, each frame of the wait, it says whether
+   its own first 144 frames are still running; with 0 it is taken away (objects/mod_goon.c, mod_music_frame, once
+   the game has left its GAME OVER), and after that game's ending the turtle game's stage is the next game's again. */
+int mod_simpsons_game_over(int on)
+{
+	static unsigned frames;
+
+	if (on > 0)
+	{
+		frames = 0u;
+		mod_game_over_show(1);
+		if (log_on())
+			fprintf(stderr, "simpsons stage: frame %llu its GAME OVER\n", (unsigned long long)tmnt_board.frame);
+		return 1;
+	}
+	if (on == 0)
+	{
+		if (mod_game_over_frames() >= 0)
+		{
+			mod_game_over_show(0);
+			mod_stage_fade(0);
+		}
+		if (g_game_ended)
+		{
+			g_game_ended = false;
+			mod_stage_choose(0u);
+			mod_simpsons_stage_idle();
+		}
+		return 0;
+	}
+	if (mod_game_over_frames() < 0)
+		return 0;
+	frames++;
+	mod_stage_fade((int)(frames < 0x80u ? frames / 0x10u : 8u));
+	return frames < 0x180u - 0xF0u;
+}
+
 /* (... and theirs again: the power plant's scene between its bosses is over) */
 void mod_simpsons_players_go(void)
 {

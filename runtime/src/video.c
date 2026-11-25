@@ -1522,6 +1522,36 @@ void tmnt_video_vblank_start(tmnt_frame *frame)
 		if (mod_ranking_labels())
 			draw_ranking_labels(mod_ranking_labels());    /* MOD */
 		draw_text_lines(mod_hud(), scene);      /* MOD */
+		/* MOD: the other game's GAME OVER across the screen (runtime/src/mod_hud.c, mod_game_over_show), its colour
+		   pulsing through its steps and back */
+		if (mod_hud() && mod_hud()->game_over && mod_game_over_frames() >= 0)
+		{
+			const mod_hud_data *hud = mod_hud();
+			const uint8_t *picture = hud->game_over, *pulse = picture + 5 + 2 * picture[2] * picture[3];
+			const int frames = mod_game_over_tick(), steps = pulse[2], at = (frames / (pulse[1] ? pulse[1] : 1)) % (2 * steps > 2 ? 2 * steps - 2 : 1);
+			const uint8_t *colour = pulse + 3 + 3 * (at < steps ? at : 2 * steps - 2 - at);
+
+			g_colours[HUD_PEN + 16 * picture[4] + pulse[0]] = (uint32_t)colour[0] << 16 | (uint32_t)colour[1] << 8 | colour[2];
+			for (int row = 0; row < picture[3]; row++)
+				for (int column = 0; column < picture[2]; column++)
+				{
+					const unsigned tile = (unsigned)picture[5 + 2 * (row * picture[2] + column)] << 8 | picture[6 + 2 * (row * picture[2] + column)];
+					const int x = (picture[0] + column) * 8 - 96 + g_band_dx, y = (picture[1] + row) * 8;
+
+					if ((int)tile >= hud->tiles)
+						continue;
+					for (int dy = 0; dy < 8; dy++)
+					{
+						const uint8_t *pens = hud->cells + 64 * tile + 8 * dy;
+
+						if (y + dy < CLIP_TOP || y + dy > CLIP_BOTTOM)
+							continue;
+						for (int dx = 0; dx < 8; dx++)
+							if (pens[dx] && x + dx >= CLIP_LEFT - g_left && x + dx <= CLIP_RIGHT + g_right)
+								g_bitmap[(y + dy) * BITMAP_WIDTH + BITMAP_LEFT + x + dx] = (uint16_t)(HUD_PEN + 16 * picture[4] + (pens[dx] & 15));
+					}
+				}
+		}
 		/* MOD: where a player's box shows its turtle's head (4 by 2 tiles of the fixed layer, from MOD_HEAD_TILE
 		   and the row under it), an extra character's icon in its place (take_tile leaves the head's tiles out) */
 		for (int seat = 0; seat < 4; seat++)

@@ -159,7 +159,13 @@ typedef struct
 	const uint8_t *pulse;           /* ... and each row's steps' colours, red, green, blue */
 	const uint8_t *font;            /* the game's font: a tile (16 bits, FFFF none) a character, 20 to 7F */
 	const uint8_t *big_font;        /* its big font: four tiles a character (top left and right, bottom left and right) */
+	const uint8_t *game_over;       /* its GAME OVER: column, row, width, height, colour row, a tile (16 bits) a cell; then
+	                                   its pulse: the pen, the frames a step, how many steps, each red, green, blue */
 } mod_hud_data;
+/* the other game's GAME OVER across the screen, shown or not (the game's side: scenes/continue.c), and since when */
+void mod_game_over_show(int on);
+int mod_game_over_frames(void);         /* (the frames it has been shown; -1 when it is not) */
+int mod_game_over_tick(void);
 void mod_hud_load(const char *folder);
 /* the other game's title screen (runtime/src/mod_title.c): its sky's colour, its colours (red, green, blue; 0 none),
    its two cloud layers (a colour a pixel, 'layer_width' across, going round, from the frame's top) and its logo */

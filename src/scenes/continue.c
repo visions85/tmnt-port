@@ -211,6 +211,14 @@ void game_over_start(void)
 	if (jobs_pending != 0u)
 		return;
 	continue_count = 0xF0u;
+	if (mod_springfield())          /* MOD: on the other game's stages its own GAME OVER, across the darkened screen
+	                                   (objects/mod_goon.c, the other game's music: its tune), 384 frames as there */
+	{
+		mod_simpsons_game_over(1);
+		fade_state = 0u;
+		scene_substep++;
+		return;
+	}
 	text_number = 1u;
 	print_colour_text(text_number);
 	clear_palette_effects();
@@ -232,7 +240,10 @@ void game_over_wait(void)
 	if (jobs_pending == 0u)
 	{
 		game_over_skip();
-		game_over_dim();
+		if (mod_simpsons_game_over(-1))         /* MOD: the other game's: its own dim, and its longer time */
+			return;
+		if (!mod_springfield())
+			game_over_dim();
 		t1 = continue_count;
 		continue_count = t1 - 1u;
 		if (t1 == 1u)

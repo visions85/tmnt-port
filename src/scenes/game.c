@@ -757,8 +757,21 @@ void area_exit_next_area(void)
 	if (mod_springfield())          /* MOD: after the other game's first stage its second (when its data is there), and
 	                                   after that the turtle game's own from its first area */
 	{
+		/* (after the power plant and that game's ending, its staff roll, the game is over: its GAME OVER, then
+		   the turtle game's ranking) */
+		if (mod_stage_chosen() == 9u)
+		{
+			mod_simpsons_game_ends();
+			mod_music(0u);
+			area_cleared = 0u;
+			drop_players_in_play();
+			scene = 7u;             /* (the continue's scene, at its GAME OVER: that game's own, over the ending's picture) */
+			scene_step = 2u;
+			scene_substep = 0u;
+			return;
+		}
 		/* (Springfield, Krustyland, the forest, the cemetery, Moe's Tavern, Springfield Butte, Dreamland, Channel 6, the
-		   power plant, then the turtle game's: as far as their data is there) */
+		   power plant; before it, with no data for the next, the turtle game's) */
 		mod_stage_choose(mod_stage_chosen() >= 1u && mod_stage_chosen() < 9u && mod_stage_count() > mod_stage_chosen() + 1u
 			? mod_stage_chosen() + 1u : 0u);
 		mod_simpsons_stage_idle();      /* (the stage engine at rest until the next one starts) */

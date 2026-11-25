@@ -72,7 +72,13 @@ void mod_hud_load(const char *folder)
 		g_hud.font = at + 4;
 		at += 4 + 2 * 96;
 		if (at + 4 + 8 * 96 <= g_file + size && memcmp(at, "FNT2", 4) == 0)   /* (... and its big one) */
+		{
 			g_hud.big_font = at + 4;
+			at += 4 + 8 * 96;
+			if (at + 9 <= g_file + size && memcmp(at, "GOV1", 4) == 0
+				&& at + 9 + 2 * at[6] * at[7] + 3 + 3 * at[9 + 2 * at[6] * at[7] + 2] <= g_file + size)       /* (... and its GAME OVER) */
+				g_hud.game_over = at + 4;
+		}
 	}
 	return;
 bad:
@@ -104,6 +110,27 @@ const char *mod_text_of(unsigned row, unsigned *column, unsigned *colour)
 	*column = g_text[row].column;
 	*colour = g_text[row].colour;
 	return g_text[row].text;
+}
+
+static int g_game_over = -1;
+
+void mod_game_over_show(int on)
+{
+	if (!on)
+		g_game_over = -1;
+	else if (g_game_over < 0)
+		g_game_over = 0;
+}
+
+int mod_game_over_frames(void)
+{
+	return g_file && g_hud.game_over ? g_game_over : -1;
+}
+
+/* (a frame of it, the video's side: its count) */
+int mod_game_over_tick(void)
+{
+	return g_game_over >= 0 ? g_game_over++ : -1;
 }
 
 const mod_hud_data *mod_hud(void)
