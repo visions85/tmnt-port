@@ -1186,8 +1186,11 @@ static void draw_hud_seat(const mod_hud_data *hud, unsigned seat)
 
 /* MOD: lines of text in the other game's font over the fixed layer (runtime/src/mod_hud.c, mod_text_line: its stages'
    titles), each character a tile of its font in the panels' colours, where the fixed layer's cell would be */
+static bool g_stage_text;        /* (a line in the stage's own colours is shown this frame: the fade leaves its row as it is) */
+
 static void draw_text_lines(const mod_hud_data *hud, bool scene)
 {
+	g_stage_text = false;
 	for (unsigned row = 0; hud && hud->font && row < MOD_TEXT_ROWS; row++)
 	{
 		unsigned column = 0, colour = 0;
@@ -1195,6 +1198,8 @@ static void draw_text_lines(const mod_hud_data *hud, bool scene)
 
 		if (scene && !(colour & MOD_TEXT_STAGE))        /* (over a scene's picture only its own: the ending's staff roll) */
 			continue;
+		if (text && (colour & MOD_TEXT_STAGE))
+			g_stage_text = true;
 		for (int at = 0; text && text[at]; at++)
 		{
 			const int character = (unsigned char)text[at];
@@ -1510,7 +1515,8 @@ void tmnt_video_vblank_start(tmnt_frame *frame)
 			}
 		}
 		/* (MOD: no fixed layer, panels or icons over a scene's picture: that game's gauges are off then) */
-		const bool scene = stage && stage->on && stage->picture_on;
+		/* (... nor under that game's GAME OVER, which clears its fixed layer first) */
+		const bool scene = (stage && stage->on && stage->picture_on) || (mod_hud() && mod_hud()->game_over && mod_game_over_frames() >= 0);
 
 		if (!scene)
 			draw_layer(0, false);
@@ -1621,10 +1627,17 @@ void tmnt_video_vblank_start(tmnt_frame *frame)
 			if (stage && stage->on && stage->fade)
 			{
 				const uint32_t less = (uint32_t)(8 * stage->fade);
+				const bool over = mod_hud() && mod_hud()->game_over && mod_game_over_frames() >= 0;
 
 				for (int x = 0; x < width; x++)
 				{
 					const uint32_t c = colours[x];
+
+					/* (not the staff roll's text and that game's maker's logo, in the stage's last row; nor that
+					   game's GAME OVER's letters, the panels' pens: its fade is of its layers and sprites) */
+					if ((g_stage_text && line[x] >= STAGE_PEN + 16 * (MOD_STAGE_ROWS - 1) && line[x] < STAGE_PEN + 16 * MOD_STAGE_ROWS)
+						|| (over && line[x] >= HUD_PEN && line[x] < HUD_PEN + 16 * MOD_HUD_COLOUR_ROWS))
+						continue;
 					const uint32_t r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
 
 					colours[x] = (r > less ? r - less : 0) << 16 | (g > less ? g - less : 0) << 8 | (b > less ? b - less : 0);

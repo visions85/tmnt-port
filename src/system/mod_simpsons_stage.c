@@ -958,7 +958,7 @@ void mod_simpsons_game_ends(void)
 
 /* That game's GAME OVER on its stages (its game/game_over.c: game_over_start, game_over_show, game_over_wait), in the
    turtle game's GAME OVER's place (scenes/continue.c): its letters across the screen, their colour pulsing (the
-   runtime draws them: mod_game_over_show), the stage darkened in 8 steps over 128 frames, 384 frames in all, of which
+   runtime draws them: mod_game_over_show), the stage and the sprites darkened by half in 8 steps over 128 frames, 384 frames in all, of which
    the turtle game's own count is the last 240. With 1 it starts; with -1, each frame of the wait, it says whether
    its own first 144 frames are still running; with 0 it is taken away (objects/mod_goon.c, mod_music_frame, once
    the game has left its GAME OVER), and after that game's ending the turtle game's stage is the next game's again. */
@@ -992,7 +992,7 @@ int mod_simpsons_game_over(int on)
 	if (mod_game_over_frames() < 0)
 		return 0;
 	frames++;
-	mod_stage_fade((int)(frames < 0x80u ? frames / 0x10u : 8u));
+	mod_stage_fade((int)(frames < 0x80u ? frames / 8u : 16u));     /* (8 steps of 2 of its 31: the fade's 16 of 8 of 255) */
 	return frames < 0x180u - 0xF0u;
 }
 

@@ -18617,7 +18617,14 @@ static void butte_colours(void)
    there, once the robots are beaten and nobody is about (its list's cleared_wave event, here a lock of none: the screen
    at 3A0 or past it), the stage's tune again, and two goons come in, one that keeps away from the right and a goon
    from the left, of one life each, 48 nearer than the event (its children 3 and 4). */
-static struct { bool robots, cleared, props; unsigned part; } g_c6;
+static struct
+{
+	bool robots, cleared, props;
+	unsigned part;
+	/* (its moon set's props: each one's object, its fall in (its height and its speed up, 256ths; 0 landed), its
+	   creep's speeds, and its frames of leaving) */
+	struct { uint32_t object; int32_t z, zs, xs, ys; unsigned zoom, leaving; } prop[2];
+} g_c6;
 
 /* its tune's parts (that game's stage_music_lists, its scene 9's): the stage's, the robot's, the stage's again, its
    second half's, its boss's */
@@ -18651,8 +18658,8 @@ static void channel6_robot(void)
 
    When two of the other game's characters team up (src/system/mod_team.c) that game shows a balloon over the pair,
    the line of the one who says it, 80 frames (its speech_balloons_2, the set B1's 10 to 13), 128 over the pair's feet;
-   on its first stage, for Marge and Homer or Bart and Lisa, the hint how to use the pair instead (B1's 00), blinking
-   48 frames on and 16 off, 256 frames. It goes with the pair's leader, whose object is the pair's. */
+   on its first stage, for Marge and Homer or Bart and Lisa, the hint how to use the pair (B1's 00) in its place at
+   the pair's first press, blinking 48 frames on and 16 off, 256 frames. It goes with the pair's leader, whose object is the pair's. */
 static struct { uint32_t object; uint16_t left; bool hint; } g_tb[SEATS];
 
 void mod_team_balloon(unsigned leader, unsigned speaker, int hint)
@@ -18692,6 +18699,10 @@ static void tb_run(uint32_t object, goon *t)
 
 #define C6_PROP_TYPE 109u
 static int c7_depth(int y);
+static bool sm_wall(uint32_t object, int xs, int ys);
+static unsigned db_direction(int dx, int dy);
+static int db_cos(unsigned d);
+static int db_sin(unsigned d);
 static void channel6_frame(void)
 {
 	static bool second;
@@ -18714,9 +18725,82 @@ static void channel6_frame(void)
 	if (g_c6.robots && !g_c6.props && mod_simpsons_camera_x() >= 0x3A0)
 	{
 		g_c6.props = true;
-		springfield_put(C6_PROP_TYPE, 0xA0 + 0x20, c7_depth(0xC0), 0u, 0u, 0u, 0u);
-		if (players() >= 3u)
-			springfield_put(C6_PROP_TYPE, 0xE0 + 0x20, c7_depth(0xC0), 0u, 0u, 0u, 0u);
+		for (unsigned each = 0; each < (players() >= 3u ? 2u : 1u); each++)
+		{
+			g_c6.prop[each].object = springfield_put(C6_PROP_TYPE, (each ? 0xE0 : 0xA0) + 0x20, c7_depth(0xC0), 0x40u, 0u, 0u, 0u);
+			g_c6.prop[each].z = 0x40 << 8;          /* (it falls in from 64 up, small, rising first: 2 a frame up, its
+			                                           own gravity 16) */
+			g_c6.prop[each].zs = 0x200;
+			g_c6.prop[each].zoom = 0xFFu;
+		}
+	}
+	for (unsigned each = 0; each < 2u; each++)
+	{
+		const uint32_t object = g_c6.prop[each].object;
+		goon *g;
+
+		if (object == 0u)
+			continue;
+		g = goon_of(object);
+		if (OBJECT(object)->flags == 0u || (OBJECT(object)->kind & 0x7Fu) != GOON_KIND || g->type != C6_PROP_TYPE || g->hat != 0u)
+		{
+			g_c6.prop[each].object = 0u;    /* (thrown and gone) */
+			continue;
+		}
+		if (g_c6.prop[each].zs != 0 || g_c6.prop[each].z != 0)  /* (falling in: nearer as it comes, growing) */
+		{
+			g_c6.prop[each].zs -= 0x10;
+			g_c6.prop[each].z += g_c6.prop[each].zs;
+			OBJECT(object)->y -= 0x80u;
+			if (g_c6.prop[each].zoom > 0x47u)
+				g_c6.prop[each].zoom -= 8u;
+			if (g_c6.prop[each].z <= 0)
+			{
+				g_c6.prop[each].z = g_c6.prop[each].zs = 0;
+				g_c6.prop[each].zoom = 0x40u;
+			}
+			g->zoom = (uint8_t)(g_c6.prop[each].zoom == 0x40u ? 0u : g_c6.prop[each].zoom);
+			OBJECT(object)->height = (uint16_t)(((uint16_t)OBJECT(object)->floor_height << 8) + (uint32_t)g_c6.prop[each].z);
+			continue;
+		}
+		if (g->step != 30u)             /* (carried or thrown: the players') */
+			continue;
+		if (g_c6.cleared)               /* (the robots beaten: it rises and shrinks away, 64 frames) */
+		{
+			g->zoom = (uint8_t)(0x40u + 2u * g_c6.prop[each].leaving);
+			OBJECT(object)->height = (uint16_t)(OBJECT(object)->height + 0x100u);
+			if (++g_c6.prop[each].leaving >= 0x40u)
+			{
+				g->zoom = 0u;
+				remove_object(object);
+				g_c6.prop[each].object = 0u;
+			}
+			continue;
+		}
+		if ((tmnt_board.frame & 0x3Fu) == 0u)   /* (every 64 frames it heads for a place 64 beside the nearest player,
+		                                           half a pixel a frame; none within 64 of one) */
+		{
+			const unsigned nearest = nearest_player(object);
+
+			g_c6.prop[each].xs = g_c6.prop[each].ys = 0;
+			if (nearest < NOBODY)
+			{
+				const int dx = across(object, SEAT_OBJECT(nearest)) + (each ? -0x40 : 0x40), dy = in_depth(object, SEAT_OBJECT(nearest));
+
+				if (abs(across(object, SEAT_OBJECT(nearest))) >= 0x40 || abs(dy) >= 0x40)
+				{
+					const unsigned direction = db_direction(dx, dy);
+
+					g_c6.prop[each].xs = db_cos(direction) * 0x10 / 16;
+					g_c6.prop[each].ys = db_sin(direction) * 0x10 / 16;
+				}
+			}
+		}
+		if (!sm_wall(object, g_c6.prop[each].xs, g_c6.prop[each].ys))
+		{
+			OBJECT(object)->x += (uint32_t)g_c6.prop[each].xs;
+			OBJECT(object)->y += (uint32_t)g_c6.prop[each].ys;
+		}
 	}
 	if (g_c6.robots && !g_c6.cleared && mod_simpsons_camera_x() >= 0x3A0 && springfield_enemies() == 0u)
 	{
@@ -21342,6 +21426,11 @@ static void br_step(uint32_t object)
 			stand_still(object);
 		}
 	}
+	/* (nor past the screen's sides: there its floor ends within that game's narrower screen; here it would walk out
+	   of sight) */
+	if ((OBJECT(object)->x_speed > 0 && (int16_t)OBJECT(object)->screen_x >= MOD_SCREEN_RIGHT - 0x30)
+		|| (OBJECT(object)->x_speed < 0 && (int16_t)OBJECT(object)->screen_x <= MOD_SCREEN_LEFT + 0x30))
+		OBJECT(object)->x_speed = 0;
 	move_object(object);
 }
 

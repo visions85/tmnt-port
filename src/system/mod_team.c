@@ -249,11 +249,10 @@ static void form(unsigned first, unsigned second)
 	mod_sound_command(k_pairs[record].line);
 	{
 		/* (its speech balloon over the pair, the line of the one who says it, that game's pair_balloon_players:
-		   Homer's with Marge, Marge's with a kid, Bart's with Homer or Lisa, Lisa's with Homer; on that game's first
-		   stage, for Marge and Homer or Bart and Lisa, its hint instead, which takes its place there) */
+		   Homer's with Marge, Marge's with a kid, Bart's with Homer or Lisa, Lisa's with Homer) */
 		static const uint8_t k_speaker[6] = { 1u, 2u, 0u, 0u, 2u, 3u };
 
-		mod_team_balloon(leader, k_speaker[record], k_pairs[record].move < 2u && mod_stage_chosen() == 1u);
+		mod_team_balloon(leader, k_speaker[record], 0);
 	}
 	if (logging())
 		fprintf(stderr, "team frame %llu: players %u and %u team up (move %u, player %u leads)\n",
@@ -524,6 +523,10 @@ bool mod_team_turtle(uint32_t object, uint32_t inputs, uint32_t presses)
 			g_team[seat].timer = g_team[other].timer = (uint16_t)TEAM_FRAMES;
 			g_team[seat].state = T_MOVING;
 			show(seat, A_START + move);
+			/* (on that game's first stage, for Marge and Homer or Bart and Lisa, the hint how to use the pair, at its
+			   first press, in its line's balloon's place: player_team_ready) */
+			if (move < 2u && mod_stage_chosen() == 1u)
+				mod_team_balloon(seat, 0u, 1);
 		}
 		return true;
 	case T_MOVING:
