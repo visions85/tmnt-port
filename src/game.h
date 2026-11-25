@@ -2929,6 +2929,10 @@ void mod_enemy_beaten(uint32_t object);
 void mod_things_placed(int list_through);
 /* MOD: system/mod_simpsons_stage.c, the other game's stage engine */
 void mod_simpsons_stage_start(void);
+void mod_simpsons_stage_idle(void);
+bool mod_simpsons_stage_started(void);
+void mod_simpsons_start_place(int *x, int *y);
+void mod_stage_view_frame(void);        /* MOD: objects/mod_pickups.c */
 void mod_simpsons_camera_before(void);
 void mod_simpsons_camera(void);
 int mod_simpsons_camera_x(void);

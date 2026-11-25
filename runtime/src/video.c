@@ -1397,7 +1397,14 @@ void tmnt_video_vblank_start(tmnt_frame *frame)
 				g_colours[STAGE_PEN + entry] = (uint32_t)red << 16 | (uint32_t)green << 8 | blue;
 				g_colours[ALL_PENS + STAGE_PEN + entry] = (uint32_t)shade(red) << 16 | (uint32_t)shade(green) << 8 | shade(blue);
 			}
-			if (stage->picture_on)  /* (a scene's picture in its layers' place, the sprites over it) */
+			if (stage->black)       /* (nothing of it: black, the sprites over it) */
+			{
+				for (int y = CLIP_TOP; y <= CLIP_BOTTOM; y++)
+					for (int x = CLIP_LEFT - g_left; x <= CLIP_RIGHT + g_right; x++)
+						g_bitmap[y * BITMAP_WIDTH + BITMAP_LEFT + x] = STAGE_PEN;
+				draw_sprites();
+			}
+			else if (stage->picture_on)     /* (a scene's picture in its layers' place, the sprites over it) */
 			{
 				draw_stage_picture(stage);
 				draw_sprites();

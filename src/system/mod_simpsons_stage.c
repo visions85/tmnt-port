@@ -218,11 +218,45 @@ static void ride_frame(void)
 	mod_stage_layer_offset(1, 0, 0);
 }
 
+/* Between stages (scenes/game.c, when the next stage is chosen at a stage's exit; a new game's start: objects/
+   mod_goon.c, mod_music_frame): the engine at rest until the next stage starts. Without it the next stage's first
+   frame, which comes before its layers are put and its camera starts, ran its list from where the last stage's ended,
+   with the last stage's camera: a stage with a longer list than the one before had its enemies from there on put in at
+   once, at its start (Channel 6's after Dreamland: eight of them), and what goes by the camera's place (a tune's
+   parts) took the stage for far along. */
+void mod_simpsons_stage_idle(void)
+{
+	memset(&g_cam, 0, sizeof(g_cam));
+	list_reset();
+	end_reset();
+	mod_stage_black(0);
+}
+
+/* whether the stage's camera has started (and its stage not left since): from then its backdrop is shown, whether or
+   not a player's object is there yet (objects/mod_pickups.c, mod_stage_view_frame) */
+bool mod_simpsons_stage_started(void)
+{
+	return g_cam.on;
+}
+
+/* where the area's back layer is at the stage's start (as mod_simpsons_stage_start puts it): the backdrop's place
+   while it is shown before that */
+void mod_simpsons_start_place(int *x, int *y)
+{
+	const uint8_t *camera = camera_block();
+
+	if (!camera)
+		return;
+	*x = (int)read16(camera + CAM_START_X) + 32;
+	*y = 272 - (int)read16(camera + CAM_START_Y);
+}
+
 /* the stage starts (stage/layers.c, as the first area's layers are put): the camera at its start, the layer there */
 void mod_simpsons_stage_start(void)
 {
 	const uint8_t *camera = camera_block();
 
+	mod_stage_black(0);
 	memset(&g_cam, 0, sizeof(g_cam));
 	memset(&g_ride, 0, sizeof(g_ride));
 	mod_stage_cemetery_floor(0);
@@ -1127,9 +1161,9 @@ void mod_simpsons_floor_rule(uint32_t object)
 	below = g_cam.player_height[seat] >> 8;         /* (how high it was) */
 	/* (Springfield Butte's, for now: lower than the floor it was on, the turtle game's knock down landing it at 0, it
 	   is on that floor still) */
-	if (mod_butte() && was != 0xFF && 8 * was > below)
+	if (mod_raised_floors() && was != 0xFF && 8 * was > below)
 		below = 8 * was;
-	if (mod_butte() && (now == 0xFF || 8 * now > below) && !(was == 0xFF || 8 * was > below))
+	if (mod_raised_floors() && (now == 0xFF || 8 * now > below) && !(was == 0xFF || 8 * was > below))
 	{
 		/* (as that game's player_check_motion: the move across alone, else the move up or down alone, so that one
 		   walking against a wall at a slant slides along it; for now on Springfield Butte, whose ledges and river
@@ -1156,7 +1190,7 @@ void mod_simpsons_floor_rule(uint32_t object)
 		if (was == 0xFF || 8 * was > below)     /* (where it was is no better: as it is; inside a wall, where the
 		                                           screen's side has pushed it, out onto the nearest floor) */
 		{
-			if (mod_butte() && was == 0xFF && now == 0xFF && !mod_simpsons_controls_cut() && OBJECT(object)->height_whole == OBJECT(object)->floor_height)
+			if (mod_raised_floors() && was == 0xFF && now == 0xFF && !mod_simpsons_controls_cut() && OBJECT(object)->height_whole == OBJECT(object)->floor_height)
 			{
 				stand(object, false);
 				OBJECT(object)->floor_height = (uint8_t)(OBJECT(object)->height >> 8);

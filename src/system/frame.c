@@ -499,35 +499,36 @@ void run_game(void)
 	{
 	case 0:
 		scene_new_game();
-		return;
+		break;
 	case 1:
 		scene_choose_turtles();
-		return;
+		break;
 	case 2:
 		scene_area_setup();
-		return;
+		break;
 	case 3:
 		scene_area_title();
-		return;
+		break;
 	case 4:
 		scene_play();
-		return;
+		break;
 	case 5:
 		scene_area_exit();
-		return;
+		break;
 	case 6:
 		scene_ending();
-		return;
+		break;
 	case 7:
 		scene_continue();
-		return;
+		break;
 	case 8:
 		if (mod_ranking_eight())
 			mod_scene_ranking();    /* MOD: players 5 to 8 played: all eight ranked (system/mod_ranking.c) */
 		else
 			scene_ranking();
-		return;
+		break;
 	}
+	mod_stage_view_frame();     /* MOD: the other game's stage's backdrop, on a frame with no joins' check */
 }
 
 /* the test mode's frame */

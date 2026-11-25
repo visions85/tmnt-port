@@ -47,7 +47,9 @@ enum { ENTER = 0, THINK = 2, ATTACK = 3, HIT = 4, REACT = 5, RISING = 6, HAT_OUT
 	FOOTBALL = 34,          /* Moe's Tavern's boss, the football player */
 	BEAR = 35,              /* Springfield Butte's boss, the bear */
 	MARGE = 36,             /* Dreamland's Marge cloud */
-	DREAM = 37 };           /* Dreamland's boss */
+	DREAM = 37,             /* Dreamland's boss */
+	KABUKI = 38,            /* Channel 6's boss */
+	LEAVE = 39 };           /* a ninja its boss's defeat dismisses: gone in its smoke */
 
 /* the animations of its set */
 enum
@@ -172,7 +174,8 @@ static uint8_t g_put_way[64], g_put_number[64], g_put_flags[64];
 enum { J_JUMP, J_STRAIGHT, J_LEAP, J_WALK };    /* a man in a suit's ways in */
 /* a ninja's ways in: in a puff of smoke, as two, running in, rising in front and hopping in, leaping in from the
    front, dashing in, falling in from above */
-enum { W_SMOKE, W_SPLIT, W_RUN, W_RISE, W_LEAP, W_DASH, W_FALL, W_WAYS };
+enum { W_SMOKE, W_SPLIT, W_RUN, W_RISE, W_LEAP, W_DASH, W_FALL, W_WAYS, W_HOP = W_WAYS,    /* (the last a list's alone) */
+	W_STEP };               /* (... and out of its boss's door, Channel 6's: that game's ninja_step_out) */
 /* a goon's ways in: plain, walking in, as all the others; down under a balloon; running in; running in with a
    bomb to throw; the one with a hat's leap in from the front; the one with an umbrella's float down; the one with
    a shovel's charge in */
@@ -191,8 +194,12 @@ enum { E_PLAIN, E_BALLOON, E_RUN, E_BOMB, E_LEAP, E_FLOAT, E_CHARGE,
 	                           and the fat goon's the same): 128 under its floor, behind the elevator, it rides the shaft's
 	                           ground up at the ride's speed (running toward the middle, 2 a frame, when its number is 1:
 	                           in from a side), and once up to the floor it leaps onto it, 4 a frame, and fights */
-	E_FALL };               /* ... Dreamland's donut's drop from high up at the screen's side, without its flight first
+	E_FALL,                 /* ... Dreamland's donut's drop from high up at the screen's side, without its flight first
 	                           (that game's donut.c, its way in from step 4, donut_drop_down) */
+	E_RIDE };               /* ... Channel 6's lift's two riders (that game's fat_goon.c, fat_goon_drop: its routes
+	                           02BC2A): down with the lift, 96 frames; the first gets off at the balcony, where it is
+	                           then; the other steps to the lift's middle (32 frames, half a pixel a frame), waits 96,
+	                           goes down with it again, 96, and walks out to the front until it is on the floor */
 #define RISE_UNDER      128
 #define RISE_LEAP       0x400
 #define WAYS_IN_STEPS 0x5Au     /* in its block's tables: after the sixteen ways in, how each goes (a step, a slowdown) */
@@ -837,10 +844,17 @@ static void think(uint32_t object, goon *g)
 		}
 		face(object, dx);
 		break;
-	case 9:         /* stands still (its target is down) */
+	case 9:         /* stands still (its target is down); once its target is up, comes at it again (that game's
+	                   enemy_wait_for_target_to_stand: its approach's state back to 0. Without it, one whose state-3
+	                   row has no other move, Channel 6's robot, stood there for good) */
 		stand_still(object);
 		play(object, g, A_STAND);
-		if (--g->timer == 0u)
+		if (!down)
+		{
+			g->entry = 0u;
+			g->move = NO_MOVE;
+		}
+		else if (--g->timer == 0u)
 			g->move = NO_MOVE;
 		break;
 	case 0x0A:      /* level with its target in depth, then toward it across to 32 short of it, 1 a frame */
@@ -3996,10 +4010,11 @@ enum { M_RUN = 0x00, M_STAND = 0x01 };
 static bool animal(unsigned type)
 {
 	return (type >= 37u && type <= 44u) || (type >= 46u && type <= 49u) || type == 53u || type == 54u || type == 62u
-		|| (type >= 65u && type <= 67u) || (type >= 69u && type <= 72u) || type == 74u || (type >= 78u && type <= 84u);
+		|| (type >= 65u && type <= 67u) || (type >= 69u && type <= 72u) || type == 74u || (type >= 78u && type <= 84u)
+		|| type == 95u || type == 96u;
 	/* (40 the bluebird, 41 the rabbit that stands about, 42 to 44, 46 to 48, 53 and 54 things, 49 the car's top, 62 a
 	   cemetery barrel's body, 65 to 67 Moe's Tavern's things, 69 to 72 and 74 Springfield Butte's, 78 to 84 Dreamland's
-	   letters) */
+	   letters, 95 and 96 Channel 6's telephone and throwing star) */
 }
 
 /* a thing of a scene's that is picked up and thrown: a newspaper box, a folded sign, a barrel (its animation lying
@@ -4009,7 +4024,8 @@ static bool obstacle(unsigned type)
 	/* (53 and 54 Krustyland's ball and soda can; 65 to 67 Moe's Tavern's crate and two things; 69 to 72 Springfield
 	   Butte's rock, boulder, tree stump and stone, 74 its beehive; 78 to 84 Dreamland's letters) */
 	return (type >= 42u && type <= 44u) || (type >= 46u && type <= 48u) || type == 53u || type == 54u
-		|| (type >= 65u && type <= 67u) || (type >= 69u && type <= 72u) || type == 74u || (type >= 78u && type <= 84u);
+		|| (type >= 65u && type <= 67u) || (type >= 69u && type <= 72u) || type == 74u || (type >= 78u && type <= 84u)
+		|| type == 95u || type == 96u;  /* (Channel 6's telephone and throwing star) */
 }
 
 static unsigned obstacle_look(unsigned type)
@@ -5196,9 +5212,18 @@ static void db_enter(uint32_t object, goon *g);
 static void db_hit(uint32_t object, goon *g);
 static void db(uint32_t object, goon *g);
 static void db_piece_run(uint32_t object, goon *t);
+#define C6B_TYPE 97u                    /* (Channel 6's boss, and his doors) */
+static void c6b_enter(uint32_t object, goon *g);
+static void c6b_hit(uint32_t object, goon *g);
+static void c6b(uint32_t object, goon *g);
+static void c6b_door_run(uint32_t object, goon *t);
+static void channel6_boss_frame(void);
 enum { MC_HIDDEN, MC_RISEN, MC_COMING, MC_WAIT, MC_LOOK, MC_WIND_UP, MC_SWING, MC_IDLE, MC_NAG, MC_FLINCH, MC_SINK, MC_AWAY,
 	MC_PUFF };
 static uint32_t moes_thing(const uint8_t *record, int screen_x, int depth);
+static uint32_t channel6_thing(const uint8_t *record, int screen_x, int depth);
+static void channel6_thing_run(uint32_t object, goon *t);
+static void channel6_robot(void);
 static void gang_hit(uint32_t object, goon *g);
 static void gang(uint32_t object, goon *g);
 static void kb_hit(uint32_t object, goon *g);
@@ -5280,6 +5305,8 @@ static void enter(uint32_t object, goon *g)
 	if (g->type == 36u)             /* (the robot: less life with one player or three, as there; its blows and its
 	                                   sparks are twice an ordinary one there, here a bar a time) */
 	{
+		if (mod_channel6() && g->put)   /* (on its own stage it brings its tune, as there: channel6_frame) */
+			channel6_robot();
 		OBJECT(object)->health = (players() & 1u) != 0u ? 0x18u : 0x20u;
 		if (!mod_springfield())         /* (half as much again on the turtle game's stages) */
 			OBJECT(object)->health = (uint8_t)(3u * OBJECT(object)->health / 2u);
@@ -5350,6 +5377,11 @@ static void enter(uint32_t object, goon *g)
 		db_enter(object, g);
 		return;
 	}
+	if (g->type == C6B_TYPE)        /* (Channel 6's boss: his section) */
+	{
+		c6b_enter(object, g);
+		return;
+	}
 	if (g->type == 51u)             /* (Krustyland's teacup goon: on its ride: system's teacup section) */
 	{
 		teacup_enter(object, g);
@@ -5370,12 +5402,16 @@ static void enter(uint32_t object, goon *g)
 		OBJECT(object)->routine = g->type == 30u ? GHOST : SWARM;
 		return;
 	}
-	if (g->type >= 13u && g->type <= 15u)   /* (the ninjas' ways in, one of that game's seven by chance: ninja_in; the
-	                                           first, appearing in a puff of smoke with its sound, is all here) */
+	/* (the ninjas' ways in, one of that game's seven by chance: ninja_in; the first, appearing in a puff of smoke with
+	   its sound, is all here. One a stage's list put in, Channel 6's, the way its record says (mod/tools/build_stage.py,
+	   NINJA_WAYS: its 'put' 2 more than the way); with none, 1, it fights at once from where it is, as there) */
+	if (g->type >= 13u && g->type <= 15u && g->put != 1u)
 	{
 		OBJECT(object)->flags &= (uint8_t)~2u;
 		g->paces = (uint8_t)((roll(object) * W_WAYS) >> 8);
 		g->variant = (uint8_t)roll(object);     /* (and, of a way's places across, one by chance too) */
+		if (g->put > 1u)
+			g->paces = (uint8_t)(g->put - 2u);
 		if (getenv("TMNT_GOONS_LOG"))
 			fprintf(stderr, "goon %u frame %llu takes way in %u\n", (unsigned)((object - OBJECT_ADDRESS(0)) / 0x50u),
 				(unsigned long long)tmnt_board.frame, g->paces);
@@ -5391,7 +5427,7 @@ static void enter(uint32_t object, goon *g)
 		else
 		{
 			OBJECT(object)->flags &= (uint8_t)~0x80u;       /* (not shown until it is put where its way in starts) */
-			replay(object, g, g->paces == W_DASH ? N_RUN : g->paces == W_SPLIT || g->paces == W_RUN ? N_RUN_IN
+			replay(object, g, g->paces == W_DASH ? N_RUN : g->paces == W_SPLIT || g->paces == W_RUN || g->paces == W_HOP ? N_RUN_IN
 				: g->paces == W_RISE ? N_CLIMB : N_AIR);
 			g->step = 0u;
 			OBJECT(object)->routine = NINJA_IN;
@@ -5499,41 +5535,67 @@ static void enter(uint32_t object, goon *g)
    - leaping in: from further in front, up at 6 a frame and 2 a frame back for 14 frames, under the same gravity,
      to land crouching;
    - falling in: from 192 above the floor, within the blows' reach as it falls.
-   Where across the last three start is one of that game's places for them, as far from the screen's middle. */
+   Where across the last three start is one of that game's places for them, as far from the screen's middle.
+   One that a stage's list puts in (Channel 6's: 'listed') runs or dashes in from where its record has it, at its
+   record's height (on its boss's platform, or along its crates' edge, from which it then drops), and has a way of
+   that list's alone:
+   - the run and jump up (ninja_run_and_jump_in): along the screen's foot, in front of its boss's platform, 2 a
+     frame for 32 frames; then up at 4 a frame, turning over, under a gravity of 20, and once 40 up toward the back,
+     4 a frame, until it is over a floor lower than it is, onto which it comes down crouching. */
 static void ninja_in(uint32_t object, goon *g)
 {
 	static const int16_t k_rise_x[4] = { -32, 32, 64, 0 }, k_leap_x[3] = { -64, 0, 64 }, k_fall_x[3] = { -96, 0, 96 };
 	const int level = floor_back() < 0x34 ? floor_back() : 0x34;   /* (as far back as a man in a suit starts) */
+	const bool listed = g->put > 1u;        /* (its stage's list's way: where its record put it, at its height) */
 
 	if (g->step == 0u && g->paces != W_SPLIT)       /* (put where its way in starts: its place on the screen is known now) */
 	{
 		const bool right = (int16_t)OBJECT(object)->screen_x >= 0x100;
+		const uint16_t put_height = OBJECT(object)->height;
 		int to_x = (int16_t)OBJECT(object)->screen_x, to_y = (int16_t)OBJECT(object)->screen_y, up = 0;
 
-		to_y = to_y < 0x10 ? 0x10 : to_y > floor_back() ? floor_back() : to_y;
+		if (!listed)
+			to_y = to_y < 0x10 ? 0x10 : to_y > floor_back() ? floor_back() : to_y;
 		switch (g->paces)
 		{
 		case W_RUN:
 		case W_DASH:
-			to_x = right ? MOD_SCREEN_RIGHT + 10 : MOD_SCREEN_LEFT - 10;
+			if (!listed)
+				to_x = right ? MOD_SCREEN_RIGHT + 10 : MOD_SCREEN_LEFT - 10;
 			break;
-		case W_RISE:
-			to_x = 0x100 + k_rise_x[g->variant & 3u];
-			to_y = level - 20 > 0 ? level - 20 : 0;
+		case W_HOP:
+		case W_STEP:
+			break;
+		case W_RISE:            /* (a list's, Channel 6's waves': where its record has it, at its garden wall's foot) */
+			if (!listed)
+			{
+				to_x = 0x100 + k_rise_x[g->variant & 3u];
+				to_y = level - 20 > 0 ? level - 20 : 0;
+			}
 			break;
 		case W_LEAP:
-			to_x = 0x100 + k_leap_x[g->variant % 3u];
-			to_y = level - 28 > 0 ? level - 28 : 0;
+			if (!listed)
+				to_x = 0x100 + k_leap_x[g->variant % 3u];
+			to_y = (listed ? to_y : level) - 28 > 0 ? (listed ? to_y : level) - 28 : 0;
 			break;
 		default:
-			to_x = 0x100 + k_fall_x[g->variant % 3u];
+			if (!listed)
+				to_x = 0x100 + k_fall_x[g->variant % 3u];
 			up = 192;
 			break;
 		}
 		OBJECT(object)->x += (uint32_t)((to_x - (int16_t)OBJECT(object)->screen_x) * 256);
 		OBJECT(object)->y += (uint32_t)((to_y - (int16_t)OBJECT(object)->screen_y) * 256);
 		enemy_set_floor(object);
-		OBJECT(object)->height = (uint16_t)((OBJECT(object)->floor_height + up) << 8);
+		if (listed && mod_raised_floors())      /* (its floor the stage's where it is: the boss's platform) */
+		{
+			const int cell = mod_simpsons_floor_under(object);
+
+			if (cell >= 0 && cell != 0xFF)
+				OBJECT(object)->floor_height = (uint8_t)(8 * cell);
+		}
+		OBJECT(object)->height = listed && (g->paces == W_RUN || g->paces == W_DASH || g->paces == W_HOP || g->paces == W_STEP) ? put_height
+			: (uint16_t)((OBJECT(object)->floor_height + up) << 8);
 		stand_still(object);
 		OBJECT(object)->height_speed = 0;
 		OBJECT(object)->flags |= 0x80u;
@@ -5546,6 +5608,17 @@ static void ninja_in(uint32_t object, goon *g)
 			OBJECT(object)->flags |= 2u;
 			g->timer = g->paces == W_RUN ? 0x30u : 36u;
 			g->step = 10u;
+			break;
+		case W_HOP:     /* (along the screen's foot, out of the blows' reach, for 32 frames) */
+			OBJECT(object)->x_speed = right ? -0x200 : 0x200;
+			face(object, OBJECT(object)->x_speed);
+			g->timer = 0x20u;
+			g->step = 30u;
+			break;
+		case W_STEP:    /* (out of its boss's door: unseen 8 frames) */
+			OBJECT(object)->flags &= (uint8_t)~0x80u;
+			g->timer = 8u;
+			g->step = 40u;
 			break;
 		case W_RISE:
 			g->front = 1u;
@@ -5586,15 +5659,28 @@ static void ninja_in(uint32_t object, goon *g)
 		OBJECT(object)->height = (uint16_t)(OBJECT(object)->height + 0x100u);
 		if (--g->timer == 0u)
 		{
-			OBJECT(object)->y_speed = 0x200;
+			OBJECT(object)->y_speed = (int16_t)(listed ? 0 : 0x200);
 			OBJECT(object)->height_speed = 0x100;
 			replay(object, g, N_AIR);
 			g->front = 0u;
-			g->timer = 10u;
+			g->timer = listed ? 32u : 10u;
 			g->step = 21u;
 		}
 		break;
 	case 21:        /* (in the air, going back for its frames; then down) */
+		if (listed && g->paces == W_RISE && g->timer != 0u)     /* (a list's, as there, ninja_drop_forward: toward the
+		                                                           front, 2 a frame, until over a floor: its floor) */
+		{
+			const int cell = mod_simpsons_floor_under(object);
+
+			if (cell >= 0 && cell != 0xFF)
+			{
+				OBJECT(object)->floor_height = (uint8_t)(8 * cell);
+				g->timer = 1u;
+			}
+			else
+				OBJECT(object)->y = (uint32_t)(OBJECT(object)->y - 0x200u);
+		}
 		if (g->timer != 0u && --g->timer == 0u)
 		{
 			OBJECT(object)->y_speed = 0;
@@ -5608,6 +5694,78 @@ static void ninja_in(uint32_t object, goon *g)
 				replay(object, g, N_CROUCHED);
 			OBJECT(object)->flags |= 2u;
 			OBJECT(object)->routine = THINK;
+		}
+		break;
+	case 30:        /* (the run and jump up: its run along the screen's foot; then up, 4 a frame, turning over) */
+		move_object(object);
+		if (--g->timer == 0u)
+		{
+			stand_still(object);
+			OBJECT(object)->height_speed = 0x400;
+			replay(object, g, N_SOMERSAULT);
+			g->step = 31u;
+		}
+		break;
+	case 31:        /* (up under a gravity of 20, and once 40 up toward the back, 4 a frame, until it is over a floor
+	                   lower than it is: its floor; over none, it comes down where it is, 32 up) */
+		{
+			int cell;
+
+			OBJECT(object)->y_speed = OBJECT(object)->height_whole >= 0x28u ? 0x400 : 0;
+			move_object(object);
+			OBJECT(object)->height = (uint16_t)(OBJECT(object)->height + OBJECT(object)->height_speed);
+			OBJECT(object)->height_speed = (int16_t)(OBJECT(object)->height_speed - 0x20);
+			cell = mod_simpsons_floor_under(object);
+			if (cell >= 0 && cell != 0xFF && 8 * cell < (int)OBJECT(object)->height_whole)
+			{
+				OBJECT(object)->floor_height = (uint8_t)(8 * cell);
+				OBJECT(object)->y_speed = 0;
+				g->step = 32u;
+			}
+			else if (OBJECT(object)->height_speed < 0 && OBJECT(object)->height_whole <= 0x20u)
+			{
+				OBJECT(object)->floor_height = 0x20u;
+				OBJECT(object)->y_speed = 0;
+				g->step = 32u;
+			}
+		}
+		break;
+	case 32:        /* (down onto it, to land crouching) */
+		OBJECT(object)->height = (uint16_t)(OBJECT(object)->height + OBJECT(object)->height_speed);
+		OBJECT(object)->height_speed = (int16_t)(OBJECT(object)->height_speed - 0x20);
+		if (OBJECT(object)->height_speed < 0 && !in_air(object))
+		{
+			OBJECT(object)->height = (uint16_t)((uint16_t)OBJECT(object)->floor_height << 8);
+			OBJECT(object)->height_speed = 0;
+			stand_still(object);
+			replay(object, g, N_CROUCHED);
+			OBJECT(object)->flags |= 2u;
+			OBJECT(object)->routine = THINK;
+		}
+		break;
+	case 40:        /* (out of its boss's door, as there, ninja_step_out: after its wait it walks toward the front, a
+	                   pixel a frame, until it is over a floor: its floor, and it fights) */
+		if (--g->timer != 0u)
+			break;
+		OBJECT(object)->flags |= 0x80u;
+		OBJECT(object)->y_speed = -0x100;
+		replay(object, g, A_WALK);
+		g->step = 41u;
+		break;
+	case 41:
+		{
+			const int cell = mod_simpsons_floor_under(object);
+
+			if (cell >= 0 && cell != 0xFF)
+			{
+				OBJECT(object)->floor_height = (uint8_t)(8 * cell);
+				OBJECT(object)->height = (uint16_t)((uint16_t)OBJECT(object)->floor_height << 8);
+				stand_still(object);
+				OBJECT(object)->flags |= 2u;
+				OBJECT(object)->routine = THINK;
+			}
+			else
+				move_object(object);
 		}
 		break;
 	case 0:         /* (as two: its place on the screen is known now) */
@@ -5938,6 +6096,13 @@ static void goon_in(uint32_t object, goon *g)
 				g->kept = (uint8_t)((int16_t)OBJECT(object)->screen_y - 10);
 				g->timer = g->put_number ? g->put_number : 0x60u;
 				g->step = 25u;
+			}
+			else if (g->paces == E_RIDE)
+			{
+				replay(object, g, A_WAIT);
+				OBJECT(object)->floor_height = OBJECT(object)->height_whole;
+				g->timer = 0x60u;
+				g->step = 40u;
 			}
 			else
 			{
@@ -6338,6 +6503,64 @@ static void goon_in(uint32_t object, goon *g)
 			replay(object, g, A_WALK);
 			OBJECT(object)->y_speed = -0x100;
 			g->step = 12u;
+		}
+		break;
+	case 40:        /* (Channel 6's lift's rider, E_RIDE: down with the lift, a pixel a frame; its floor where it is) */
+	case 44:
+		OBJECT(object)->height = (uint16_t)(OBJECT(object)->height - 0x100u);
+		OBJECT(object)->floor_height = OBJECT(object)->height_whole;
+		if (--g->timer != 0u)
+			break;
+		replay(object, g, A_WALK);
+		if (g->step == 40u && g->put_number != 0u)      /* (the second: to the lift's middle, and on down later) */
+		{
+			OBJECT(object)->x_speed = 0x80;
+			g->timer = 0x20u;
+			g->step = 42u;
+		}
+		else                    /* (off it: forward, the first a little to the left, until on a floor as high as it is) */
+		{
+			OBJECT(object)->x_speed = (int16_t)(g->step == 40u ? -0x80 : 0);
+			OBJECT(object)->y_speed = -0x80;
+			g->timer = 0x60u;
+			g->step = 41u;
+		}
+		break;
+	case 41:
+		{
+			const int cell = mod_simpsons_floor_under(object);
+
+			if ((cell >= 0 && cell != 0xFF && 8 * cell == (int)OBJECT(object)->height_whole) || --g->timer == 0u)
+			{
+				stand_still(object);
+				if (cell >= 0 && cell != 0xFF)
+					OBJECT(object)->floor_height = (uint8_t)(8 * cell);
+				OBJECT(object)->flags |= 2u;
+				g->front = 0u;
+				play(object, g, A_STAND);
+				OBJECT(object)->routine = THINK;
+				break;
+			}
+			move_object(object);
+			if (g->timer == 0x60u - 0x20u)  /* (out from behind the wall's front) */
+				g->front = 0u;
+		}
+		break;
+	case 42:
+		move_object(object);
+		if (--g->timer == 0u)
+		{
+			stand_still(object);
+			replay(object, g, A_WAIT);
+			g->timer = 0x60u;
+			g->step = 43u;
+		}
+		break;
+	case 43:
+		if (--g->timer == 0u)
+		{
+			g->timer = 0x60u;
+			g->step = 44u;
 		}
 		break;
 	case 24:        /* (the clown pausing on its ball until a player is within 96 across, as there until the scroll has
@@ -6844,7 +7067,7 @@ unsigned mod_enemies_about(void)
    them the turtle game's own stages follow from their first. (mod_springfield: one of them is being played.) */
 int mod_springfield(void)
 {
-	return mod_stage_chosen() >= 1u && mod_stage_chosen() <= 7u && area == 0u;
+	return mod_stage_chosen() >= 1u && mod_stage_chosen() <= 8u && area == 0u;
 }
 
 /* The other game's second stage, Krustyland, is played the same way, from its own file (mod/tools/build_stage.py:
@@ -6883,6 +7106,19 @@ int mod_butte(void)
 int mod_dreamland(void)
 {
 	return mod_stage_chosen() == 7u && area == 0u;
+}
+
+/* ... and its seventh, Channel 6 (stage8.bin) */
+int mod_channel6(void)
+{
+	return mod_stage_chosen() == 8u && area == 0u;
+}
+
+/* a stage whose floor has raised parts that everything stands on (its floor map's cells' heights): Springfield
+   Butte's ledges, Channel 6's stages and boss's platform */
+int mod_raised_floors(void)
+{
+	return mod_butte() || mod_channel6();
 }
 
 /* The stage's floor, as that game's (its file's 'FLR1': mod/tools/build_stage.py, from its map's blocks' floor
@@ -7007,7 +7243,7 @@ static uint32_t stage_end(void)
 {
 	/* (the third stage's parts and the fourth: where their camera is, at most where its record goes furthest; their
 	   closing scenes may have pushed it back: Moe's Tavern's walks the players left) */
-	if (mod_forest() || mod_cemetery() || mod_moes() || mod_butte() || mod_dreamland())
+	if (mod_forest() || mod_cemetery() || mod_moes() || mod_butte() || mod_dreamland() || mod_channel6())
 		return (uint32_t)((mod_simpsons_camera_x() < mod_simpsons_camera_most() ? mod_simpsons_camera_x() : mod_simpsons_camera_most())
 			+ 32) << 8;
 	return mod_krustyland() ? KRUSTYLAND_END : SPRINGFIELD_END;
@@ -7644,9 +7880,9 @@ void mod_springfield_title(void)
 {
 	if (mod_cemetery())
 		return;         /* (the third stage's second part: none, as there) */
-	springfield_line(13u, mod_dreamland() ? "STAGE 6" : mod_butte() ? "STAGE 5" : mod_moes() ? "STAGE 4" : mod_forest() ? "STAGE 3" : mod_krustyland()
+	springfield_line(13u, mod_channel6() ? "STAGE 7" : mod_dreamland() ? "STAGE 6" : mod_butte() ? "STAGE 5" : mod_moes() ? "STAGE 4" : mod_forest() ? "STAGE 3" : mod_krustyland()
 		? "STAGE 2" : "STAGE 1");
-	springfield_line(15u, mod_dreamland() ? "DREAMLAND" : mod_butte() ? "SPRINGFIELD BUTTE" : mod_moes() ? "MOE'S TAVERN" : mod_forest() ? "DISCOUNT CEMETERY"
+	springfield_line(15u, mod_channel6() ? "CHANNEL 6" : mod_dreamland() ? "DREAMLAND" : mod_butte() ? "SPRINGFIELD BUTTE" : mod_moes() ? "MOE'S TAVERN" : mod_forest() ? "DISCOUNT CEMETERY"
 		: mod_krustyland() ? "KRUSTYLAND" : "DOWNTOWN SPRINGFIELD");
 	g_title_until = tmnt_board.frame + 0xB4u;
 }
@@ -9351,6 +9587,13 @@ static void krusty_balloon_put(void)
    camera's y; that game's speeds are the turtle game's (8.8, larger y further back in both). */
 #define KT_TYPE 55u
 #define BT_TYPE 73u                     /* (Springfield Butte's things: the same looks first, in its palette) */
+#define C6_TYPE 94u                     /* (Channel 6's: the same, its cherry trees' in the orange tree's place) */
+
+/* the block of the stage's things: Krustyland's, or Springfield Butte's or Channel 6's */
+static unsigned things_type(void)
+{
+	return mod_channel6() ? C6_TYPE : mod_butte() ? BT_TYPE : KT_TYPE;
+}
 #define KC_TYPE 57u                     /* (the closing scene's pieces: Krustyland's closing scene) */
 #define KT_HAT 14u
 enum { KT_PROP, KT_TREE, KT_CART, KT_GORILLA, KT_CAGE, KT_BEAR_UNUSED, KT_DOOR, KT_VENDOR, KT_EATER, KT_CARRIER, KT_GIRL,
@@ -9377,7 +9620,7 @@ static void kt_log(uint32_t object, const char *what)
 {
 	if (getenv("TMNT_GOONS_LOG"))
 		fprintf(stderr, "thing %u frame %llu: %s %s\n", (unsigned)((object - OBJECT_ADDRESS(0)) / 0x50u),
-			(unsigned long long)tmnt_board.frame, mod_butte() ? "Springfield Butte's" : "Krustyland's", what);
+			(unsigned long long)tmnt_board.frame, mod_channel6() ? "Channel 6's" : mod_butte() ? "Springfield Butte's" : "Krustyland's", what);
 }
 
 static void kt_look(uint32_t object, unsigned look)
@@ -9398,7 +9641,7 @@ static unsigned kt_time(unsigned look)
 	const unsigned own = g_block;
 	unsigned time;
 
-	g_block = mod_butte() ? BT_TYPE : KT_TYPE;
+	g_block = things_type();
 	time = time_of(look + 1u);
 	g_block = own;
 	return time != 0u ? time : 1u;
@@ -9448,8 +9691,9 @@ static uint32_t kt_make_of(unsigned type, unsigned which, unsigned param, int sc
 
 static uint32_t kt_make(unsigned which, unsigned param, int screen_x, int depth, unsigned height, unsigned look)
 {
-	/* (Springfield Butte's tree and its carrier are Krustyland's, in its own block: its palette's) */
-	return kt_make_of(mod_butte() ? BT_TYPE : KT_TYPE, which, param, screen_x, depth, height, look);
+	/* (Springfield Butte's tree and its carrier, and Channel 6's trees, are Krustyland's, in their own block: its
+	   palette's) */
+	return kt_make_of(things_type(), which, param, screen_x, depth, height, look);
 }
 
 /* a player whose body is in a box about it ('dx' across of its place, the way it faces; 'half' a side; 'front' to
@@ -9615,6 +9859,11 @@ static void run_krusty_thing(uint32_t object, goon *t)
 			kt_gone(object, t);
 		return;
 	}
+	if (t->type == C6B_TYPE)        /* (one of Channel 6's boss's doors: his section) */
+	{
+		c6b_door_run(object, t);
+		return;
+	}
 	if (t->variant == KT_SCENE)     /* (a piece of the closing scene: it moves it, krusty_closing) */
 		return;
 	if (t->variant == KT_BARREL || t->variant == KT_PLAQUE)
@@ -9653,6 +9902,11 @@ static void run_krusty_thing(uint32_t object, goon *t)
 		if (--t->timer != 0u)
 			return;
 	}
+	if (t->type == C6_TYPE && t->variant >= 40u)    /* (one of Channel 6's own: its section) */
+	{
+		channel6_thing_run(object, t);
+		return;
+	}
 	switch (t->variant)
 	{
 	case KT_PROP:           /* (only seen; its look goes round) */
@@ -9666,6 +9920,8 @@ static void run_krusty_thing(uint32_t object, goon *t)
 		case 0:
 			t->life = (uint8_t)players_all();       /* (its foods: one a player, as that game's gives as many in its
 			                                           five blows, a leaf on the others) */
+			if (mod_channel6() && t->bob == 5u)     /* (Channel 6's second cherry tree: one more, as there) */
+				t->life++;
 			OBJECT(object)->flags |= 0x83u;
 			t->step = 1u;
 			break;
@@ -9690,7 +9946,7 @@ static void run_krusty_thing(uint32_t object, goon *t)
 				t->kept = 1u;
 				kt_log(object, "tree's beehive falls");
 			}
-			mod_food_jumps_out_as(object, KT_ORANGE);
+			mod_food_jumps_out_as(object, mod_channel6() ? 0u : KT_ORANGE);  /* (Channel 6's cherry trees': apples) */
 			kt_look(object, KL_TREE_SHAKE);
 			t->stay = 0x20u;
 			t->step = 2u;
@@ -10246,6 +10502,8 @@ static uint32_t krusty_thing(const uint8_t *record, int screen_x, int depth)
 		return butte_thing(record, screen_x, depth);
 	if (mod_dreamland())                    /* (Dreamland's: its section) */
 		return dreamland_thing(record, screen_x, depth);
+	if (mod_channel6() && which >= 40u)     /* (Channel 6's own: its section; its trees are Krustyland's) */
+		return channel6_thing(record, screen_x, depth);
 	if (which == 9u)
 		g_girls_leaving = 0u;
 	if (which == 10u && param == 2u)        /* (that game's scripts: 2 the crawling man, from the screen's left side
@@ -10277,7 +10535,8 @@ static uint32_t krusty_thing(const uint8_t *record, int screen_x, int depth)
 	}
 	if (getenv("TMNT_GOONS_LOG"))
 		fprintf(stderr, "thing %u frame %llu: %s thing %u (param %02x) comes\n", (unsigned)((object - OBJECT_ADDRESS(0)) / 0x50u),
-			(unsigned long long)tmnt_board.frame, mod_butte() ? "Springfield Butte's" : "Krustyland's", goon_of(object)->variant, param);
+			(unsigned long long)tmnt_board.frame, mod_channel6() ? "Channel 6's" : mod_butte() ? "Springfield Butte's" : "Krustyland's",
+			goon_of(object)->variant, param);
 	return object;
 }
 
@@ -11723,7 +11982,8 @@ static void foot_arrivals(void)
 		if (x_step != 0)
 			heading = x_step > 0 ? 1 : -1;
 	}
-	if (mod_simpsons_camera_x() >= (mod_forest() || mod_cemetery() || mod_moes() || mod_butte() || mod_dreamland() ? mod_simpsons_camera_most()
+	if (mod_simpsons_camera_x() >= (mod_forest() || mod_cemetery() || mod_moes() || mod_butte() || mod_dreamland() || mod_channel6()
+		? mod_simpsons_camera_most()
 		: mod_krustyland() ? 0x74F : 1359) - 8)
 		boss_part = true;
 	if (mod_simpsons_controls_cut() || boss_part)
@@ -11755,7 +12015,8 @@ static void foot_arrivals(void)
 	OBJECT(object)->colour = 0xFFu;
 	OBJECT(object)->x = (uint32_t)((spawn_x & ~0xFFu) + (uint32_t)((screen_x - 0x1A0) * 256));
 	OBJECT(object)->y = (uint32_t)((spawn_y & ~0xFFu) + (uint32_t)(((int16_t)OBJECT(SEAT_OBJECT(player))->screen_y - 0x100) * 256));
-	if (mod_butte())        /* (as high as the player's floor: Springfield Butte's strip across its river) */
+	if (mod_raised_floors())        /* (as high as the player's floor: Springfield Butte's strip across its river,
+	                                   Channel 6's platform) */
 		OBJECT(object)->height = (uint16_t)(OBJECT(SEAT_OBJECT(player))->floor_height << 8);
 	if (getenv("TMNT_GOONS_LOG"))
 		fprintf(stderr, "foot %u frame %llu: a Foot soldier of kind %02x arrives beside the stage's own\n",
@@ -12731,6 +12992,315 @@ static void moes_thing_run(uint32_t object, goon *t)
 		break;
 	case MT_BARREL:
 		moes_barrel(object, t);
+		break;
+	}
+}
+
+/* ---- Channel 6's things ----
+
+   Channel 6's things of its list 1, as that game has them (its objects/doors.c, goon_lift.c, kent_brockman.c,
+   stage_props.c, shaking_scenery.c, items.c), each an object that shows a look of their block (C6_TYPE, in the
+   stage's palette: mod/tools/mapping.py, CHANNEL6_LOOKS) and does what it does there. The stage's file has a record of
+   type THING for each (mod/tools/build_stage.py): its 'way' which, its number that game's param, its height its z:
+     1   a cherry tree (shaking_scenery, two): Krustyland's orange tree with its own looks: a blow shakes it and an
+         apple jumps out, one a player (the second tree's: one more); then "all gone, beat it!" from a rabbit
+     40  a studio door (door_kind_12: two on the floor, two on the balcony): it swings open once the screen brings it
+         under its place (036488, by its number), striking as it swings (a player is knocked down), and lets out its
+         list's enemies, one, and with three players or more two (a goon with a hat, a goon, a fat goon or a goon with
+         a hat, by its number), each standing in the doorway and stepping out; 16 frames an enemy later it closes
+     41  the goons' lift: unseen until the screen brings it on (left of 140 there); then it comes down from 192 with two
+         fat goons on it (E_RIDE), a pixel a frame: 96 frames to the balcony, where it stops 128 (its upper gate opens,
+         and the first fat goon gets off), 96 more to the floor, where its lower gate opens and the other walks out;
+         32 frames later it can be hit, for 96, and then it rises away. Its two gates (46) are put in with it, each
+         opening at the lift's step its table names (033D96) and swinging wide after its wait
+     42  Kent Brockman at his desk (kent_brockman): reading; a blow makes him look up, the next four startle him (32
+         frames out of the blows' reach, 64 reading, then he can be hit again), and the sixth knocks his papers over,
+         for good
+     43  the big screen's pictures (poster_pair: MISSING and Mr. Burns by turns), and with it the monitors' (47), 120
+         to its right and 16 nearer; gone once the screen has passed them
+     44  a food and 45 a weapon lying where its record is (a pickup's, mod_pickups.c), as Moe's Tavern's
+   Its things to throw (the soda can, the telephone, the throwing stars) are goons' types of their own, lying. */
+enum { C6_DOOR = 40, C6_LIFT, C6_KENT, C6_POSTER, C6_LAID_FOOD, C6_LAID_ITEM, C6_GATE, C6_MONITORS };
+/* (their looks past Krustyland's: CHANNEL6_OWN_LOOKS's order) */
+enum { CL_DOOR_SHUT = 38, CL_DOOR_OPEN, CL_DOOR_CLOSE, CL_LIFT, CL_GATE, CL_GATE_OPENING, CL_GATE_OPEN, CL_KENT,
+	CL_KENT_LOOKS_UP, CL_KENT_STARTLED, CL_KENT_UPSET, CL_POSTER, CL_MONITORS };
+/* (the lift's steps: unseen, coming down, at the balcony, down again, at the floor, open to blows, rising) */
+enum { LS_UNSEEN, LS_DOWN, LS_BALCONY, LS_DOWN_AGAIN, LS_FLOOR, LS_OPEN, LS_RISING };
+
+/* a look, and its frames left in 'stay' */
+static void c6_look(uint32_t object, goon *t, unsigned look)
+{
+	kt_look(object, look);
+	t->stay = (uint16_t)kt_time(look);
+}
+
+/* one of them put in from its record (krusty_thing) */
+static uint32_t channel6_thing(const uint8_t *record, int screen_x, int depth)
+{
+	const unsigned which = record[7], param = record[8], height = record[5];
+	uint32_t object = 0u, other;
+
+	switch (which)
+	{
+	case C6_DOOR:
+		object = kt_make(which, param, screen_x, depth, height, CL_DOOR_SHUT);
+		break;
+	case C6_LIFT:           /* (and its two gates, 2 and 16 nearer: the upper 99 up, the lower on the floor) */
+		object = kt_make(which, param, screen_x, depth, height, CL_LIFT);
+		if (!object)
+			break;
+		OBJECT(object)->flags &= (uint8_t)~0x80u;
+		goon_of(object)->front = 2u;
+		for (unsigned gate = 0; gate < 2u; gate++)
+			if ((other = kt_make(C6_GATE, gate, screen_x, depth - (gate ? 16 : 2), gate ? 0u : 99u, CL_GATE)) != 0u)
+			{
+				goon_of(other)->its_hat = object;
+				goon_of(other)->front = 2u;
+				goon_of(other)->timer = 2u;
+			}
+		break;
+	case C6_KENT:
+		object = kt_make(which, param, screen_x, depth, height, CL_KENT);
+		break;
+	case C6_POSTER:
+		object = kt_make(which, param, screen_x, depth, height, CL_POSTER);
+		if ((other = kt_make(C6_MONITORS, 1u, screen_x + 120, depth - 16, 0u, CL_MONITORS)) != 0u)
+			goon_of(other)->timer = 2u;
+		break;
+	case C6_LAID_FOOD:
+	case C6_LAID_ITEM:
+		object = kt_make(which, param, screen_x, depth, 0u, KL_LEAF);
+		if (object)
+		{
+			mod_lay_thing(object, param, height);
+			kt_gone(object, goon_of(object));
+		}
+		return 0u;
+	default:
+		break;
+	}
+	if (object)
+		goon_of(object)->timer = 2u;    /* (its place on the screen is known from its second frame) */
+	return object;
+}
+
+static void channel6_door(uint32_t object, goon *t)
+{
+	/* (where each opens on the screen there, by its number, and its list's enemy: door_kind_12_enemy_lists, a goon
+	   with a hat stepping out, a goon walking up, a fat goon; the first always, a second with three players or more) */
+	static const int16_t k_opens[4] = { 0x140, 0xE0, 0x100, 0x120 };
+	static const uint8_t k_types[4] = { 1, 0, 5, 1 };
+	const unsigned which = t->bob & 3u;
+
+	switch (t->step)
+	{
+	case 0:                 /* (until the screen brings it under its place) */
+		if ((int16_t)OBJECT(object)->screen_x >= k_opens[which] + 0x20)
+			break;
+		effect(0x6000u, 0u);
+		c6_look(object, t, CL_DOOR_OPEN);
+		kt_strikes(object, true, 1u);
+		{
+			const unsigned out = 1u + (players() >= 3u);
+
+			for (unsigned enemy = 0; enemy < out; enemy++)
+				springfield_put(k_types[which], (int16_t)OBJECT(object)->screen_x, (int16_t)OBJECT(object)->screen_y + 2,
+					OBJECT(object)->height_whole ? OBJECT(object)->height_whole - 1u : 0u, E_DOOR, 0x10u + 0x10u * enemy, 4u);
+			t->kept = (uint8_t)(16u * out);
+		}
+		kt_log(object, "door opens");
+		t->step = 1u;
+		break;
+	case 1:                 /* (its swing: then no more blow) */
+		if (t->stay == 0u || --t->stay == 0u)
+		{
+			kt_strikes(object, false, 0u);
+			t->step = 2u;
+		}
+		break;
+	case 2:
+		if (t->kept == 0u || --t->kept == 0u)
+		{
+			c6_look(object, t, CL_DOOR_CLOSE);
+			t->step = 3u;
+		}
+		break;
+	case 3:
+		if (t->stay == 0u || --t->stay == 0u)
+		{
+			kt_look(object, CL_DOOR_SHUT);
+			t->step = 4u;
+		}
+		break;
+	default:
+		break;
+	}
+	kt_passed(object, t, 0x10);
+}
+
+static void channel6_lift(uint32_t object, goon *t)
+{
+	switch (t->step)
+	{
+	case LS_UNSEEN:         /* (until the screen brings it on: then down, with its two fat goons on it) */
+		if ((int16_t)OBJECT(object)->screen_x >= 0x140 + 0x20)
+			break;
+		OBJECT(object)->flags |= 0x80u;
+		for (unsigned rider = 0; rider < 2u; rider++)
+			springfield_put(5u, (int16_t)OBJECT(object)->screen_x + (rider ? -16 : 16), (int16_t)OBJECT(object)->screen_y,
+				OBJECT(object)->height_whole, E_RIDE, rider, 4u);
+		kt_log(object, "lift comes down with its two fat goons");
+		t->stay = 0x60u;
+		t->step = LS_DOWN;
+		break;
+	case LS_DOWN:
+	case LS_DOWN_AGAIN:
+		OBJECT(object)->height = (uint16_t)(OBJECT(object)->height - 0x100u);
+		if (--t->stay == 0u)
+		{
+			t->stay = t->step == LS_DOWN ? 0x80u : 0x20u;
+			t->step++;
+		}
+		break;
+	case LS_BALCONY:
+		if (--t->stay == 0u)
+		{
+			t->stay = 0x60u;
+			t->step = LS_DOWN_AGAIN;
+		}
+		break;
+	case LS_FLOOR:
+		if (--t->stay == 0u)
+		{
+			OBJECT(object)->flags |= 2u;
+			t->stay = 0x60u;
+			t->step = LS_OPEN;
+		}
+		break;
+	case LS_OPEN:
+		kt_hit(object);         /* (a blow does it nothing) */
+		OBJECT(object)->flags |= 2u;
+		if (--t->stay == 0u)
+		{
+			OBJECT(object)->flags &= (uint8_t)~0x0Eu;
+			t->stay = 0xFFu;
+			t->step = LS_RISING;
+			kt_log(object, "lift rises away");
+		}
+		break;
+	default:
+		OBJECT(object)->height = (uint16_t)(OBJECT(object)->height + 0x100u);
+		if (--t->stay == 0u)
+		{
+			kt_gone(object, t);
+			return;
+		}
+		break;
+	}
+	kt_passed(object, t, 0x40);
+}
+
+/* the lift's gate: it opens when the lift is at its level (its upper one at the balcony, its lower at the floor), and
+   swings wide after its wait (20 and 60 frames) */
+static void channel6_gate(uint32_t object, goon *t)
+{
+	const uint32_t lift = t->its_hat;
+	const unsigned which = t->bob & 1u;
+
+	if (t->step == 0u)
+	{
+		if (lift != 0u && (OBJECT(lift)->flags & 1u) != 0u && goon_of(lift)->hat == KT_HAT && goon_of(lift)->type == C6_TYPE
+			&& goon_of(lift)->variant == C6_LIFT && goon_of(lift)->step == (which ? LS_FLOOR : LS_BALCONY))
+		{
+			kt_look(object, CL_GATE_OPENING);
+			t->stay = which ? 0x60u : 0x20u;
+			t->step = 1u;
+		}
+	}
+	else if (t->step == 1u && --t->stay == 0u)
+	{
+		kt_look(object, CL_GATE_OPEN);
+		t->step = 2u;
+	}
+	kt_passed(object, t, 0x40);
+}
+
+static void channel6_kent(uint32_t object, goon *t)
+{
+	/* (his look by the blows he has left, 02F4D3: looking up after the first, startled after the next four, his papers
+	   knocked over at the last) */
+	static const uint8_t k_looks[6] = { CL_KENT_UPSET, CL_KENT_STARTLED, CL_KENT_STARTLED, CL_KENT_STARTLED, CL_KENT_STARTLED,
+		CL_KENT_LOOKS_UP };
+
+	switch (t->step)
+	{
+	case 0:
+		OBJECT(object)->flags |= 2u;
+		t->life = 6u;
+		t->step = 1u;
+		break;
+	case 1:
+		if (!kt_hit(object))
+		{
+			if (OBJECT(object)->frame_time == 0u)
+				kt_look(object, CL_KENT);
+			break;
+		}
+		t->life--;
+		kt_look(object, k_looks[t->life < 6u ? t->life : 5u]);
+		if (t->life == 0u)
+		{
+			kt_log(object, "Kent Brockman's papers are knocked over");
+			t->step = 4u;
+			break;
+		}
+		kt_log(object, "Kent Brockman is hit");
+		t->stay = 0x20u;
+		t->step = 2u;
+		break;
+	case 2:
+		if (--t->stay == 0u)
+		{
+			kt_look(object, CL_KENT);
+			t->stay = 0x40u;
+			t->step = 3u;
+		}
+		break;
+	case 3:
+		if (OBJECT(object)->frame_time == 0u)
+			kt_look(object, CL_KENT);
+		if (--t->stay == 0u)
+		{
+			OBJECT(object)->flags |= 2u;
+			t->step = 1u;
+		}
+		break;
+	default:
+		break;
+	}
+	kt_passed(object, t, 0x20);
+}
+
+static void channel6_thing_run(uint32_t object, goon *t)
+{
+	switch (t->variant)
+	{
+	case C6_DOOR:
+		channel6_door(object, t);
+		break;
+	case C6_LIFT:
+		channel6_lift(object, t);
+		break;
+	case C6_GATE:
+		channel6_gate(object, t);
+		break;
+	case C6_KENT:
+		channel6_kent(object, t);
+		break;
+	default:                /* (the big screen's pictures and the monitors': their look goes round) */
+		if (OBJECT(object)->frame_time == 0u)
+			kt_look(object, t->sweep_way);
+		kt_passed(object, t, 0x20);
 		break;
 	}
 }
@@ -16589,6 +17159,7 @@ static void bn_over(void)
 	mod_stage_fix_clear();
 	mod_stage_picture(0, 0);
 	mod_stage_bonus(0);
+	mod_stage_black(1);     /* (nothing of the stage it followed shown again: black until the next stage) */
 	mod_music(0u);
 	g_bn.state = BN_OFF;
 	g_bn.done = true;
@@ -17929,15 +18500,21 @@ static void dreamland_scroll(void)
 	step++;
 }
 
+/* everything on a stage of raised floors (mod_raised_floors) put on the floor under it each frame: as its players are
+   (src/system/mod_simpsons_stage.c, mod_simpsons_lift) */
 static void butte_floor(void)
 {
-	if (!mod_butte())
+	if (!mod_raised_floors())
 		return;
 	for (uint32_t object = OBJECT_ADDRESS(4); object < OBJECT_ADDRESS(40); object += 0x50u)
 		mod_simpsons_lift(object, (OBJECT(object)->flags & 1u) != 0u && OBJECT(object)->routine != 0u
 			&& ((OBJECT(object)->kind & 0x7Fu) == GOON_KIND ? goon_of(object)->hat == 0u && goon_of(object)->type != 75u  /* (its
 				                                                                   bear goes about its arena by its own code) */
+				&& goon_of(object)->type != C6B_TYPE    /* (as Channel 6's boss) */
 				&& (!animal(goon_of(object)->type) || obstacle(goon_of(object)->type))         /* (and its things to throw) */
+				/* (nor a ninja on its run and jump up, which finds its own floor: ninja_in; nor the lift's riders) */
+				&& !(OBJECT(object)->routine == NINJA_IN && goon_of(object)->paces == W_HOP)
+				&& !(OBJECT(object)->routine == GOON_IN && goon_of(object)->paces == E_RIDE && goon_of(object)->step >= 40u)
 				: foot_kind(object, false)));
 }
 
@@ -17949,6 +18526,742 @@ static void butte_colours(void)
 		mod_boss_effect(MOD_BUTTE_WATER);       /* (the river's: its stage_5_begin's palette request 0F; again after
 		                                           the stage's load puts the colours back) */
 	mod_boss_shade(5u);
+}
+
+/* Channel 6's (that game's stage_7_begin and stage_7_next_part): its studio's lights going round all through it
+   (its palette request 29: again after the stage's load puts the colours back), and its tune's second part (9B) once
+   the camera is at 610. Before that the second part comes with its robot (robot.c's set-up plays it), at its moon set;
+   there, once the robots are beaten and nobody is about (its list's cleared_wave event, here a lock of none: the screen
+   at 3A0 or past it), the stage's tune again, and two goons come in, one that keeps away from the right and a goon
+   from the left, of one life each, 48 nearer than the event (its children 3 and 4). */
+static struct { bool robots, cleared; unsigned part; } g_c6;
+
+/* its tune's parts (that game's stage_music_lists, its scene 9's): the stage's, the robot's, the stage's again, its
+   second half's, its boss's */
+static void channel6_tune(unsigned part)
+{
+	static const uint16_t k_parts[5] = { 0x9300, 0x9B00, 0x9300, 0xDD00, 0xDC00 };
+
+	g_c6.part = part < 4u ? part : 4u;
+	if (!getenv("TMNT_GOONS_NO_TUNE"))
+		mod_music(k_parts[g_c6.part]);
+	if (getenv("TMNT_GOONS_LOG"))
+		fprintf(stderr, "frame %llu: Channel 6's tune goes on to its part %u\n", (unsigned long long)tmnt_board.frame, g_c6.part);
+}
+
+static void channel6_tune_next(void)
+{
+	channel6_tune(g_c6.part + 1u);
+}
+
+static void channel6_robot(void)
+{
+	if (g_c6.robots || g_c6.cleared)
+		return;
+	g_c6.robots = true;
+	channel6_tune(1u);
+	if (getenv("TMNT_GOONS_LOG"))
+		fprintf(stderr, "frame %llu: Channel 6's robot brings its tune\n", (unsigned long long)tmnt_board.frame);
+}
+
+static void channel6_frame(void)
+{
+	static bool second;
+
+	if (!mod_channel6())
+	{
+		second = false;
+		memset(&g_c6, 0, sizeof(g_c6));
+		return;
+	}
+	if (!mod_boss_effect_on(MOD_CHANNEL6_LIGHTS))
+		mod_boss_effect(MOD_CHANNEL6_LIGHTS);
+	if (mod_simpsons_camera_x() < 0x100)
+	{
+		second = false;
+		memset(&g_c6, 0, sizeof(g_c6));
+	}
+	if (g_c6.robots && !g_c6.cleared && mod_simpsons_camera_x() >= 0x3A0 && springfield_enemies() == 0u)
+	{
+		const int depth = 256 - (184 + 48) + (mod_simpsons_camera_y() - 16);
+
+		g_c6.cleared = true;
+		if (!second)
+			channel6_tune(2u);
+		springfield_put(34u, MOD_SCREEN_RIGHT + 16, depth < 0x10 ? 0x10 : depth, 0u, E_PLAIN, 0u, 2u);
+		springfield_put(0u, MOD_SCREEN_LEFT - 16, depth < 0x10 ? 0x10 : depth, 0u, E_PLAIN, 0u, 2u | 1u);
+		if (getenv("TMNT_GOONS_LOG"))
+			fprintf(stderr, "frame %llu: Channel 6's moon set is cleared: its tune again, and two goons\n",
+				(unsigned long long)tmnt_board.frame);
+	}
+	if (!second && mod_simpsons_camera_x() >= 0x610)
+	{
+		second = true;
+		channel6_tune_next();
+	}
+}
+
+/* ---- Channel 6's boss ----
+
+   That game's seventh stage's boss, the kabuki actor with his spear (its bosses/stage_7_boss.c, type 37), and his four
+   helpers (stage_7_boss_helper.c): the sliding doors along the stage's back, 64 apart from 91F across it, behind
+   the stage's front layer as he is until he is out. Once the screen has stopped at the stage's end its tune goes on
+   to its last part (DC) and the two middle doors slide apart, then all four, a pixel a frame; he comes forward from
+   72 behind their line, a quarter of a pixel a frame, poses there as the doors slide shut (60 frames, then 64), and
+   fights.
+   He walks at his target (kept 64 frames, then the nearest standing player; a point 32 to his side of it, 1.5 a
+   frame). Facing it, further than 64 across from it, once he has walked his wait by the players (256, 224, 192, 160
+   frames) he charges: spinning his spear, 2 a frame for 160 frames, his heading turning toward the nearest player a
+   256th of a turn a frame, striking all the while (a sound every 64 frames), then 32 frames still. Within 64 across
+   and 8 in depth of it he swings his spear (its sound 6A; on its marked frame it strikes, a blow that knocks down),
+   at once by a chance by the players (16, 32, 64, 96 in 256) or when he has lost 20 or more since his last, else
+   after 32 frames; then 16 frames to recover. With his target down he stands on guard until one is up.
+   Hit, he flashes (his palette effect 28, the sound 66) and flinches; the third hit, or a blow of that game's kind
+   13, sends him jumping away to the screen's other half (3 a frame, 9 up) or, by a chance by the players (64, 128,
+   192, 192 in 256 that he jumps), knocks him down (3 a frame away from his target, 4 up): he lies 64 frames and gets
+   up. A knock that lands him with his life at or under the players' mark (64, 32, 16, 0; his life 224, 16 more a
+   player past four) is his last: his defeat's tune (98), every ninja about gone in its smoke, he lies 192 frames,
+   cries (3F3B), blinks out 192 more, and the stage is over. His colours go by his life as the other bosses'
+   (boss_shade_by_vitality, row 4).
+   Every 512 frames a door turns over (its sound 60) and a ninja steps out of it (ninja_in's W_STEP): from a door
+   by chance and the next ones on, as many as there may be about (one, two with three players or more, one more
+   every two players past that) less the enemies there are. */
+#define C6B_X           0x96F           /* (his place across the stage; his doors' from 91F on, 40 apart) */
+#define C6B_DOORS_X     0x91F
+#define C6B_BACK        C6B_LINE        /* (his arena in depth: C8 to 78 up the screen there) */
+#define C6B_FRONT       (C6B_LINE - 0x50)
+#define C6B_LEFT        0x8B0           /* (and across the stage) */
+#define C6B_RIGHT       0xA0F
+#define C6B_LINE        (0xC8 - 0x88 + mod_simpsons_camera_y())         /* (the doors' line: C8 up the screen there) */
+enum { CA_WALK, CA_SWING, CA_SPIN, CA_FLINCH, CA_KNOCKED, CA_GET_UP, CA_BEATEN, CA_GUARD, CA_JUMP, CA_AIR, CA_LYING, CA_POSE,
+	CA_DOOR, CA_DOOR_2, CA_DOOR_TURN, CA_DOOR_2_TURN };
+enum { CS_WAIT, CS_OPEN, CS_OPEN_WIDE, CS_FORWARD, CS_POSE, CS_POSE_WAIT, CS_WALK, CS_WIND_UP, CS_SWING, CS_RECOVER, CS_CHARGE,
+	CS_CHARGE_END, CS_JUMP, CS_JUMP_FALL, CS_JUMP_LAND, CS_IDLE, CS_FLINCH, CS_KNOCKED, CS_LIE, CS_GET_UP, CS_BEATEN, CS_BLINK };
+static const uint8_t k_c6b_beaten[4] = { 0x40, 0x20, 0x10, 0x00 };       /* (stage_7_boss_beaten_health_by_players) */
+static const uint8_t k_c6b_pieces[4] = { 0x20, 0x26, 0x29, 0x2C };       /* (his gauge's piece by the players) */
+static const uint16_t k_c6b_charge_waits[4] = { 0x100, 0xE0, 0xC0, 0xA0 };
+static const uint8_t k_c6b_quick[4] = { 0x10, 0x20, 0x40, 0x60 };
+static const uint8_t k_c6b_jumps[4] = { 0x40, 0x80, 0xC0, 0xC0 };
+
+static struct
+{
+	uint32_t object;
+	bool put, beaten;
+	uint8_t full, last_life, hits, target_wait;
+	unsigned shade;
+	unsigned walk_time, throw_wait, charge_time;
+	unsigned heading;               /* (his charge's, 256 a turn) */
+} g_c6b;
+/* (his doors, from the left: each one's slide, a pixel a frame its way for the frames left, and its turn's frames left) */
+static struct
+{
+	bool put;
+	uint32_t object[4];
+	int8_t way[4];
+	uint8_t left[4], turn[4];
+} g_c6d;
+
+static void c6b_log(uint32_t object, const char *what)
+{
+	if (getenv("TMNT_GOONS_LOG"))
+		fprintf(stderr, "goon %u frame %llu: Channel 6's boss %s (life %u)\n", (unsigned)((object - OBJECT_ADDRESS(0)) / 0x50u),
+			(unsigned long long)tmnt_board.frame, what, goon_of(object)->life);
+}
+
+static void c6b_state(uint32_t object, goon *g, unsigned state, unsigned wait, int animation)
+{
+	stand_still(object);
+	if (animation >= 0)
+		replay(object, g, (unsigned)animation);
+	g->step = (uint8_t)state;
+	g->timer = (uint8_t)wait;
+	g->lying = (uint16_t)(animation >= 0 ? time_of((unsigned)animation) : 0u);     /* (its animation's frames left) */
+}
+
+static bool c6b_over(goon *g)
+{
+	return g->lying == 0u || --g->lying == 0u;
+}
+
+/* a door's slide started; whether it is sliding or turning */
+static void c6b_slide(unsigned door, int way, unsigned distance)
+{
+	g_c6d.way[door] = (int8_t)way;
+	g_c6d.left[door] = (uint8_t)distance;
+}
+
+static bool c6b_door_busy(unsigned door)
+{
+	return g_c6d.left[door] != 0u || g_c6d.turn[door] != 0u;
+}
+
+/* one of his doors: its slide, and its turn over (then shut again) */
+static void c6b_door_run(uint32_t object, goon *t)
+{
+	const unsigned door = t->variant & 3u;
+
+	if (g_c6d.left[door] != 0u)
+	{
+		OBJECT(object)->x = (uint32_t)((int32_t)OBJECT(object)->x + g_c6d.way[door] * 256);
+		g_c6d.left[door]--;
+	}
+	if (g_c6d.turn[door] != 0u && --g_c6d.turn[door] == 0u)
+		kt_look(object, (door < 2u ? CA_DOOR : CA_DOOR_2) - 1u);
+}
+
+/* a ninja out of a door, which turns over: none while it slides or turns, or with no room for one */
+static void c6b_throw(unsigned door)
+{
+	const uint32_t at = g_c6d.object[door];
+	const unsigned own = g_block;
+	unsigned look;
+
+	if (!g_c6d.put || at == 0u || c6b_door_busy(door))
+		return;
+	if (!springfield_put(14u, (int16_t)OBJECT(at)->screen_x, C6B_LINE, 0x20u, 1u + W_STEP, 0u, 0u))
+		return;
+	look = (door < 2u ? CA_DOOR_TURN : CA_DOOR_2_TURN) - 1u;
+	kt_look(at, look);
+	g_block = C6B_TYPE;
+	g_c6d.turn[door] = (uint8_t)time_of(look + 1u);
+	g_block = own;
+	effect(0x6000u, 0u);
+	if (getenv("TMNT_GOONS_LOG"))
+		fprintf(stderr, "frame %llu: Channel 6's boss's door %u turns over: a ninja steps out\n", (unsigned long long)tmnt_board.frame, door);
+}
+
+/* every 512 frames, his doors' ninjas: as many as there may be about less the enemies there are (himself apart) */
+static void c6b_order_throws(uint32_t object)
+{
+	const unsigned about_now = springfield_enemies(), others = about_now ? about_now - 1u : 0u, allowed = ((players_all() - 1u) >> 1) + 1u;
+	unsigned door = roll(object) & 3u;
+
+	if (++g_c6b.throw_wait < 0x200u)
+		return;
+	g_c6b.throw_wait = 0u;
+	for (unsigned about = others; about < allowed && about < others + 4u; about++, door++)
+		c6b_throw(door & 3u);
+}
+
+/* every ninja about gone in its smoke (that game's ninjas_dismissed) */
+static void c6b_dismiss(void)
+{
+	const unsigned own = g_block;
+
+	for (uint32_t object = OBJECT_ADDRESS(4); object < OBJECT_ADDRESS(60); object += 0x50u)
+	{
+		goon *g = goon_of(object);
+
+		if (OBJECT(object)->flags == 0u || (OBJECT(object)->kind & 0x7Fu) != GOON_KIND || g->hat != 0u || g->type < 13u || g->type > 15u
+			|| OBJECT(object)->routine == LEAVE)
+			continue;
+		g_block = g->block ? g->block : g->type;
+		stand_still(object);
+		OBJECT(object)->height_speed = 0;
+		OBJECT(object)->flags = (uint8_t)((OBJECT(object)->flags & 0x40u) | 0x81u);
+		replay(object, g, N_VANISH);
+		g->timer = (uint8_t)time_of(N_VANISH);
+		OBJECT(object)->routine = LEAVE;
+	}
+	g_block = own;
+}
+
+/* the nearest player standing (not down); NOBODY with none */
+static unsigned c6b_nearest(uint32_t object)
+{
+	unsigned nearest = NOBODY;
+	int least = 0;
+
+	for (unsigned player = 0; player < SEATS; player++)
+	{
+		int distance;
+
+		if (!in_play(player) || OBJECT(SEAT_OBJECT(player))->routine == 4u)
+			continue;
+		distance = abs(across(object, SEAT_OBJECT(player))) + abs(in_depth(object, SEAT_OBJECT(player)));
+		if (nearest == NOBODY || distance < least)
+		{
+			nearest = player;
+			least = distance;
+		}
+	}
+	return nearest;
+}
+
+/* his target kept its 64 frames while it stands, then the nearest; false with nobody standing */
+static bool c6b_pick_target(uint32_t object, goon *g)
+{
+	const unsigned nearest = c6b_nearest(object);
+
+	if (nearest >= NOBODY)
+		return false;
+	if (g->target < NOBODY && in_play(g->target) && OBJECT(SEAT_OBJECT(g->target))->routine != 4u && g_c6b.target_wait != 0u)
+	{
+		g_c6b.target_wait--;
+		return true;
+	}
+	g_c6b.target_wait = 0x40u;
+	g->target = (uint8_t)nearest;
+	return true;
+}
+
+/* on guard, out of the blows' reach, until a player stands */
+static void c6b_idle(uint32_t object, goon *g)
+{
+	OBJECT(object)->flags &= (uint8_t)~0x0Eu;
+	c6b_state(object, g, CS_IDLE, 0u, CA_GUARD);
+}
+
+/* he stands, open to the blows, and walks on */
+static void c6b_stand(uint32_t object, goon *g)
+{
+	OBJECT(object)->flags |= 0x02u;
+	OBJECT(object)->flags &= (uint8_t)~0x0Cu;
+	c6b_state(object, g, CS_WALK, 0u, CA_WALK);
+	if (!c6b_pick_target(object, g))
+		c6b_idle(object, g);
+}
+
+/* his blow, out: his swing's (on its marked frame) or his charge's (all the while); it knocks down */
+static void c6b_strike(uint32_t object)
+{
+	OBJECT(object)->damage = 0x303u;
+	OBJECT(object)->attack = (uint8_t)(((OBJECT(object)->flags & 0x40u) ? 0x80u : 0u) | 4u);
+	OBJECT(object)->flags &= (uint8_t)~8u;
+	OBJECT(object)->flags |= 4u;
+}
+
+/* (his arena's sides, across the stage and in depth: a speed that takes him out of it is stopped) */
+static void c6b_keep_in(uint32_t object)
+{
+	const int x = (int16_t)OBJECT(object)->screen_x - 0x20 + mod_simpsons_camera_x() + (OBJECT(object)->x_speed >> 8);
+	const int y = (int16_t)OBJECT(object)->screen_y + (OBJECT(object)->y_speed >> 8);
+
+	if ((x <= C6B_LEFT && OBJECT(object)->x_speed < 0) || (x >= C6B_RIGHT && OBJECT(object)->x_speed > 0))
+		OBJECT(object)->x_speed = 0;
+	if ((y <= C6B_FRONT && OBJECT(object)->y_speed < 0) || (y >= C6B_BACK && OBJECT(object)->y_speed > 0))
+		OBJECT(object)->y_speed = 0;
+}
+
+/* his floor: the stage's where he is (its platform, 32 up) */
+static void c6b_floor(uint32_t object, bool grounded)
+{
+	const int cell = mod_simpsons_floor_under(object);
+
+	if (cell >= 0 && cell != 0xFF)
+		OBJECT(object)->floor_height = (uint8_t)(8 * cell);
+	if (grounded)
+	{
+		OBJECT(object)->height = (uint16_t)((uint16_t)OBJECT(object)->floor_height << 8);
+		OBJECT(object)->height_speed = 0;
+	}
+}
+
+static void c6b_enter(uint32_t object, goon *g)
+{
+	const unsigned life = 0xE0u + 0x10u * (players_all() - players());
+
+	memset(&g_c6b, 0, sizeof(g_c6b));
+	g_c6b.object = object;
+	g_c6b.put = true;
+	OBJECT(object)->flags = 0x81u;          /* (shown, out of the blows' reach) */
+	OBJECT(object)->health_bars = 0x40u;
+	OBJECT(object)->health = 0x10u;
+	OBJECT(object)->depth = 8u;
+	OBJECT(object)->floor_height = 0x20u;
+	OBJECT(object)->height = 0x20u << 8;
+	g->life = (uint8_t)(life < 0xFFu ? life : 0xFFu);
+	g_c6b.full = g_c6b.last_life = g->life;
+	g_c6b.shade = 5u;
+	mod_boss_reset();
+	g->front = 2u;                          /* (behind the stage's front layer, as his doors) */
+	g->target = NOBODY;
+	c6b_state(object, g, CS_WAIT, 0u, CA_WALK);
+	OBJECT(object)->routine = KABUKI;
+	c6b_log(object, "waits behind his doors");
+}
+
+/* knocked down: away from his target (or from his hitter), 3 a frame, 4 up */
+static void c6b_knock(uint32_t object, goon *g, int from_x)
+{
+	const int x = (int16_t)OBJECT(object)->screen_x;
+
+	if (g->target < NOBODY && in_play(g->target))
+		from_x = (int16_t)OBJECT(SEAT_OBJECT(g->target))->screen_x;
+	c6b_state(object, g, CS_KNOCKED, 0u, CA_KNOCKED);
+	OBJECT(object)->x_speed = (int16_t)(from_x >= x ? -0x300 : 0x300);
+	OBJECT(object)->height_speed = 0x400;
+}
+
+static void c6b_hit(uint32_t object, goon *g)
+{
+	const uint32_t attacker = 0x60000u | OBJECT(object)->attacker;
+	const bool by_player = is_seat_object(attacker);
+	const unsigned move = (OBJECT(object)->hit & 0x7Fu) % 12u;
+	const unsigned blow = g->thrown_blow ? g->thrown_blow : by_player ? player_blow(seat_of(attacker), move) : 0u;
+	const unsigned takes = blow ? blow >> 8 : 4u;
+	const int from_x = by_player ? (int16_t)OBJECT(attacker)->screen_x : (int16_t)OBJECT(object)->screen_x;
+
+	g->thrown_blow = 0u;
+	OBJECT(object)->routine = KABUKI;
+	OBJECT(object)->health_bars = 0x40u;
+	OBJECT(object)->health = 0x10u;
+	OBJECT(object)->flags &= (uint8_t)~0x0Eu;
+	OBJECT(object)->height_speed = 0;
+	g->hitter = by_player ? (uint8_t)(seat_of(attacker) + 1u) : 0u;
+	g->life = (uint8_t)(g->life > takes ? g->life - takes : 0u);
+	effect(0x6600u, 0xA8u);
+	mod_boss_effect(MOD_CHANNEL6_HIT);      /* (his flash) */
+	c6b_log(object, "is hit");
+	if (g->life == 0u)
+	{
+		c6b_knock(object, g, from_x);
+		return;
+	}
+	if ((blow & 0xFFu) != 0x13u && g_c6b.hits != 2u)
+	{
+		g_c6b.hits++;
+		c6b_state(object, g, CS_FLINCH, 0u, CA_FLINCH);
+		return;
+	}
+	g_c6b.hits = 0u;
+	if (k_c6b_jumps[players() - 1u] < roll(object))
+	{
+		c6b_knock(object, g, from_x);
+		return;
+	}
+	/* (his jump away, to the screen's other half: facing the side he leaves) */
+	c6b_state(object, g, CS_JUMP, 0u, CA_JUMP);
+	if ((int16_t)OBJECT(object)->screen_x <= 0x100)
+	{
+		OBJECT(object)->flags |= 0x40u;
+		OBJECT(object)->x_speed = 0x300;
+	}
+	else
+	{
+		OBJECT(object)->flags &= (uint8_t)~0x40u;
+		OBJECT(object)->x_speed = -0x300;
+	}
+	OBJECT(object)->height_speed = 0x900;
+	c6b_log(object, "jumps away");
+}
+
+/* his colours by his life, as the other bosses' (boss_shade_by_vitality, row 4) */
+static void c6b_shade(goon *g)
+{
+	const unsigned piece = k_c6b_pieces[players() - 1u];
+	const uint8_t over = (uint8_t)(g->life - (uint8_t)(g_c6b.full - 5u * piece));
+	unsigned level = 1u, threshold = piece;
+
+	if (g->life == 0u)
+		g_c6b.shade = 0u;
+	else if (over < 0x80u)
+	{
+		while (threshold < over && level < 5u)
+		{
+			threshold += piece;
+			level++;
+		}
+		if (level < g_c6b.shade)
+			g_c6b.shade = level;
+	}
+	mod_boss_shade(g_c6b.shade);
+}
+
+/* a frame of his walk: a charge, a swing, his guard, or on at his target */
+static void c6b_walk(uint32_t object, goon *g)
+{
+	const bool left = (OBJECT(object)->flags & 0x40u) != 0u;
+	uint32_t target;
+	int dx, dy;
+
+	if ((g->target >= NOBODY || !in_play(g->target)) && !c6b_pick_target(object, g))
+	{
+		c6b_idle(object, g);
+		return;
+	}
+	target = SEAT_OBJECT(g->target);
+	dx = across(object, target);
+	dy = in_depth(object, target);
+	if ((dx > 0) == left)                   /* (turned away from it: he turns) */
+		g_c6b.walk_time++;
+	else if (abs(dx) > 0x40)
+	{
+		if (g_c6b.walk_time >= k_c6b_charge_waits[players() - 1u])
+		{
+			const unsigned nearest = c6b_nearest(object);
+			const uint32_t at = nearest < NOBODY ? SEAT_OBJECT(nearest) : target;
+
+			g_c6b.walk_time = 0u;
+			c6b_state(object, g, CS_CHARGE, 0u, CA_SPIN);
+			c6b_strike(object);
+			g_c6b.heading = db_direction(across(object, at), in_depth(object, at));
+			db_speed(object, g_c6b.heading, 0x40);
+			g_c6b.charge_time = 0xA0u;
+			c6b_log(object, "charges");
+			return;
+		}
+		g_c6b.walk_time++;
+	}
+	else if (abs(dy) > 8)
+		g_c6b.walk_time++;
+	else if (OBJECT(target)->routine == 4u)
+	{
+		c6b_idle(object, g);
+		return;
+	}
+	else                                    /* (in reach: his swing, at once or after 32 frames) */
+	{
+		c6b_state(object, g, CS_WIND_UP, 0u, CA_WALK);
+		face(object, dx);
+		if (k_c6b_quick[players() - 1u] <= roll(object) && (uint8_t)(g_c6b.last_life - g->life) < 0x14u)
+			g->timer = 0x20u;
+		else
+			g_c6b.last_life = g->life;
+		return;
+	}
+	if (!c6b_pick_target(object, g))
+	{
+		c6b_idle(object, g);
+		return;
+	}
+	target = SEAT_OBJECT(g->target);
+	dx = across(object, target);
+	dy = in_depth(object, target);
+	play(object, g, CA_WALK);
+	db_speed(object, db_direction(dx + (dx < 0 ? 0x20 : -0x20), dy), 0x30);
+	face(object, dx);
+	c6b_keep_in(object);
+	move_object(object);
+}
+
+static void c6b(uint32_t object, goon *g)
+{
+	const uint8_t state = g->step;
+
+	c6b_shade(g);
+	if (state >= CS_WALK && state < CS_BEATEN && g->life != 0u)
+		c6b_order_throws(object);
+	if (state >= CS_WALK)
+		c6b_floor(object, state != CS_JUMP && state != CS_JUMP_FALL && state != CS_KNOCKED);
+	switch (state)
+	{
+	case CS_WAIT:           /* (until the screen has stopped at the stage's end: its tune's last part, the middle doors apart) */
+		if (mod_simpsons_camera_x() < mod_simpsons_camera_most() - 1 || !g_c6d.put)
+			break;
+		channel6_tune_next();
+		c6b_slide(1u, -1, 0x40u);
+		c6b_slide(2u, 1, 0x40u);
+		g->step = CS_OPEN;
+		c6b_log(object, "has his doors opened");
+		break;
+	case CS_OPEN:           /* (then all four) */
+		if (c6b_door_busy(1u))
+			break;
+		c6b_slide(0u, -1, 0x40u);
+		c6b_slide(1u, -1, 0x40u);
+		c6b_slide(2u, 1, 0x40u);
+		c6b_slide(3u, 1, 0x40u);
+		g->step = CS_OPEN_WIDE;
+		break;
+	case CS_OPEN_WIDE:      /* (open: he comes forward) */
+		if (c6b_door_busy(1u))
+			break;
+		OBJECT(object)->y_speed = -0x40;
+		g->step = CS_FORWARD;
+		break;
+	case CS_FORWARD:        /* (at their line: out in front of the stage's layers, his pose; the doors shut) */
+		move_object(object);
+		if ((int16_t)OBJECT(object)->screen_y > C6B_LINE)
+			break;
+		g->front = 0u;
+		c6b_slide(0u, 1, 0x40u);
+		c6b_slide(1u, 1, 0x80u);
+		c6b_slide(2u, -1, 0x80u);
+		c6b_slide(3u, -1, 0x40u);
+		c6b_state(object, g, CS_POSE, 0u, CA_POSE);
+		c6b_log(object, "comes out");
+		break;
+	case CS_POSE:
+		if (c6b_over(g))
+			c6b_state(object, g, CS_POSE_WAIT, 0x40u, -1);
+		break;
+	case CS_POSE_WAIT:
+		if (--g->timer == 0u)
+			c6b_stand(object, g);
+		break;
+	case CS_WALK:
+		c6b_walk(object, g);
+		break;
+	case CS_WIND_UP:        /* (his wait, then his swing) */
+		if (g->timer != 0u)
+		{
+			g->timer--;
+			break;
+		}
+		effect(0x6A00u, 0u);
+		c6b_state(object, g, CS_SWING, 0u, CA_SWING);
+		c6b_strike(object);
+		c6b_log(object, "swings his spear");
+		break;
+	case CS_SWING:
+		if (!c6b_over(g))
+			break;
+		OBJECT(object)->flags &= (uint8_t)~0x0Cu;
+		c6b_state(object, g, CS_RECOVER, 0x10u, CA_WALK);
+		break;
+	case CS_RECOVER:
+	case CS_CHARGE_END:
+		if (--g->timer == 0u)
+			c6b_stand(object, g);
+		break;
+	case CS_CHARGE:
+		{
+			const unsigned nearest = c6b_nearest(object);
+
+			if ((tmnt_board.frame & 0x3Fu) == 0u)
+				effect(0x7600u, 0u);
+			if (--g_c6b.charge_time == 0u || nearest >= NOBODY)
+			{
+				stand_still(object);
+				OBJECT(object)->flags &= (uint8_t)~0x0Cu;
+				g->timer = 0x20u;
+				g->step = CS_CHARGE_END;
+				break;
+			}
+			{
+				const uint32_t at = SEAT_OBJECT(nearest);
+				const unsigned toward = db_direction(across(object, at), in_depth(object, at));
+
+				if (toward != g_c6b.heading)
+					g_c6b.heading = (g_c6b.heading + (((toward - g_c6b.heading) & 0x80u) ? 0xFFu : 1u)) & 0xFFu;
+			}
+			db_speed(object, g_c6b.heading, 0x40);
+			if (((g_c6b.heading + 0x40u) & 0x80u) != 0u)
+				OBJECT(object)->flags |= 0x40u;
+			else
+				OBJECT(object)->flags &= (uint8_t)~0x40u;
+			OBJECT(object)->attack = (uint8_t)(((OBJECT(object)->flags & 0x40u) ? 0x80u : 0u) | 4u);
+			if ((g_c6b.charge_time & 0x1Fu) == 0u)  /* (his blow out again: it strikes all the while there) */
+				OBJECT(object)->flags &= (uint8_t)~8u;
+			c6b_keep_in(object);
+			move_object(object);
+		}
+		break;
+	case CS_JUMP:           /* (up; his animation over, in the air) */
+		c6b_keep_in(object);
+		if (fall(object, 0x60))
+		{
+			c6b_state(object, g, CS_JUMP_LAND, 0u, CA_GUARD);
+			break;
+		}
+		if (c6b_over(g))
+		{
+			replay(object, g, CA_AIR);
+			g->step = CS_JUMP_FALL;
+		}
+		break;
+	case CS_JUMP_FALL:
+		c6b_keep_in(object);
+		if (fall(object, 0x60))
+			c6b_state(object, g, CS_JUMP_LAND, 0u, CA_GUARD);
+		break;
+	case CS_JUMP_LAND:
+	case CS_GET_UP:
+	case CS_FLINCH:
+		if (c6b_over(g))
+			c6b_stand(object, g);
+		break;
+	case CS_IDLE:
+		if (c6b_nearest(object) < NOBODY)
+			c6b_stand(object, g);
+		break;
+	case CS_KNOCKED:        /* (down: beaten with his life at the players' mark or under it; else he lies 64 frames) */
+		c6b_keep_in(object);
+		if (!fall(object, 0x60))
+			break;
+		stand_still(object);
+		if (g->life > k_c6b_beaten[players() - 1u])
+		{
+			c6b_state(object, g, CS_LIE, 0x40u, CA_LYING);
+			break;
+		}
+		g->life = 0u;
+		c6b_state(object, g, CS_BEATEN, 0xC0u, CA_BEATEN);
+		c6b_dismiss();
+		mod_music(0u);
+		mod_music(0x9800u);             /* (his defeat's tune) */
+		if (g->hitter && g->hitter <= 4u)
+			queue_job((uint16_t)(0x400u | TABLE8(attack_hit_jobs, 3u - ((g->hitter - 1u) & 3u))));
+		else if (g->hitter)
+			add_point_to_score(SEAT_RECORD(g->hitter - 1u) + 6u);
+		c6b_log(object, "is beaten");
+		break;
+	case CS_LIE:
+		if (--g->timer == 0u)
+			c6b_state(object, g, CS_GET_UP, 0u, CA_GET_UP);
+		break;
+	case CS_BEATEN:         /* (he lies 192 frames, cries, and blinks out 192 more) */
+		if (--g->timer != 0u)
+			break;
+		effect(0x3F3Bu, 0u);
+		g->step = CS_BLINK;
+		g->timer = 0xC0u;
+		break;
+	case CS_BLINK:
+		OBJECT(object)->flags ^= 0x80u;
+		if (--g->timer != 0u)
+			break;
+		mod_music(0x9600u);
+		g_c6b.beaten = true;
+		mod_boss_reset();
+		if (getenv("TMNT_GOONS_LOG"))
+			fprintf(stderr, "frame %llu: Channel 6's boss is gone\n", (unsigned long long)tmnt_board.frame);
+		mod_simpsons_stage_won();
+		remove_object(object);
+		break;
+	}
+}
+
+/* His doors put in before the screen comes to them (shut: the two on the left the set's 07, the others its 08; 32 up,
+   on the floor's back edge), and he himself once it is 64 from the stage's end, 72 behind their line */
+static void channel6_boss_frame(void)
+{
+	if (!mod_channel6() || mod_simpsons_camera_x() < 0x100)
+	{
+		memset(&g_c6b, 0, sizeof(g_c6b));
+		memset(&g_c6d, 0, sizeof(g_c6d));
+		return;
+	}
+	if (!g_c6d.put && C6B_DOORS_X - mod_simpsons_camera_x() + 0x20 < MOD_SCREEN_RIGHT + 0x60)
+	{
+		g_c6d.put = true;
+		for (unsigned door = 0; door < 4u; door++)
+		{
+			const uint32_t object = kt_make_of(C6B_TYPE, door, 0u, C6B_DOORS_X + 0x40 * (int)door - mod_simpsons_camera_x() + 0x20,
+				C6B_LINE, 0x20u, (door < 2u ? CA_DOOR : CA_DOOR_2) - 1u);
+
+			g_c6d.object[door] = object;
+			if (object == 0u)
+			{
+				g_c6d.put = false;
+				continue;
+			}
+			goon_of(object)->front = 2u;
+			goon_of(object)->timer = 0u;
+		}
+		if (!g_c6d.put)                 /* (no room for all four: again next frame) */
+			for (unsigned door = 0; door < 4u; door++)
+				if (g_c6d.object[door] != 0u)
+				{
+					kt_gone(g_c6d.object[door], goon_of(g_c6d.object[door]));
+					g_c6d.object[door] = 0u;
+				}
+		if (g_c6d.put && getenv("TMNT_GOONS_LOG"))
+			fprintf(stderr, "frame %llu: Channel 6's boss's doors are put in\n", (unsigned long long)tmnt_board.frame);
+	}
+	if (!g_c6b.put && !g_c6b.beaten && !getenv("TMNT_NO_BOSS") && mod_simpsons_camera_x() >= mod_simpsons_camera_most() - 0x40)
+		g_c6b.put = springfield_put(C6B_TYPE, C6B_X - mod_simpsons_camera_x() + 0x20, C6B_LINE + 72, 0x20u, 0u, 0u, 0u) != 0u;
 }
 
 static void butte_music_parts(void)
@@ -18014,7 +19327,7 @@ void mod_springfield_spawns(void)
 		mod_stage_picture(0, 0);
 		memset(&g_ride, 0, sizeof(g_ride));
 		if (!getenv("TMNT_GOONS_NO_TUNE"))
-			mod_music(mod_dreamland() ? 0xA400u : mod_butte() ? 0x8600u : mod_moes() ? 0x8500u : mod_cemetery() ? 0x9600u : mod_forest() ? 0x8400u : mod_krustyland() ? 0x8200u
+			mod_music(mod_channel6() ? 0x9300u : mod_dreamland() ? 0xA400u : mod_butte() ? 0x8600u : mod_moes() ? 0x8500u : mod_cemetery() ? 0x9600u : mod_forest() ? 0x8400u : mod_krustyland() ? 0x8200u
 				: 0x8100u);    /* (each
 			                                   stage's tune: its stage_music_lists; the cemetery's first, then its ride's) */
 	}
@@ -18035,18 +19348,20 @@ void mod_springfield_spawns(void)
 	foot_arrivals();
 	if (mod_krustyland())
 		teacup_ride_frame();
-	mod_simpsons_stage_end(!getenv("TMNT_NO_BOSS") && !mod_forest());      /* (its end: when its boss is gone; the
-	                                                         forest has none) */
+	/* (its end: when its boss is gone; the forest has none) */
+	mod_simpsons_stage_end(!getenv("TMNT_NO_BOSS") && !mod_forest());
 	butte_music_parts();
 	butte_colours();
 	butte_floor();
 	dreamland_scroll();
+	channel6_frame();
 	if (mod_krustyland())
 		krusty_balloon_put();
 	cemetery_boss_frame();
 	cemetery_things_frame();
 	moes_boss_frame();
 	butte_boss_frame();
+	channel6_boss_frame();
 	/* (the boss, once the screen is at the stage's end and there is room: his tune and his entrance) */
 	if (!mod_simpsons_full() && !g_spring_boss && mod_simpsons_camera_x() >= 1359 - 8 && !getenv("TMNT_NO_BOSS")
 		&& mod_stage_chosen() == 1u)
@@ -18072,7 +19387,10 @@ void mod_music_frame(void)
 	if (scene == 7u)
 		mod_springfield_continued(1);    /* (the stage, if it goes on, goes on as it was) */
 	else if (scene == 0u)
+	{
 		mod_springfield_continued(0);    /* (a new game: its stage from its start) */
+		mod_simpsons_stage_idle();
+	}
 	if (!mod_springfield() || getenv("TMNT_GOONS_NO_TUNE"))
 		now = 0;
 	else if (scene == 7u && scene_step == 1u)
@@ -18192,7 +19510,8 @@ uint32_t mod_goon_run(uint32_t object)
 		   into its contacts, which its moves stop at) */
 		enemy_collide_with_objects(object);
 		enemy_floor_contacts(object, &right, &left, &up, &down);
-		if (mod_butte())                /* (its floor's walls alone: Springfield Butte's ledges it steps up and down) */
+		if (mod_raised_floors())        /* (its floor's walls alone: Springfield Butte's ledges, Channel 6's stages and
+		                                   platform, it steps up and down) */
 		{
 			mod_simpsons_enemy_contacts(object);
 			right = left = up = down = 0u;
@@ -18286,6 +19605,8 @@ uint32_t mod_goon_run(uint32_t object)
 			mc_hit(object, g);
 		else if (g->type == DB_TYPE)
 			db_hit(object, g);
+		else if (g->type == C6B_TYPE)
+			c6b_hit(object, g);
 		else
 			hit(object, g);
 		break;
@@ -18336,6 +19657,13 @@ uint32_t mod_goon_run(uint32_t object)
 		break;
 	case FOOTBALL:
 		football_player(object, g);
+		break;
+	case KABUKI:
+		c6b(object, g);
+		break;
+	case LEAVE:             /* (a ninja its boss's defeat dismisses: its smoke, then gone) */
+		if (g->timer == 0u || --g->timer == 0u)
+			remove_object(object);
 		break;
 	case FLY_IN:
 	case FLY:

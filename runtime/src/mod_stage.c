@@ -19,7 +19,7 @@
 
 /* the other game's stages: 0 its first, Springfield (stage.bin), 1 its second, Krustyland (stage2.bin), 2 its third's
    first part, the forest (stage3.bin), 3 its third's second, the cemetery (stage4.bin) */
-#define STAGE_FILES 7u
+#define STAGE_FILES 8u
 #define ALL_FILES (STAGE_FILES + 2u)    /* (and the two bonus stages': bonus1.bin, bonus2.bin, mod_stage_bonus) */
 static uint8_t *g_files[ALL_FILES];
 static mod_stage_view g_views[ALL_FILES];
@@ -442,7 +442,8 @@ void mod_stage_fix_clear(void)
 
 /* The stage the players chose before the game started (system/mod_select.c): 0 the turtle game's own stages, 1 the
    other game's first, Springfield's downtown, 2 its second, Krustyland, 3 its third's forest, 4 its cemetery, 5 its
-   fourth, Moe's Tavern, 6 its fifth, Springfield Butte, and 7 its sixth, Dreamland. TMNT_STAGE=1 to 7 chooses one
+   fourth, Moe's Tavern, 6 its fifth, Springfield Butte, 7 its sixth, Dreamland, and 8 its seventh, Channel 6.
+   TMNT_STAGE=1 to 8 chooses one
    from the start, for tests. Only the stages
    whose data is there can be chosen: the count, the turtles' and those loaded */
 static int g_chosen = -1;
@@ -490,6 +491,14 @@ void mod_stage_choose(unsigned stage)
 
 /* the game's side, each frame: whether the backdrop is to be shown, and where the area's back layer is, in pixels */
 static unsigned g_shake;
+static int g_black;
+
+/* nothing of the stage shown, black behind the sprites and the panels (after a bonus stage, whose stage is over:
+   until the next stage starts), or as it is: whichever stage's view is the one shown */
+void mod_stage_black(int on)
+{
+	g_black = on != 0;
+}
 
 /* the backdrop shaken up and down for some frames (as that game's screen shakes when its boss lands) */
 void mod_stage_shake(unsigned frames)
@@ -516,6 +525,7 @@ void mod_stage_camera(int on, int x, int y)
 			fprintf(stderr, "stage: wanted %d, loaded %d, the layer at %d, %d\n", on, g_files[which] != NULL, x, y);
 	}
 	view->on = (on || g_bonus) && g_files[which] != NULL;
+	view->black = g_black && !g_bonus;
 	if (view->flash > 0 && on)
 		view->flash--;
 	view->x = x;

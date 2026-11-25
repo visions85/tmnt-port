@@ -138,7 +138,8 @@ static uint32_t start(uint32_t at, unsigned what, unsigned routine)
 	OBJECT(object)->screen_x = OBJECT(at)->screen_x;        /* (until the engine works them out, the next frame) */
 	OBJECT(object)->screen_y = OBJECT(at)->screen_y;
 	OBJECT(object)->floor_height = OBJECT(at)->floor_height;
-	if (mod_butte())        /* (Springfield Butte's: the raised floor under it, an enemy knocked down there being at 0) */
+	if (mod_raised_floors())        /* (Springfield Butte's, Channel 6's: the raised floor under it, an enemy knocked
+	                                   down there being at 0) */
 	{
 		const int cell = mod_simpsons_floor_under(object);
 
@@ -711,16 +712,36 @@ static bool pellet_hits(uint32_t object, pickup *p)
 
 /* ---- a frame ---- */
 
+/* The other game's stage's backdrop shown or not, and where (runtime/src/mod_stage.c: behind the first area, where
+   the area's own back layer is): once a frame, from the joins' check (mod_pickups_frame) or, on a frame of a game
+   that has none (an area's set-up and its first frames, some 30, before the players come in), at the game's frame's
+   end (system/frame.c, run_game). Shown with a player in play, or in a game once the stage's camera has started:
+   without that a stage that followed another began over the turtle game's own first area, its layers just put, until
+   the joins' check came round again. */
+void mod_stage_view_frame(void)
+{
+	static uint64_t done = ~(uint64_t)0;
+	int x = (int)((int32_t)LAYER(LAYER_B)->x >> 8), y = (int)((int32_t)LAYER(LAYER_B)->y >> 8);
+	bool playing = false;
+
+	if (done == tmnt_board.frame)
+		return;
+	done = tmnt_board.frame;
+	for (unsigned seat = 0; seat < SEATS; seat++)
+		playing = playing || in_play(seat);
+	/* (before its camera starts, where it will: the layer is where the last stage, or the last game, left it) */
+	if (mod_springfield() && !mod_simpsons_stage_started())
+		mod_simpsons_start_place(&x, &y);
+	mod_stage_camera(mod_springfield() && (playing || (game_on != 0u && mod_simpsons_stage_started())), x, y);
+}
+
 /* once a frame (mod_choose_characters): the slingshots' shots that are due */
 void mod_pickups_frame(void)
 {
 	static uint8_t had[SEATS], given[SEATS], stage_before;
 	const char *given_weapons = getenv("TMNT_WEAPONS");     /* (for tests: a weapon a seat, 6 to 8, in hand from the start) */
 
-	/* (a trial, TMNT_STAGE=1: the other game's first stage's backdrop behind the first area, where the area's own
-	   back layer is: runtime/src/mod_stage.c) */
-	mod_stage_camera(mod_springfield() && (in_play(0u) || in_play(1u) || in_play(2u) || in_play(3u)),
-		(int)((int32_t)LAYER(LAYER_B)->x >> 8), (int)((int32_t)LAYER(LAYER_B)->y >> 8));
+	mod_stage_view_frame();
 	if (mod_pickups_block() == 0u)
 		return;
 	if (stage != stage_before)      /* (a new stage starts with empty hands, as there after a stage's story) */
