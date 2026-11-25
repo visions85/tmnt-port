@@ -82,6 +82,12 @@ void mod_set_player_character(unsigned player, unsigned character)
 /* ---- the weapon an extra character has picked up (objects/mod_pickups.c): the other game's kind of it (6 the mop,
    7 the hammer, 8 the slingshot; 0 none), and the uses it has left ---- */
 
+/* the team-ups' block: its address after the players' blows' (mod/tools/build_simpsons.py, team_block); 0 without */
+uint32_t mod_team_block(void)
+{
+	return mod_characters_available() ? read32(PROFILES + 4u + 8u * 8u + 8u + 4u * MOD_GOON_TYPES) : 0u;
+}
+
 uint32_t mod_pickups_block(void)
 {
 	return mod_characters_available() ? read32(PROFILES + 4u + 8u * 8u + 4u) : 0u;

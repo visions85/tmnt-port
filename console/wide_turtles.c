@@ -90,6 +90,7 @@ void turtle_run_all(void)
 		LAYER(WORKING_LAYER)->y_speed = (uint16_t)no_scroll;
 	}
 	mod_simpsons_camera_before();   /* MOD: the other game's stage's camera: where the players are before they move */
+	mod_team_frame();               /* MOD: the other game's team-ups: who stands still, who touches whom */
 	/* (MOD: the eight seats: players 5 to 8's in the second bank, their inputs there too, then the four's, last, so
 	   that the game's places are left as it leaves them) */
 	for (uint32_t bank = SEAT_BANK; bank != SEAT_BANK * 2u; bank = bank == SEAT_BANK ? 0u : SEAT_BANK * 2u)
@@ -101,8 +102,11 @@ void turtle_run_all(void)
 	{
 		if ((OBJECT(object)->flags & 1u) != 0u)
 		{
-			turtle_control(object, inputs, presses);
-			turtle_move(object, inputs);
+			if (!mod_team_turtle(object, inputs, presses))  /* MOD: a pair teamed up moves as one */
+			{
+				turtle_control(object, inputs, presses);
+				turtle_move(object, inputs);
+			}
 			if (TURTLE_KIND(object) == 3u && (((uint32_t)OBJECT(object)->routine << 8u) | OBJECT(object)->state) == 0x307u)
 				OBJECT(object)->contacts |= 0x80u;
 			if (stage != 8u || scroll_mode >= 0)

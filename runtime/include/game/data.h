@@ -348,6 +348,13 @@ unsigned mod_weapon_used(uint32_t player);
 unsigned mod_weapon_uses(uint32_t player);
 void mod_show_next(uint32_t player, uint32_t animation);
 void mod_stumble(unsigned player);
+/* the other game's team-ups (src/system/mod_team.c): its animations' block (mod/tools/build_simpsons.py, team_block),
+   each frame's pairing, a teamed player's frame in place of the turtle game's control and move, a pair's blow there */
+uint32_t mod_team_block(void);
+void mod_team_frame(void);
+bool mod_team_turtle(uint32_t object, uint32_t inputs, uint32_t presses);
+unsigned mod_team_blow(uint32_t object);
+bool mod_team_on(unsigned seat);
 void mod_voice_skip(unsigned player);
 /* their voices (runtime/src/mod_sound.c): MOD_VOICES a character */
 enum { MOD_VOICE_ATTACK, MOD_VOICE_HURT, MOD_VOICE_DEFEATED, MOD_VOICE_SCREAM, MOD_VOICE_STUNNED, MOD_VOICE_EATING,

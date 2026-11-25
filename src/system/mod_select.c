@@ -524,10 +524,20 @@ uint32_t mod_picture_turtle(uint32_t seat, uint32_t turtle)
 /* A portrait's sprite list into the sprites from 'first' (PORTRAIT_SLOTS of them, the rest off): 'x' the left of
    the 64 by 128 rectangle it stands in and 'y' its top, as the sprite chip has them; 'row' its palette row, or
    under 0 the list's own */
+/* a sprite off, with its priority: its cell a blank one too (the game may show the slot again as it is: what it had
+   would show) */
+static void sprite_off(unsigned slot, unsigned priority)
+{
+	io_write8(SPRITE_RAM + 8u * slot, (uint8_t)(priority & 0x7Fu));
+	io_write8(SPRITE_RAM + 8u * slot + 1u, 0u);
+	io_write8(SPRITE_RAM + 8u * slot + 2u, 0u);
+	io_write8(SPRITE_RAM + 8u * slot + 3u, 0u);
+}
+
 static void write_portrait(unsigned first, uint32_t list, unsigned count, uint32_t x, uint32_t y, int row)
 {
 	for (unsigned slot = first; slot < first + PORTRAIT_SLOTS; slot++)
-		io_write8(SPRITE_RAM + 8u * slot, (0x4Fu - slot) & 0x7Fu);    /* off, its priority as hide_all_sprites gives it */
+		sprite_off(slot, 0x4Fu - slot);         /* off, its priority as hide_all_sprites gives it */
 	if (list == 0u)
 		return;
 	if (count > PORTRAIT_SLOTS)
@@ -641,8 +651,8 @@ static void eight_pictures(void)
 		write_portrait(first, 0u, 0u, 0u, 0u, -1);      /* (off) */
 		if (PLAYER(SEAT_RECORD(seat))->lives == 0u)    /* (as the game's: the pictures of those with lives) */
 		{
-			io_write8(SPRITE_RAM + 8u * slot, (uint8_t)(2u * seat));
-			io_write8(SPRITE_RAM + 8u * (slot + 1u), (uint8_t)(2u * seat + 1u));
+			sprite_off(slot, 2u * seat);
+			sprite_off(slot + 1u, 2u * seat + 1u);
 			continue;
 		}
 		if (list == 0u)
@@ -656,8 +666,8 @@ static void eight_pictures(void)
 					8u | (1u + half));
 			continue;
 		}
-		io_write8(SPRITE_RAM + 8u * slot, (uint8_t)(2u * seat));       /* (the turtle's picture off) */
-		io_write8(SPRITE_RAM + 8u * (slot + 1u), (uint8_t)(2u * seat + 1u));
+		sprite_off(slot, 2u * seat);           /* (the turtle's picture off) */
+		sprite_off(slot + 1u, 2u * seat + 1u);
 		if (count > PORTRAIT_SLOTS)
 			count = PORTRAIT_SLOTS;
 		for (unsigned index = 0; index < count; index++)
@@ -697,8 +707,8 @@ static void half_picture(unsigned place, unsigned character, bool on, int middle
 	const uint32_t list = character >= 4u && on ? mod_portrait(character, &count) : 0u;
 
 	write_portrait(first, 0u, 0u, 0u, 0u, -1);      /* (off) */
-	io_write8(SPRITE_RAM + 8u * slot, (uint8_t)(2u * place));
-	io_write8(SPRITE_RAM + 8u * (slot + 1u), (uint8_t)(2u * place + 1u));
+	sprite_off(slot, 2u * place);
+	sprite_off(slot + 1u, 2u * place + 1u);
 	if (!on)
 		return;
 	if (character < 4u)
@@ -786,8 +796,8 @@ static void eight_pictures_off(unsigned from_seat)
 {
 	for (unsigned seat = from_seat; seat < SEATS; seat++)
 	{
-		io_write8(SPRITE_RAM + 8u * picture_slot(seat), (uint8_t)(2u * seat));
-		io_write8(SPRITE_RAM + 8u * (picture_slot(seat) + 1u), (uint8_t)(2u * seat + 1u));
+		sprite_off(picture_slot(seat), 2u * seat);
+		sprite_off(picture_slot(seat) + 1u, 2u * seat + 1u);
 		write_portrait(PORTRAIT_SLOT + PORTRAIT_SLOTS * seat, 0u, 0u, 0u, 0u, -1);
 	}
 }

@@ -2965,6 +2965,13 @@ static unsigned player_blow(unsigned seat, unsigned move)
 uint32_t mod_player_damage(uint32_t player, uint32_t enemy, uint32_t damage)
 {
 	unsigned takes;
+	const unsigned team = mod_team_blow(player);    /* (a pair teamed up's blow: that game's, src/system/mod_team.c) */
+
+	if (team && enemy >= OBJECT_ADDRESS(0) && (OBJECT(enemy)->kind & 0x7Fu) == GOON_KIND)
+	{
+		goon_of(enemy)->thrown_blow = team;
+		return (damage & 0xFF00u) | ((team >> 8) / 2u ? (team >> 8) / 2u : 1u);
+	}
 
 	if (!mod_springfield() || enemy < OBJECT_ADDRESS(0) || !is_seat_object(player))
 		return damage;
