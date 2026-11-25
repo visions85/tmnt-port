@@ -2956,7 +2956,7 @@ bool mod_simpsons_controls_cut(void);
 unsigned mod_closing_stick(unsigned seat);     /* MOD: objects/mod_goon.c, a closing scene steering a player */
 void mod_simpsons_players_stop(void);
 void mod_simpsons_players_go(void);
-unsigned mod_closing_presses(unsigned seat);
+void mod_team_balloon(unsigned leader, unsigned speaker, int hint);   /* (objects/mod_goon.c: a team-up's speech balloon) */
 bool mod_simpsons_players_idle(void);
 void mod_simpsons_stage_end(bool has_boss);
 void mod_springfield_clear_enemies(void);

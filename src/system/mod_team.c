@@ -247,6 +247,14 @@ static void form(unsigned first, unsigned second)
 	g_team[leader].life = (uint16_t)(OBJECT(object)->health_bars << 8 | OBJECT(object)->health);
 	show(leader, A_READY + k_pairs[record].move);
 	mod_sound_command(k_pairs[record].line);
+	{
+		/* (its speech balloon over the pair, the line of the one who says it, that game's pair_balloon_players:
+		   Homer's with Marge, Marge's with a kid, Bart's with Homer or Lisa, Lisa's with Homer; on that game's first
+		   stage, for Marge and Homer or Bart and Lisa, its hint instead, which takes its place there) */
+		static const uint8_t k_speaker[6] = { 1u, 2u, 0u, 0u, 2u, 3u };
+
+		mod_team_balloon(leader, k_speaker[record], k_pairs[record].move < 2u && mod_stage_chosen() == 1u);
+	}
 	if (logging())
 		fprintf(stderr, "team frame %llu: players %u and %u team up (move %u, player %u leads)\n",
 			(unsigned long long)tmnt_board.frame, first, second, k_pairs[record].move, leader);

@@ -85,7 +85,7 @@ uint32_t mod_seat_marker(unsigned seat);    /* (players 5 to 8's markers' animat
 uint32_t mod_profile_count(void);
 uint32_t mod_profile(uint32_t number, uint32_t what);
 uint32_t mod_profile_forced(uint32_t number);
-#define MOD_GOON_TYPES 109u      /* (the types of the other game's enemies: mod_goon_block_of) */
+#define MOD_GOON_TYPES 111u      /* (the types of the other game's enemies: mod_goon_block_of) */
 uint32_t mod_goon_block(void);
 uint32_t mod_goon_block_of(unsigned type);      /* (0 the goon, 1 the goon with a hat, 2 an umbrella, 3 a shovel, 4 bombs, 5 to 8 the fat goons, 9 the zombie,
                                                    10 the lumberjack, 11 the gorilla, 12 the rabbit, 13 to 15 the ninjas, 16 the zombie that
@@ -322,7 +322,7 @@ enum { MOD_FOOTBALL_HIT };      /* (Moe's Tavern's boss's: mod/tools/build_stage
 enum { MOD_BUTTE_HIT, MOD_BUTTE_WATER, MOD_BUTTE_FALLS_A, MOD_BUTTE_FALLS_B, MOD_BUTTE_BANK_A, MOD_BUTTE_BANK_B };
 	/* (Springfield Butte's: BUTTE_EFFECTS, then its end scene's: its falls' and its lake's bank's water) */
 enum { MOD_DREAM_BANK_A, MOD_DREAM_BANK_B };    /* (Dreamland's: its closing scene's water, effects 12 and 13) */
-enum { MOD_PLANT_LIGHTS_A, MOD_PLANT_LIGHTS_B, MOD_PLANT_HIT, MOD_PLANT_END, MOD_PLANT_SKY, MOD_PLANT_STARS };  /* (the power plant's: its backdrop's lights, 3D and 3E) */
+enum { MOD_PLANT_LIGHTS_A, MOD_PLANT_LIGHTS_B, MOD_PLANT_HIT, MOD_PLANT_END, MOD_PLANT_SKY, MOD_PLANT_STARS, MOD_PLANT_LOGO };  /* (the power plant's: its backdrop's lights, 3D and 3E) */
 enum { MOD_CHANNEL6_LIGHTS, MOD_CHANNEL6_HIT };  /* (Channel 6's: its studio's lights, 29, its boss's flash, 28) */
 void mod_stage_whiten(int steps);
 int mod_stage_bonus(int which);

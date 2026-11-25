@@ -4020,8 +4020,8 @@ static bool animal(unsigned type)
 {
 	return (type >= 37u && type <= 44u) || (type >= 46u && type <= 49u) || type == 53u || type == 54u || type == 62u
 		|| (type >= 65u && type <= 67u) || (type >= 69u && type <= 72u) || type == 74u || (type >= 78u && type <= 84u)
-		|| type == 95u || type == 96u || type == 108u;
-	/* (108 Smithers's bomb to throw back; 40 the bluebird, 41 the rabbit that stands about, 42 to 44, 46 to 48, 53 and 54 things, 49 the car's top, 62 a
+		|| type == 95u || type == 96u || type == 108u || type == 109u;
+	/* (108 Smithers's bomb to throw back, 109 Channel 6's moon set's prop; 40 the bluebird, 41 the rabbit that stands about, 42 to 44, 46 to 48, 53 and 54 things, 49 the car's top, 62 a
 	   cemetery barrel's body, 65 to 67 Moe's Tavern's things, 69 to 72 and 74 Springfield Butte's, 78 to 84 Dreamland's
 	   letters, 95 and 96 Channel 6's telephone and throwing star) */
 }
@@ -4035,7 +4035,8 @@ static bool obstacle(unsigned type)
 	return (type >= 42u && type <= 44u) || (type >= 46u && type <= 48u) || type == 53u || type == 54u
 		|| (type >= 65u && type <= 67u) || (type >= 69u && type <= 72u) || type == 74u || (type >= 78u && type <= 84u)
 		|| type == 95u || type == 96u   /* (Channel 6's telephone and throwing star) */
-		|| type == 108u;                /* (the power plant's: Smithers's bomb to throw back at him) */
+		|| type == 108u                 /* (the power plant's: Smithers's bomb to throw back at him) */
+		|| type == 109u;                /* (Channel 6's moon set's prop) */
 }
 
 static unsigned obstacle_look(unsigned type)
@@ -5259,6 +5260,8 @@ static void sm_hit(uint32_t object, goon *g);
 static void smithers(uint32_t object, goon *g);
 static void sm_thing_run(uint32_t object, goon *t);
 static void smithers_frame(void);
+#define TB_TYPE 110u                    /* (the team-ups' speech balloons) */
+static void tb_run(uint32_t object, goon *t);
 #define BR_TYPE 101u                    /* (its second boss, Mr. Burns' robot: a type each of its five sets, and Mr. Burns') */
 static void br_enter(uint32_t object, goon *g);
 static void br_hit(uint32_t object, goon *g);
@@ -9929,6 +9932,11 @@ static void run_krusty_thing(uint32_t object, goon *t)
 	if (t->type == SM_TYPE)         /* (one of Smithers's bombs, or his balloon: his section) */
 	{
 		sm_thing_run(object, t);
+		return;
+	}
+	if (t->type == TB_TYPE)         /* (a team-up's speech balloon) */
+	{
+		tb_run(object, t);
 		return;
 	}
 	if (t->type >= BR_TYPE && t->type <= BR_TYPE + 5u)      /* (one of Mr. Burns' robot's things: its section) */
@@ -18609,7 +18617,7 @@ static void butte_colours(void)
    there, once the robots are beaten and nobody is about (its list's cleared_wave event, here a lock of none: the screen
    at 3A0 or past it), the stage's tune again, and two goons come in, one that keeps away from the right and a goon
    from the left, of one life each, 48 nearer than the event (its children 3 and 4). */
-static struct { bool robots, cleared; unsigned part; } g_c6;
+static struct { bool robots, cleared, props; unsigned part; } g_c6;
 
 /* its tune's parts (that game's stage_music_lists, its scene 9's): the stage's, the robot's, the stage's again, its
    second half's, its boss's */
@@ -18639,6 +18647,51 @@ static void channel6_robot(void)
 		fprintf(stderr, "frame %llu: Channel 6's robot brings its tune\n", (unsigned long long)tmnt_board.frame);
 }
 
+/* ---- the team-ups' speech balloons ----
+
+   When two of the other game's characters team up (src/system/mod_team.c) that game shows a balloon over the pair,
+   the line of the one who says it, 80 frames (its speech_balloons_2, the set B1's 10 to 13), 128 over the pair's feet;
+   on its first stage, for Marge and Homer or Bart and Lisa, the hint how to use the pair instead (B1's 00), blinking
+   48 frames on and 16 off, 256 frames. It goes with the pair's leader, whose object is the pair's. */
+static struct { uint32_t object; uint16_t left; bool hint; } g_tb[SEATS];
+
+void mod_team_balloon(unsigned leader, unsigned speaker, int hint)
+{
+	const uint32_t player = SEAT_OBJECT(leader & 7u);
+
+	leader &= 7u;
+	if (g_tb[leader].object != 0u && (OBJECT(g_tb[leader].object)->kind & 0x7Fu) == GOON_KIND
+		&& goon_of(g_tb[leader].object)->hat == KT_HAT && goon_of(g_tb[leader].object)->type == TB_TYPE)
+		kt_gone(g_tb[leader].object, goon_of(g_tb[leader].object));
+	g_tb[leader].object = kt_make_of(TB_TYPE, 0u, leader, (int16_t)OBJECT(player)->screen_x, (int16_t)OBJECT(player)->screen_y - 1,
+		OBJECT(player)->height_whole + 0x50u, hint ? 0u : 1u + (speaker & 3u));
+	g_tb[leader].left = hint ? 0x100u : 0x50u;
+	g_tb[leader].hint = hint != 0;
+	if (g_tb[leader].object)
+		goon_of(g_tb[leader].object)->timer = 0u;
+}
+
+static void tb_run(uint32_t object, goon *t)
+{
+	const unsigned leader = t->bob & 7u;
+	const uint32_t player = SEAT_OBJECT(leader);
+
+	if (g_tb[leader].object != object || g_tb[leader].left == 0u || --g_tb[leader].left == 0u || !in_play(leader))
+	{
+		if (g_tb[leader].object == object)
+			g_tb[leader].object = 0u;
+		kt_gone(object, t);
+		return;
+	}
+	OBJECT(object)->x += (uint32_t)(((int16_t)OBJECT(player)->screen_x - (int16_t)OBJECT(object)->screen_x) * 256);
+	OBJECT(object)->y += (uint32_t)(((int16_t)OBJECT(player)->screen_y - 1 - (int16_t)OBJECT(object)->screen_y) * 256);
+	OBJECT(object)->height = (uint16_t)((OBJECT(player)->height_whole + 0x50u) << 8);
+	if (g_tb[leader].hint)
+		OBJECT(object)->flags = (uint8_t)((OBJECT(object)->flags & ~0x80u) | ((0x100u - g_tb[leader].left) % 0x40u < 0x30u ? 0x80u : 0u));
+}
+
+#define C6_PROP_TYPE 109u
+static int c7_depth(int y);
 static void channel6_frame(void)
 {
 	static bool second;
@@ -18655,6 +18708,15 @@ static void channel6_frame(void)
 	{
 		second = false;
 		memset(&g_c6, 0, sizeof(g_c6));
+	}
+	/* (its moon set's props, that game's bouncing_prop, its list's stage event's children: one, or two with three
+	   players or more, things to pick up and throw at the robots, 96 and 32 left of the screen's middle there) */
+	if (g_c6.robots && !g_c6.props && mod_simpsons_camera_x() >= 0x3A0)
+	{
+		g_c6.props = true;
+		springfield_put(C6_PROP_TYPE, 0xA0 + 0x20, c7_depth(0xC0), 0u, 0u, 0u, 0u);
+		if (players() >= 3u)
+			springfield_put(C6_PROP_TYPE, 0xE0 + 0x20, c7_depth(0xC0), 0u, 0u, 0u, 0u);
 	}
 	if (g_c6.robots && !g_c6.cleared && mod_simpsons_camera_x() >= 0x3A0 && springfield_enemies() == 0u)
 	{
@@ -19119,6 +19181,12 @@ static void c6b(uint32_t object, goon *g)
 		c6b_order_throws(object);
 	if (state >= CS_WALK)
 		c6b_floor(object, state != CS_JUMP && state != CS_JUMP_FALL && state != CS_KNOCKED);
+		/* (in his jump away the shadow that game leaves on the floor under him, its sprites' in-air one: here the
+		   turtle game's own, which an object in the air has; his knocks have none there either) */
+		if (state == CS_JUMP || state == CS_JUMP_FALL)
+			OBJECT(object)->contacts |= 0x80u;
+		else
+			OBJECT(object)->contacts &= 0x7Fu;
 	switch (state)
 	{
 	case CS_WAIT:           /* (until the screen has stopped at the stage's end: its tune's last part, the middle doors apart) */
@@ -22128,9 +22196,9 @@ static void pe_maggie(void)
 	g_pe.maggie_wait = k_wait[g_pe.maggie_step % 4u];
 }
 
-/* A player whose character is a turtle stays a turtle in the family's glad poses: it jumps for joy where it stands,
-   every 48 frames (the turtle game has no cheer for its players: its turtle_cheer_animation is a far-off figure of
-   one scene's), and they shout "Cowabunga" (the turtle game's coin's sound's sample, once: its sound command
+/* A player whose character is a turtle stays a turtle in the family's glad poses: it hops for joy where it stands,
+   16 up, every 48 frames (the turtle game has no cheer for its players: its turtle_cheer_animation is a far-off
+   figure of one scene's), and they shout "Cowabunga" (the turtle game's coin's sound's sample, once: its sound command
    8D, the second of the two the coin's 86 plays) */
 static bool pe_turtle(unsigned seat)
 {
@@ -22143,15 +22211,16 @@ static void pe_turtles_cheer(bool shout)
 
 	for (unsigned seat = 0; seat < SEATS; seat++)
 		if (in_play(seat) && pe_turtle(seat))
+		{
+			const uint32_t player = SEAT_OBJECT(seat);
+			const unsigned t = (unsigned)((tmnt_board.frame + 12u * seat) % 48u);
+
 			any = true;
+			OBJECT(player)->height = (uint16_t)(((uint16_t)OBJECT(player)->floor_height << 8)
+				+ (t < 20u ? (16u * 4u * t * (20u - t) / 400u) << 8 : 0u));
+		}
 	if (any && shout)
 		queue_sound(0x8Du);
-}
-
-/* (... its jump: the press the stage engine gives it while the players' controls are cut, src/system/mod_simpsons_stage.c) */
-unsigned mod_closing_presses(unsigned seat)
-{
-	return mod_power_plant() && g_pe.turtles_stay && in_play(seat) && pe_turtle(seat) && (tmnt_board.frame + 12u * seat) % 48u == 0u ? 0x10u : 0u;
 }
 
 static void pe_hide_players(void)
@@ -22292,7 +22361,7 @@ static void pe_reunion(void)
    times; the family's gesture at 560, 1371 and 1942; at 2912 one of them tosses a thing up (2991, its sound 0101),
    which rises, comes down past them growing and is gone at 3327; from 3052 the family drifts up and shrinks; THANK
    YOU FOR PLAYING at 3059; from 3327 the picture is dimmed; over at 3712. Attack or jump ends it from its 193rd
-   frame. Its maker's logo after the last page is there; its flash is not. */
+   frame. Its maker's logo comes after the last page, with its flash (its palette effect 48) at 3583. */
 static void pe_texts_clear(void)
 {
 	for (unsigned row = 6u; row <= 0x10u; row++)
@@ -22402,6 +22471,8 @@ static void pe_roll(void)
 		if (g_pe.piece[0].on)
 			goon_of(g_pe.piece[0].object)->zoom = (uint8_t)g_pe.family_zoom;
 	}
+	if (i == 0xDFFu)                                /* (the logo's flash) */
+		mod_boss_effect(MOD_PLANT_LOGO);
 	if (i >= 0xCFFu)                                /* (the picture dimmed) */
 		mod_stage_fade((int)(i - 0xCFFu < 0x40u ? (i - 0xCFFu) / 0x10u : 4u));
 	if (i >= 0xE7Fu)
