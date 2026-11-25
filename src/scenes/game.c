@@ -757,9 +757,9 @@ void area_exit_next_area(void)
 	if (mod_springfield())          /* MOD: after the other game's first stage its second (when its data is there), and
 	                                   after that the turtle game's own from its first area */
 	{
-		/* (Springfield, Krustyland, the forest, the cemetery, Moe's Tavern, Springfield Butte, Dreamland, Channel 6, then
-		   the turtle game's: as far as their data is there) */
-		mod_stage_choose(mod_stage_chosen() >= 1u && mod_stage_chosen() < 8u && mod_stage_count() > mod_stage_chosen() + 1u
+		/* (Springfield, Krustyland, the forest, the cemetery, Moe's Tavern, Springfield Butte, Dreamland, Channel 6, the
+		   power plant, then the turtle game's: as far as their data is there) */
+		mod_stage_choose(mod_stage_chosen() >= 1u && mod_stage_chosen() < 9u && mod_stage_count() > mod_stage_chosen() + 1u
 			? mod_stage_chosen() + 1u : 0u);
 		mod_simpsons_stage_idle();      /* (the stage engine at rest until the next one starts) */
 		mod_music(0u);

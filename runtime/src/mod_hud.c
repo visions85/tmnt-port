@@ -68,7 +68,12 @@ void mod_hud_load(const char *folder)
 		at += 2 + 3 * MOD_HUD_COLOUR_ROWS * at[0];
 	}
 	if (at + 4 + 2 * 96 <= g_file + size && memcmp(at, "FNT1", 4) == 0)   /* (its font, when there) */
+	{
 		g_hud.font = at + 4;
+		at += 4 + 2 * 96;
+		if (at + 4 + 8 * 96 <= g_file + size && memcmp(at, "FNT2", 4) == 0)   /* (... and its big one) */
+			g_hud.big_font = at + 4;
+	}
 	return;
 bad:
 	if (file)
@@ -89,7 +94,7 @@ void mod_text_line(unsigned row, unsigned column, const char *text, unsigned col
 		return;
 	snprintf(g_text[row].text, sizeof(g_text[row].text), "%s", text ? text : "");
 	g_text[row].column = column;
-	g_text[row].colour = colour & 3u;
+	g_text[row].colour = colour & (3u | MOD_TEXT_STAGE | MOD_TEXT_BIG);
 }
 
 const char *mod_text_of(unsigned row, unsigned *column, unsigned *colour)

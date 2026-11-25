@@ -2856,6 +2856,10 @@ void mod_choose_characters(void);    /* MOD: system/mod_select.c */
 /* MOD: the screen's edges as the objects' screen_x has them (the board's 320 from 0x60 to 0x1A0), past WIDE's sides
    in the console version (runtime/src/mod_stage.c, mod_wide_left/right: 0 in TMNT Arcade) */
 #define MOD_SCREEN_LEFT     (0x60 - mod_wide_left())
+/* MOD: the colour byte of a sprite of a frame's list. Its bits 5 and 6 are two more bits of the code, the extra bank's
+   cells (runtime/src/video.c), in the mod's own lists alone (those at MOD_DATA): the turtle game's lists', which its
+   board does not read, are left out, so that none of them shows a cell of the extra bank's */
+#define MOD_SPRITE_COLOUR(sprite) ((uint8_t)((sprite) >= MOD_DATA ? SPRITE(sprite)->colour : SPRITE(sprite)->colour & 0x9Fu))
 #define MOD_SCREEN_RIGHT    (0x1A0 + mod_wide_right())
 int mod_simpsons_ride(void);    /* MOD: system/mod_simpsons_stage.c, the cemetery's ride */
 bool mod_simpsons_riding(void);
@@ -2951,6 +2955,7 @@ bool mod_simpsons_stage_done(void);
 bool mod_simpsons_controls_cut(void);
 unsigned mod_closing_stick(unsigned seat);     /* MOD: objects/mod_goon.c, a closing scene steering a player */
 void mod_simpsons_players_stop(void);
+void mod_simpsons_players_go(void);
 bool mod_simpsons_players_idle(void);
 void mod_simpsons_stage_end(bool has_boss);
 void mod_springfield_clear_enemies(void);

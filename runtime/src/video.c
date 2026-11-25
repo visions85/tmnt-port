@@ -1186,20 +1186,45 @@ static void draw_hud_seat(const mod_hud_data *hud, unsigned seat)
 
 /* MOD: lines of text in the other game's font over the fixed layer (runtime/src/mod_hud.c, mod_text_line: its stages'
    titles), each character a tile of its font in the panels' colours, where the fixed layer's cell would be */
-static void draw_text_lines(const mod_hud_data *hud)
+static void draw_text_lines(const mod_hud_data *hud, bool scene)
 {
 	for (unsigned row = 0; hud && hud->font && row < MOD_TEXT_ROWS; row++)
 	{
 		unsigned column = 0, colour = 0;
 		const char *text = mod_text_of(row, &column, &colour);
 
+		if (scene && !(colour & MOD_TEXT_STAGE))        /* (over a scene's picture only its own: the ending's staff roll) */
+			continue;
 		for (int at = 0; text && text[at]; at++)
 		{
 			const int character = (unsigned char)text[at];
-			const int x = ((int)column + at) * 8 - 96 + g_band_dx, y = (int)row * 8;
+			const bool big = (colour & MOD_TEXT_BIG) != 0u && hud->big_font;
+			const int base = (colour & MOD_TEXT_STAGE) ? STAGE_PEN + 16 * (MOD_STAGE_ROWS - 1) : HUD_PEN + 16 * (int)(colour & 3u);
+			const int x = ((int)column + (big ? 2 * at : at)) * 8 - 96 + g_band_dx, y = (int)row * 8;
 			unsigned tile;
 
 			if (character < 0x20 || character >= 0x80)
+				continue;
+			for (int part = 0; big && part < 4; part++)     /* (its big font: four tiles) */
+			{
+				const uint8_t *entry = hud->big_font + 8 * (character - 0x20) + 2 * part;
+				const int px = x + 8 * (part & 1), py = y + 8 * (part >> 1);
+
+				tile = (unsigned)entry[0] << 8 | entry[1];
+				if (tile == 0xFFFFu || (int)tile >= hud->tiles)
+					continue;
+				for (int dy = 0; dy < 8; dy++)
+				{
+					const uint8_t *pens = hud->cells + 64 * tile + 8 * dy;
+
+					if (py + dy < CLIP_TOP || py + dy > CLIP_BOTTOM)
+						continue;
+					for (int dx = 0; dx < 8; dx++)
+						if (pens[dx] && px + dx >= CLIP_LEFT - g_left && px + dx <= CLIP_RIGHT + g_right)
+							g_bitmap[(py + dy) * BITMAP_WIDTH + BITMAP_LEFT + px + dx] = (uint16_t)(base + (pens[dx] & 15));
+				}
+			}
+			if (big)
 				continue;
 			tile = (unsigned)hud->font[2 * (character - 0x20)] << 8 | hud->font[2 * (character - 0x20) + 1];
 			if (tile == 0xFFFFu || (int)tile >= hud->tiles)
@@ -1212,7 +1237,7 @@ static void draw_text_lines(const mod_hud_data *hud)
 					continue;
 				for (int dx = 0; dx < 8; dx++)
 					if (pens[dx] && x + dx >= CLIP_LEFT - g_left && x + dx <= CLIP_RIGHT + g_right)
-						g_bitmap[(y + dy) * BITMAP_WIDTH + BITMAP_LEFT + x + dx] = (uint16_t)(HUD_PEN + 16 * colour + (pens[dx] & 15));
+						g_bitmap[(y + dy) * BITMAP_WIDTH + BITMAP_LEFT + x + dx] = (uint16_t)(base + (pens[dx] & 15));
 			}
 		}
 	}
@@ -1496,8 +1521,7 @@ void tmnt_video_vblank_start(tmnt_frame *frame)
 			draw_compact_seat(mod_hud(), seat);
 		if (mod_ranking_labels())
 			draw_ranking_labels(mod_ranking_labels());    /* MOD */
-		if (!scene)
-			draw_text_lines(mod_hud());     /* MOD */
+		draw_text_lines(mod_hud(), scene);      /* MOD */
 		/* MOD: where a player's box shows its turtle's head (4 by 2 tiles of the fixed layer, from MOD_HEAD_TILE
 		   and the row under it), an extra character's icon in its place (take_tile leaves the head's tiles out) */
 		for (int seat = 0; seat < 4; seat++)

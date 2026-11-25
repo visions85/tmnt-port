@@ -349,6 +349,13 @@ static void players_push(int32_t *push_x, int32_t *push_y)
 
 		if (!in_play(seat))
 			continue;
+		/* (a player put somewhere else this frame, as one back with a new life is, has not walked there: no push of
+		   its. The layer's speed, which the players and the objects' places follow, is 16 bits signed in 256ths: a
+		   push of 128 or more across left them 256 off the backdrop for good) */
+		if (moved_x > 0x1000 || moved_x < -0x1000)
+			moved_x = 0;
+		if (moved_y > 0x1000 || moved_y < -0x1000)
+			moved_y = 0;
 		walking_push(seat, &moved_x, &moved_y);
 		if (moved_x > 0 && x > right_line)
 		{
@@ -936,6 +943,12 @@ bool mod_simpsons_controls_cut(void)
 void mod_simpsons_players_stop(void)
 {
 	g_end.stop = true;
+}
+
+/* (... and theirs again: the power plant's scene between its bosses is over) */
+void mod_simpsons_players_go(void)
+{
+	g_end.stop = false;
 }
 
 bool mod_simpsons_players_idle(void)

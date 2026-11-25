@@ -856,8 +856,8 @@ uint32_t draw_sprites(uint32_t object)
 						if ((flips & 0x40u) != 0u)
 							bottom |= 0x200u;
 						colour = OBJECT(object)->colour;
-						colour = (int8_t)colour < 0 || SPRITE(sprite)->colour == 0xFu ? SPRITE(sprite)->colour
-							: (uint8_t)((colour & 0x9Fu) | (SPRITE(sprite)->colour & 0xF0u));    /* (MOD: bits 5 and 6, the
+						colour = (int8_t)colour < 0 || SPRITE(sprite)->colour == 0xFu ? MOD_SPRITE_COLOUR(sprite)
+							: (uint8_t)((colour & 0x9Fu) | (MOD_SPRITE_COLOUR(sprite) & 0xF0u));    /* (MOD: bits 5 and 6, the
 							                                                             extra bank, the frame's own, never the object's) */
 						if (!piece_bank_lent(object, colour) || mostly_on_board(left, SPRITE_SIZE(size)->width))
 						{
@@ -887,7 +887,7 @@ uint32_t draw_sprites(uint32_t object)
 				shadow_y &= 0x1FFu;
 				if ((SPRITE(sprite)->flips & 0x40u) != 0u)
 					shadow_y |= 0x200u;
-				if (write_sprite(&sprite_place, SPRITE(sprite)->size_code, SPRITE(sprite)->code, SPRITE(sprite)->colour,
+				if (write_sprite(&sprite_place, SPRITE(sprite)->size_code, SPRITE(sprite)->code, MOD_SPRITE_COLOUR(sprite),
 					sprite_x, shadow_y))
 					mod_sprite_wide((sprite_place - SPRITE_RAM) / 8u - 1u, 0u, 0u, 0u, 0);    /* (MOD: none of a sprite
 					                                                                              before it) */

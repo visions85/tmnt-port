@@ -19,7 +19,7 @@
 
 /* the other game's stages: 0 its first, Springfield (stage.bin), 1 its second, Krustyland (stage2.bin), 2 its third's
    first part, the forest (stage3.bin), 3 its third's second, the cemetery (stage4.bin) */
-#define STAGE_FILES 8u
+#define STAGE_FILES 9u
 #define ALL_FILES (STAGE_FILES + 2u)    /* (and the two bonus stages': bonus1.bin, bonus2.bin, mod_stage_bonus) */
 static uint8_t *g_files[ALL_FILES];
 static mod_stage_view g_views[ALL_FILES];
@@ -32,7 +32,7 @@ static unsigned g_bonus;                /* (a bonus stage shown, 1 or 2: its fil
    colours, of the extra palette's page or of the backdrop. They run as that game's palette jobs: a few at once, a
    step's colours each so many frames, one that goes round for ever until it is replaced, one that stops leaving its
    last colours. His colours' job is the first; mod_boss_shade runs them all, a frame each call. */
-enum { SHADE_EFFECTS = 16, SHADE_JOBS = 6, SHADE_PLACES = 8 };
+enum { SHADE_EFFECTS = 16, SHADE_JOBS = 6, SHADE_PLACES = 40 };   /* (40: the power plant's ending's sets 35 colours at once) */
 typedef struct
 {
 	unsigned count, loops, steps;
@@ -442,8 +442,8 @@ void mod_stage_fix_clear(void)
 
 /* The stage the players chose before the game started (system/mod_select.c): 0 the turtle game's own stages, 1 the
    other game's first, Springfield's downtown, 2 its second, Krustyland, 3 its third's forest, 4 its cemetery, 5 its
-   fourth, Moe's Tavern, 6 its fifth, Springfield Butte, 7 its sixth, Dreamland, and 8 its seventh, Channel 6.
-   TMNT_STAGE=1 to 8 chooses one
+   fourth, Moe's Tavern, 6 its fifth, Springfield Butte, 7 its sixth, Dreamland, 8 its seventh, Channel 6, and 9 its
+   eighth, the Springfield Nuclear Power Plant. TMNT_STAGE=1 to 9 chooses one
    from the start, for tests. Only the stages
    whose data is there can be chosen: the count, the turtles' and those loaded */
 static int g_chosen = -1;
@@ -675,6 +675,41 @@ int mod_stage_sprite_dy(void)
 void mod_stage_fade(int steps)
 {
 	g_views[file_of_stage()].fade = steps < 0 ? 0 : steps > 31 ? 31 : steps;
+}
+
+/* The power plant's office's wall broken open where Mr. Burns' portrait hangs (that game's burns_breakout_break_wall
+   blanks the front layer's cells over it, 32 across and 16 down from its tile RAM's 30AC: the map's columns 108 to
+   139, its rows 2 to 18; the hole is in the back layer under them), or as it was */
+#define HOLE_FIRST 108
+#define HOLE_COLUMNS 32
+#define HOLE_TOP 2
+#define HOLE_ROWS 17
+void mod_stage_hole(int on)
+{
+	static uint8_t kept[2 * HOLE_COLUMNS * HOLE_ROWS];
+	static bool open;
+	static unsigned of;
+	const unsigned which = open ? of : file_of_stage();
+	uint8_t *layer = g_files[which] ? (uint8_t *)g_views[which].layer[1] : NULL;
+	const int width = layer ? g_views[which].width : 0;
+
+	if (!layer || (on != 0) == open || width < HOLE_FIRST + HOLE_COLUMNS || g_views[which].height < HOLE_TOP + HOLE_ROWS)
+		return;
+	for (int row = 0; row < HOLE_ROWS; row++)
+		for (int column = 0; column < HOLE_COLUMNS; column++)
+		{
+			uint8_t *at = layer + 2 * ((HOLE_TOP + row) * width + HOLE_FIRST + column);
+
+			if (on)
+			{
+				memcpy(kept + 2 * (row * HOLE_COLUMNS + column), at, 2u);
+				memcpy(at, layer + 2 * (width - 1), 2u);        /* (its first row's last cell: nothing drawn) */
+			}
+			else
+				memcpy(at, kept + 2 * (row * HOLE_COLUMNS + column), 2u);
+		}
+	open = on != 0;
+	of = which;
 }
 
 /* Krustyland's stage broken open after its boss (its pit's columns over layer B), or as it was */
