@@ -1037,8 +1037,19 @@ static void draw_stage_layer(const mod_stage_view *stage, int which, bool opaque
 					line[x] = STAGE_PEN;    /* (past the map's ends: black) */
 				continue;
 			}
-			const int cell = cells[2 * (map_x >> 3)] << 8 | cells[2 * (map_x >> 3) + 1];
-			const int pen = (cell & 0xFFF) < stage->tiles ? stage->cells[64 * (cell & 0xFFF) + 8 * (map_y & 7) + (map_x & 7)] & 15 : 0;
+			int row_y = map_y;
+			const uint8_t *row_cells = cells;
+
+			if (which == 1 && stage->lift != 0 && map_x >= stage->lift_from)        /* (its part that rises, nothing
+			                                                                           under it: mod_stage_lift) */
+			{
+				row_y = y - 16 + scroll_y + stage->lift;
+				if (row_y < 0 || row_y >= high)
+					continue;
+				row_cells = stage->layer[which] + 2 * (row_y >> 3) * stage->width;
+			}
+			const int cell = row_cells[2 * (map_x >> 3)] << 8 | row_cells[2 * (map_x >> 3) + 1];
+			const int pen = (cell & 0xFFF) < stage->tiles ? stage->cells[64 * (cell & 0xFFF) + 8 * (row_y & 7) + (map_x & 7)] & 15 : 0;
 
 			if (pen)
 				line[x] = (uint16_t)(STAGE_PEN + 16 * (cell >> 12) + pen);
@@ -1408,6 +1419,12 @@ void tmnt_video_vblank_start(tmnt_frame *frame)
 			{
 				draw_stage_picture(stage);
 				draw_sprites();
+				if (stage->picture_bars && !stage->picture_wide)        /* (... but for what is past its sides,
+				                                                           which that game's screen does not show) */
+					for (int y = CLIP_TOP; y <= CLIP_BOTTOM; y++)
+						for (int x = CLIP_LEFT - g_left; x <= CLIP_RIGHT + g_right; x++)
+							if (x - 16 < 0 || x - 16 >= 288)
+								g_bitmap[y * BITMAP_WIDTH + BITMAP_LEFT + x] = STAGE_PEN;
 			}
 			else
 			{

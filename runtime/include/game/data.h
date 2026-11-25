@@ -84,7 +84,7 @@ uint32_t mod_seat_marker(unsigned seat);    /* (players 5 to 8's markers' animat
 uint32_t mod_profile_count(void);
 uint32_t mod_profile(uint32_t number, uint32_t what);
 uint32_t mod_profile_forced(uint32_t number);
-#define MOD_GOON_TYPES 98u      /* (the types of the other game's enemies: mod_goon_block_of) */
+#define MOD_GOON_TYPES 99u      /* (the types of the other game's enemies: mod_goon_block_of) */
 uint32_t mod_goon_block(void);
 uint32_t mod_goon_block_of(unsigned type);      /* (0 the goon, 1 the goon with a hat, 2 an umbrella, 3 a shovel, 4 bombs, 5 to 8 the fat goons, 9 the zombie,
                                                    10 the lumberjack, 11 the gorilla, 12 the rabbit, 13 to 15 the ninjas, 16 the zombie that
@@ -242,6 +242,9 @@ typedef struct
 	                                   until the next stage starts, mod_stage_black) */
 	int picture_wide;               /* (its pictures drawn past that game's 288 columns, their sides made: a bonus
 	                                   stage's, mod/tools/build_stage.py's BONUS_SIDES; WIDE gives it room) */
+	int picture_bars;               /* (a picture's sides black over the sprites too: mod_stage_picture_bars) */
+	int lift_from, lift;            /* (the front layer from so far across its map drawn so many pixels up: Channel
+	                                   6's helicopter taking off, mod_stage_lift) */
 	int wave_on;                    /* (the back picture's lines put across each by its own: Dreamland's wave) */
 	int16_t wave[256];
 } mod_stage_view;
@@ -323,6 +326,8 @@ void mod_stage_picture_y(int back, int front);
 void mod_stage_picture_x(int back, int front);
 void mod_stage_picture_wide(int on);
 void mod_stage_black(int on);
+void mod_stage_lift(int from_x, int pixels);
+void mod_stage_picture_bars(int on);
 void mod_stage_blank_rects(const int rects[4][4]);
 void mod_stage_blank(int family);
 void mod_stage_wave(const int16_t *lines);

@@ -492,6 +492,16 @@ void mod_stage_choose(unsigned stage)
 /* the game's side, each frame: whether the backdrop is to be shown, and where the area's back layer is, in pixels */
 static unsigned g_shake;
 static int g_black;
+static int g_lift_from, g_lift;
+
+/* the front layer's part from 'from_x' across its map on drawn so many pixels up, nothing under it (Channel 6's
+   helicopter, which is in its map, taking off: that game scrolls the layer up, blanking the rows that come round);
+   0 as it is */
+void mod_stage_lift(int from_x, int pixels)
+{
+	g_lift_from = from_x;
+	g_lift = pixels;
+}
 
 /* nothing of the stage shown, black behind the sprites and the panels (after a bonus stage, whose stage is over:
    until the next stage starts), or as it is: whichever stage's view is the one shown */
@@ -526,6 +536,8 @@ void mod_stage_camera(int on, int x, int y)
 	}
 	view->on = (on || g_bonus) && g_files[which] != NULL;
 	view->black = g_black && !g_bonus;
+	view->lift_from = g_lift_from;
+	view->lift = g_lift;
 	if (view->flash > 0 && on)
 		view->flash--;
 	view->x = x;
@@ -574,6 +586,13 @@ void mod_stage_picture_x(int back, int front)
 void mod_stage_picture_wide(int on)
 {
 	g_views[file_of_stage()].picture_wide = on;
+}
+
+/* ... or, no wider than that game's 288 columns, its sides black over the sprites too (Channel 6's end scene's
+   helicopter comes in from past them) */
+void mod_stage_picture_bars(int on)
+{
+	g_views[file_of_stage()].picture_bars = on;
 }
 
 /* the pictures shown scrolled up so far, each by its own (a bonus stage's TV: its screen's board rises behind it) */
