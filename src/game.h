@@ -2928,6 +2928,13 @@ uint32_t mod_object_zoom_y(uint32_t object);
 uint32_t mod_player_damage(uint32_t player, uint32_t enemy, uint32_t damage);
 int mod_object_in_front(uint32_t object);
 int mod_blow_depth(uint32_t object);
+int mod_cpu_target(uint32_t object);
+uint32_t mod_pickup_food_lying(uint32_t turtle);
+/* MOD: system/mod_cpu.c, the players the game plays itself */
+void mod_cpu_set(unsigned seat, unsigned level);
+unsigned mod_cpu_level(unsigned seat);
+unsigned mod_cpu_cool_left(unsigned seat);
+void mod_cpu_inputs(void);
 /* MOD: objects/mod_pickups.c */
 uint32_t mod_pickup_run(uint32_t object);
 void mod_enemy_beaten(uint32_t object);

@@ -335,6 +335,12 @@ static bool picked(uint32_t pressed)
 	return (pressed & (ACTION_BIT(ACTION_ACCEPT) | ACTION_BIT(ACTION_START))) != 0;
 }
 
+/* MOD: whether the choice can have CPU players (src/system/mod_cpu.c): not RONIN's one player, not a LAN game */
+static bool cpu_players_allowed(void)
+{
+	return !console.ronin && !console_lan_playing() && !console_lan_in_room();
+}
+
 /* The turtle choice opened by the player who picked the mode: Leonardo his first; the others come in with START */
 static void choose_turtle(int mode)
 {
@@ -344,8 +350,26 @@ static void choose_turtle(int mode)
 	for (int player = 0; player < CONSOLE_PLAYERS; player++)
 		console.choice_picked[player] = false;
 	for (int player = 0; player < CONSOLE_PLAYERS; player++)
+	{
 		console.choice_turtle[player] = player == console.chooser ? free_turtle(player, (int)mod_player_character[player], 1)
 			: -1;    /* (MOD: the character he played last) */
+		console.choice_cpu[player] = 0;
+		console.choice_editing[player] = -1;
+	}
+	/* (MOD: the last choice's CPU players again, on their seats, picked; the chooser's seat his own) */
+	for (int seat = 0; seat < CONSOLE_PLAYERS && cpu_players_allowed(); seat++)
+		if (seat != console.chooser && console_settings.cpu_level[seat])
+		{
+			const int character = free_turtle(seat, console_settings.cpu_character[seat], 1);
+
+			if (character < 0)
+				continue;
+			console.choice_turtle[seat] = character;
+			console.choice_picked[seat] = true;
+			console.choice_cpu[seat] = console_settings.cpu_level[seat];
+		}
+	if (console.choice_turtle[console.chooser] >= 0)
+		console.choice_turtle[console.chooser] = free_turtle(console.chooser, console.choice_turtle[console.chooser], 1);
 	open_page(PAGE_CHOICE, 0);
 }
 
@@ -1094,6 +1118,8 @@ static void start_chosen_game(void)
 		console_slot_of[player] = -1;
 		console_coins_put[player] = 0;
 	}
+	for (int seat = 0; seat < CONSOLE_PLAYERS; seat++)
+		mod_cpu_set((unsigned)seat, 0u);    /* (MOD: the seats a player's, but those the choice gives the game) */
 	for (int player = 0; player < CONSOLE_PLAYERS; player++)
 		if (console.choice_turtle[player] >= 0 && console.choice_picked[player])
 		{
@@ -1101,7 +1127,23 @@ static void start_chosen_game(void)
 
 			mod_set_player_character((unsigned)slot, (unsigned)console.choice_turtle[player]);
 			console_slot_of[player] = slot;
-			console_join(slot);
+			if (console.choice_cpu[player] && cpu_players_allowed())
+				mod_cpu_set((unsigned)slot, (unsigned)console.choice_cpu[player]);    /* (MOD: the game brings it in) */
+			else
+				console_join(slot);
+		}
+	if (cpu_players_allowed())    /* (MOD: the CPU players kept for the next choice) */
+		for (int seat = 0; seat < CONSOLE_PLAYERS && seat < 8; seat++)
+		{
+			const uint8_t level = (uint8_t)(console.choice_picked[seat] ? console.choice_cpu[seat] : 0);
+			const uint8_t character = (uint8_t)(level ? console.choice_turtle[seat] : console_settings.cpu_character[seat]);
+
+			if (console_settings.cpu_level[seat] != level || console_settings.cpu_character[seat] != character)
+			{
+				console_settings.cpu_level[seat] = level;
+				console_settings.cpu_character[seat] = character;
+				console_settings.changed = true;
+			}
 		}
 	console.level_pending = console.level_select || console.boss_rush;    /* (its area, once the game has started) */
 	console_same_turtle = console.level_select && console.same_turtle && console.choice_turtle[console.chooser] >= 0
@@ -1114,10 +1156,110 @@ static void start_chosen_game(void)
    attack, on a turtle none has picked; LEFT and RIGHT move among those, attack or START picks (a turtle one picks
    is none other's), jump takes back the pick, or leaves (the one who opened it: back to the menu). The game starts
    when every player in has picked; the pause's RESTART picks again at once what each picked */
+/* MOD: CPU players on the choice (src/system/mod_cpu.c). A player not yet picked presses DOWN: a CPU player on the
+   first free seat, on a character none has picked, at the level the last one was given; he sets it up: LEFT and
+   RIGHT its character, UP and DOWN its level (1 to 8), attack or START picks it, jump takes it away. UP (not
+   setting one up) sets up again the last CPU player picked. A CPU player's seat's own START or attack takes it
+   over: a player's. The game starts when every one in has picked, a player among them. */
+
+/* whether a player is setting up a seat's CPU player */
+static bool cpu_edited(int seat)
+{
+	for (int player = 0; player < CONSOLE_PLAYERS; player++)
+		if (console.choice_editing[player] == seat)
+			return true;
+	return false;
+}
+
+/* DOWN: a CPU player on the first free seat, the player setting it up */
+static bool add_cpu(int player)
+{
+	for (int seat = 0; seat < CONSOLE_PLAYERS; seat++)
+		if (console.choice_turtle[seat] < 0)
+		{
+			const int character = free_turtle(seat, console.choice_turtle[player] + 1, 1);
+			const int level = console_settings.cpu_last_level;
+
+			if (character < 0)
+				return false;
+			console.choice_turtle[seat] = character;
+			console.choice_picked[seat] = false;
+			console.choice_cpu[seat] = level < 1 ? 1 : level > 8 ? 8 : level;
+			console.choice_editing[player] = seat;
+			queue_sound_command(MOVE_SOUND);
+			return true;
+		}
+	return false;
+}
+
+/* UP: the last CPU player picked set up again */
+static bool edit_cpu(int player)
+{
+	for (int seat = CONSOLE_PLAYERS - 1; seat >= 0; seat--)
+		if (console.choice_cpu[seat] && console.choice_picked[seat] && !cpu_edited(seat))
+		{
+			console.choice_picked[seat] = false;
+			console.choice_editing[player] = seat;
+			queue_sound_command(MOVE_SOUND);
+			return true;
+		}
+	return false;
+}
+
+/* a player setting up a CPU player */
+static void cpu_setup(int player, uint32_t pressed, bool shown)
+{
+	const int seat = console.choice_editing[player];
+	int *turtle = &console.choice_turtle[seat], *level = &console.choice_cpu[seat];
+
+	if (*turtle < 0 || !*level)
+	{
+		console.choice_editing[player] = -1;    /* (taken over meanwhile) */
+		return;
+	}
+	if (pressed & ACTION_BIT(ACTION_BACK))
+	{
+		*turtle = -1;
+		*level = 0;
+		console.choice_picked[seat] = false;
+		console.choice_editing[player] = -1;
+		return;
+	}
+	if (change(pressed))
+	{
+		const int other = free_turtle(seat, *turtle + change(pressed), change(pressed));
+
+		*turtle = other >= 0 ? other : *turtle;
+	}
+	if ((pressed & ACTION_BIT(ACTION_UP)) && *level < 8)
+	{
+		(*level)++;
+		queue_sound_command(MOVE_SOUND);
+	}
+	if ((pressed & ACTION_BIT(ACTION_DOWN)) && *level > 1)
+	{
+		(*level)--;
+		queue_sound_command(MOVE_SOUND);
+	}
+	if (shown && picked(pressed) && free_turtle(seat, *turtle, 1) == *turtle)
+	{
+		console.choice_picked[seat] = true;
+		console.choice_editing[player] = -1;
+		if (console_settings.cpu_last_level != *level)
+		{
+			console_settings.cpu_last_level = *level;
+			console_settings.changed = true;
+		}
+		for (int other = 0; other < CONSOLE_PLAYERS; other++)
+			if (other != seat && console.choice_turtle[other] == *turtle && !console.choice_picked[other])
+				console.choice_turtle[other] = free_turtle(other, *turtle, 1);    /* (off the picked one) */
+	}
+}
+
 static void choice_page(const uint32_t player_pressed[CONSOLE_PLAYERS])
 {
 	const bool shown = scene == 1u && scene_step >= 4u;
-	int in = 0, picked_count = 0;
+	int in = 0, picked_count = 0, players = 0;
 
 	if (console.restarting)
 	{
@@ -1131,6 +1273,22 @@ static void choice_page(const uint32_t player_pressed[CONSOLE_PLAYERS])
 		int *turtle = &console.choice_turtle[player];
 		bool *chosen = &console.choice_picked[player];
 
+		if (console.choice_editing[player] >= 0)    /* (MOD: setting up a CPU player) */
+		{
+			cpu_setup(player, pressed, shown);
+			continue;
+		}
+		if (*turtle >= 0 && console.choice_cpu[player])
+		{
+			/* (MOD: a CPU player's seat: its own START or attack takes it over) */
+			if (shown && picked(pressed) && !cpu_edited(player))
+			{
+				console.choice_cpu[player] = 0;
+				*chosen = false;
+				queue_sound_command(MOVE_SOUND);
+			}
+			continue;
+		}
 		if (*turtle < 0)
 		{
 			if (console.ronin)
@@ -1160,6 +1318,10 @@ static void choice_page(const uint32_t player_pressed[CONSOLE_PLAYERS])
 		}
 		if (*chosen)
 			continue;
+		if (shown && cpu_players_allowed() && (pressed & ACTION_BIT(ACTION_DOWN)) && add_cpu(player))
+			continue;    /* (MOD: a CPU player added, set up by him) */
+		if (shown && cpu_players_allowed() && (pressed & ACTION_BIT(ACTION_UP)) && edit_cpu(player))
+			continue;
 		if (change(pressed))
 		{
 			const int other = free_turtle(player, *turtle + change(pressed), change(pressed));
@@ -1179,10 +1341,11 @@ static void choice_page(const uint32_t player_pressed[CONSOLE_PLAYERS])
 	{
 		in += console.choice_turtle[player] >= 0;
 		picked_count += console.choice_turtle[player] >= 0 && console.choice_picked[player];
+		players += console.choice_turtle[player] >= 0 && !console.choice_cpu[player];
 	}
 	if (console.choice_turtle[console.chooser] >= 0)
 		console.turtle = console.choice_turtle[console.chooser];
-	if (in > 0 && picked_count == in)
+	if (in > 0 && picked_count == in && players > 0)    /* (MOD: a player among them) */
 		start_chosen_game();
 }
 
@@ -1793,16 +1956,32 @@ static void choice_overlay(void)
 		picture_frame(x, -drawn[turtle], colour);    /* (nested inwards, a pixel apart: clear of the heading) */
 		if (console.choice_picked[player] || (console.page_frames & 16) == 0)
 		{
+			char cpu_tag[3] = { 'C', (char)('0' + console.choice_cpu[player]), 0 };    /* (MOD: a CPU player, its level) */
+			const char *tag = console.choice_cpu[player] ? cpu_tag : tags[player];
+
 			if (!eight)
 				draw_game_letters(target, x + (PICTURE_WIDTH - on[turtle] * 24) / 2 + drawn[turtle] * 24 + 4, CHOICE_NAME_Y,
-					1, colour, tags[player]);
+					1, colour, tag);
 			else    /* (MOD: two to a row under the names) */
 				draw_game_letters(target, x + (EIGHT_WIDTH - (on[turtle] > 1 ? 36 : 16)) / 2 + (drawn[turtle] & 1) * 20,
-					EIGHT_TAGS_Y + drawn[turtle] / 2 * EIGHT_TAGS_STEP, 1, colour, tags[player]);
+					EIGHT_TAGS_Y + drawn[turtle] / 2 * EIGHT_TAGS_STEP, 1, colour, tag);
 		}
 		drawn[turtle]++;
 	}
-	if (console.page == PAGE_CHOICE && in < CONSOLE_PLAYERS && !console.ronin && (console.page_frames & 32) == 0)
+	/* (MOD: a CPU player being set up: its keys; else, by turns, joining and DOWN's CPU player) */
+	for (int player = 0; player < CONSOLE_PLAYERS && console.page == PAGE_CHOICE; player++)
+		if (console.choice_editing[player] >= 0)
+		{
+			char line[48];
+
+			snprintf(line, sizeof(line), "CPU LEVEL %d - UP DOWN, JUMP REMOVES", console.choice_cpu[console.choice_editing[player]]);
+			draw_game_letters_centred(target, CHOICE_JOIN_Y, 1, player_colours[player], line);
+			return;
+		}
+	if (console.page == PAGE_CHOICE && in < CONSOLE_PLAYERS && !console.ronin && (console.page_frames & 64) >= 32
+		&& cpu_players_allowed())
+		draw_game_letters_centred(target, CHOICE_JOIN_Y, 1, GAME_LETTERS_OWN, "DOWN ADDS A CPU PLAYER");
+	else if (console.page == PAGE_CHOICE && in < CONSOLE_PLAYERS && !console.ronin && (console.page_frames & 32) == 0)
 		draw_game_letters_centred(target, CHOICE_JOIN_Y, 1, GAME_LETTERS_OWN,
 			console_coins_on() ? "INSERT COIN TO PLAY" : "PRESS START TO JOIN");    /* (COINS: a coin picks) */
 }

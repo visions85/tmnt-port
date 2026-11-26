@@ -49,7 +49,8 @@ int console_same_turtle = -1;
 int console_coins_put[CONSOLE_PLAYERS];
 
 console_settings_t console_settings = { .window_scale = 3, .pixels = PIXELS_SHARP, .volume = 5, .vsync = true,
-	.dsw = { TMNT_DSW1_DEFAULT, TMNT_DSW2_DEFAULT, TMNT_DSW3_DEFAULT }, .cross_enemies = true, .show_colours = true };
+	.dsw = { TMNT_DSW1_DEFAULT, TMNT_DSW2_DEFAULT, TMNT_DSW3_DEFAULT }, .cross_enemies = true, .show_colours = true,
+	.cpu_last_level = 4 };
 
 const char *const console_pixel_names[PIXELS_KINDS] = { "sharp", "smooth", "bilinear", "crt" };
 const char *const console_wide_names[WIDE_KINDS] = { "off", "16:9", "20:9", "16:10" };
@@ -298,6 +299,8 @@ static void start_pressed(int player)
 
 	if (game_state != GAME_STATE_GAME || (console.ronin && slot < 0))
 		return;    /* (RONIN: its one player alone) */
+	if (mod_cpu_level((unsigned)(slot >= 0 ? slot : player)))
+		return;    /* (MOD: a CPU player's seat, the game's for this game) */
 	if (slot >= 0 && PLAYER(SEAT_RECORD(slot))->lives == 0u && turtle_change_allowed() && start_open(slot)
 		&& (players_in_play & (1u << slot)) == 0u && (players_joining & (1u << slot)) == 0u && joins[slot].frames < 0)
 	{
@@ -458,6 +461,7 @@ static void slots_game_over(void)
 {
 	for (int slot = 0; slot < CONSOLE_PLAYERS; slot++)
 	{
+		mod_cpu_set((unsigned)slot, 0u);    /* (MOD: no CPU players till a choice gives some) */
 		console_slot_of[slot] = -1;
 		console_coins_put[slot] = 0;
 		joins[slot].frames = -1;
@@ -746,7 +750,8 @@ void message_insert_coin(uint8_t player_message, uint32_t player, uint32_t *p_co
 		original_message_insert_coin(player_message, player, p_colour, p_text_number);    /* (COINS: the cabinet's) */
 		return;
 	}
-	if (console.page != PAGE_GAME || start_open(slot))
+	if (console.page != PAGE_GAME || (start_open(slot) && !mod_cpu_level((unsigned)slot)))    /* (MOD: a CPU player's box
+		                                                                                    none: it comes back by itself) */
 	{
 		if (kind == PRESS_START_BLINK)
 			message_press_start(player_message, player, p_colour, p_text_number);

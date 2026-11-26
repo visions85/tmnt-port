@@ -13388,6 +13388,25 @@ int mod_blow_depth(uint32_t object)
 	return OBJECT(object)->depth;
 }
 
+/* For a CPU player (system/mod_cpu.c), what an object that can be hit is to it: 0 nothing to go for (a player, a
+   thing to pick up, an animal or a thing carried or thrown), 2 a stage's thing (a tree, a door, Kent Brockman: after
+   the enemies), 1 an enemy */
+int mod_cpu_target(uint32_t object)
+{
+	if (object < OBJECT_ADDRESS(4) || (OBJECT(object)->kind & 0x7Fu) == 0x7Du)
+		return 0;
+	if ((OBJECT(object)->kind & 0x7Fu) == GOON_KIND)
+	{
+		const goon *g = goon_of(object);
+
+		if (g->hat == KT_HAT)
+			return 2;
+		if (animal(g->type) || obstacle(g->type))
+			return 0;
+	}
+	return 1;
+}
+
 static void channel6_thing_run(uint32_t object, goon *t)
 {
 	switch (t->variant)

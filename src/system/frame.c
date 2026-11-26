@@ -342,6 +342,7 @@ uint32_t read_inputs(uint32_t kept_bits)
 	kept_bits = (kept_bits & ~0xFFFFu) | ((uint16_t)kept_bits >> 8);
 	io_write8(TILES_106403, kept_bits);
 	mod_seats_read_inputs();        /* MOD: players 5 to 8's, and their coins */
+	mod_cpu_inputs();               /* MOD: the CPU players' own (system/mod_cpu.c) */
 	return kept_bits;
 }
 

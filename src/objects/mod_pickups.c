@@ -956,3 +956,29 @@ uint32_t mod_pickup_run(uint32_t object)
 	}
 	return 1u;
 }
+
+/* MOD: for a CPU player (system/mod_cpu.c): the food lying on the screen nearest a player's object (0: none) */
+uint32_t mod_pickup_food_lying(uint32_t turtle)
+{
+	uint32_t best = 0u;
+	int best_distance = 0x7FFF;
+
+	for (uint32_t object = OBJECT_ADDRESS(4); object < OBJECT_ADDRESS(40); object += 0x50u)
+	{
+		int distance;
+
+		if (OBJECT(object)->flags == 0u || (OBJECT(object)->kind & 0x7Fu) != PICKUP_KIND || OBJECT(object)->routine != LYING
+			|| (pickup_of(object)->what & (WEAPON | PELLET)) != 0u)
+			continue;
+		if ((int16_t)OBJECT(object)->screen_x < 0x64 || (int16_t)OBJECT(object)->screen_x > 0x19C)
+			continue;
+		distance = abs((int16_t)OBJECT(object)->screen_x - (int16_t)OBJECT(turtle)->screen_x)
+			+ 2 * abs((int16_t)OBJECT(object)->screen_y - (int16_t)OBJECT(turtle)->screen_y);
+		if (distance < best_distance)
+		{
+			best = object;
+			best_distance = distance;
+		}
+	}
+	return best;
+}

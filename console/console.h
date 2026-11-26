@@ -223,6 +223,9 @@ typedef struct
 	                          them (ORIGINAL: in the other game's own) */
 	bool minimal_hud;      /* MOD: OPTIONS > MOD > HUD MINIMAL: eight players' boxes the compact row in WIDE too (FULL:
 	                          the compact row in 4:3 alone; in WIDE one row across the window, with their icons) */
+	uint8_t cpu_level[8];  /* MOD: the CPU players set up on the last choice, by seat: each one's level (0: none) */
+	uint8_t cpu_character[8];    /* and character; the next choice starts with them */
+	int cpu_last_level;    /* MOD: the level a CPU player added on the choice starts at */
 	bool changed;
 } console_settings_t;
 

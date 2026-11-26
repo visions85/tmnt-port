@@ -1529,6 +1529,14 @@ static void save_settings(void)
 		settings->dsw[1], settings->dsw[2], settings->name);
 	fprintf(output, "mod_game=%d\ncross_game_enemies=%d\ncolors=%s\nmod_hud=%s\n", settings->mod_game, settings->cross_enemies,
 		settings->show_colours ? "improved" : "original", settings->minimal_hud ? "minimal" : "full");    /* MOD */
+	fprintf(output, "cpu=");    /* MOD: the last choice's CPU players, seat:level:character (seats 1-8) */
+	for (int seat = 0, first = 1; seat < 8; seat++)
+		if (settings->cpu_level[seat])
+		{
+			fprintf(output, "%s%d:%d:%d", first ? "" : ",", seat + 1, settings->cpu_level[seat], settings->cpu_character[seat]);
+			first = 0;
+		}
+	fprintf(output, "\ncpu_level=%d\n", settings->cpu_last_level);
 	fclose(output);
 }
 
@@ -1569,6 +1577,27 @@ static void load_settings(void)
 			settings->show_colours = strcmp(text, "original") != 0;
 		else if (sscanf(line, "mod_hud=%31s", text) == 1)
 			settings->minimal_hud = strcmp(text, "minimal") == 0;
+		else if (strncmp(line, "cpu=", 4) == 0)    /* MOD */
+		{
+			const char *at = line + 4;
+			int seat, level, character, used;
+
+			memset(settings->cpu_level, 0, sizeof(settings->cpu_level));
+			while (sscanf(at, "%d:%d:%d%n", &seat, &level, &character, &used) == 3)
+			{
+				if (seat >= 1 && seat <= 8 && level >= 1 && level <= 8 && character >= 0 && character < 8)
+				{
+					settings->cpu_level[seat - 1] = (uint8_t)level;
+					settings->cpu_character[seat - 1] = (uint8_t)character;
+				}
+				at += used;
+				if (*at != ',')
+					break;
+				at++;
+			}
+		}
+		else if (sscanf(line, "cpu_level=%d", &number) == 1 && number >= 1 && number <= 8)
+			settings->cpu_last_level = number;
 		else if (sscanf(line, "vsync=%d", &number) == 1)
 			settings->vsync = number != 0;
 		else if (sscanf(line, "integer_scale=%d", &number) == 1)

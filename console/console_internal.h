@@ -96,6 +96,9 @@ typedef struct
 	bool level_pending;        /* and its area not yet set in the game started */
 	int choice_turtle[CONSOLE_PLAYERS];    /* the turtle choice: each player's turtle there (-1: not in it), */
 	bool choice_picked[CONSOLE_PLAYERS];   /* and whether he picked it (kept for the pause's RESTART) */
+	int choice_cpu[CONSOLE_PLAYERS];       /* MOD: a seat the game plays itself, its level 1-8 (0: a player's; kept
+	                                          for RESTART), src/system/mod_cpu.c */
+	int choice_editing[CONSOLE_PLAYERS];   /* MOD: the CPU seat each player is setting up on the choice (-1: none) */
 	int turtle_change[CONSOLE_PLAYERS];    /* a continue's turtle change: the turtle each player has on it, plus 1
 	                                          (0: none; console.c's start_pressed, turtle_change_frame) */
 } console_state;
