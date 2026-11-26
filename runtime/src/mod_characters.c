@@ -446,6 +446,109 @@ uint32_t mod_goon_block_of(unsigned type)
 	return mod_characters_available() && type < MOD_GOON_TYPES ? read32(PROFILES + 4u + 8u * 8u + 8u + 4u * (type - 1u)) : 0u;
 }
 
+/* ---- the show's colours, or that game's (data.h, mod_set_show_colours) ---- */
+static uint8_t *g_twins_file;
+static uint16_t *g_twin_of;             /* (a cell's twin's number among the file's, and 1; 0 none) */
+static const uint8_t *g_twin_cells;
+static const uint8_t *g_off_rows;       /* (page, row, 32 bytes, each) */
+static unsigned g_off_count;
+static uint8_t *g_on_rows;              /* (... and those rows as palette.bin has them) */
+static int g_show_colours = 1;
+
+static void apply_rows(void)
+{
+	const bool on = mod_show_colours() != 0;
+
+	for (unsigned each = 0; each < g_off_count; each++)
+	{
+		const uint8_t *entry = g_off_rows + 34u * each;
+		const size_t at = (size_t)(16u * entry[0] + entry[1]) * 32u;
+
+		if (at + 32u <= sizeof(mod_palette))
+			memcpy(mod_palette + at, on ? g_on_rows + 32u * each : entry + 2, 32u);
+	}
+}
+
+void mod_twins_load(const char *path)
+{
+	FILE *file = fopen(path, "rb");
+	long size;
+	uint32_t count;
+
+	free(g_twins_file);
+	free(g_twin_of);
+	free(g_on_rows);
+	g_twins_file = NULL;
+	g_twin_of = NULL;
+	g_on_rows = NULL;
+	g_off_count = 0;
+	if (!file)
+		return;
+	if (fseek(file, 0, SEEK_END) != 0 || (size = ftell(file)) < 8 || fseek(file, 0, SEEK_SET) != 0
+		|| !(g_twins_file = malloc((size_t)size)) || fread(g_twins_file, 1, (size_t)size, file) != (size_t)size
+		|| memcmp(g_twins_file, "TWN1", 4) != 0)
+	{
+		fclose(file);
+		free(g_twins_file);
+		g_twins_file = NULL;
+		return;
+	}
+	fclose(file);
+	count = (uint32_t)g_twins_file[4] << 24 | (uint32_t)g_twins_file[5] << 16 | (uint32_t)g_twins_file[6] << 8 | g_twins_file[7];
+	if ((long)(8u + 130u * count + 6u) > size || !(g_twin_of = calloc(3u * GAME_SPRITES_SIZE / 128u, sizeof(uint16_t))))
+		return;
+	g_twin_cells = g_twins_file + 8;
+	for (uint32_t each = 0; each < count && each < 0xFFFFu; each++)
+	{
+		const unsigned cell = (unsigned)g_twin_cells[130u * each] << 8 | g_twin_cells[130u * each + 1];
+
+		if (cell < 3u * GAME_SPRITES_SIZE / 128u)
+			g_twin_of[cell] = (uint16_t)(each + 1u);
+	}
+	{
+		const uint8_t *rows = g_twins_file + 8u + 130u * count;
+
+		if (memcmp(rows, "OFF1", 4) == 0)
+		{
+			g_off_count = (unsigned)rows[4] << 8 | rows[5];
+			if ((long)(rows + 6 - g_twins_file) + 34L * g_off_count > size || !(g_on_rows = malloc(32u * g_off_count + 1u)))
+				g_off_count = 0;
+			g_off_rows = rows + 6;
+			for (unsigned each = 0; each < g_off_count; each++)
+			{
+				const size_t at = (size_t)(16u * g_off_rows[34u * each] + g_off_rows[34u * each + 1]) * 32u;
+
+				if (at + 32u <= sizeof(mod_palette))
+					memcpy(g_on_rows + 32u * each, mod_palette + at, 32u);
+			}
+		}
+	}
+	apply_rows();
+}
+
+void mod_set_show_colours(int on)
+{
+	g_show_colours = on != 0;
+	apply_rows();
+	mod_stage_show_colours();
+}
+
+int mod_show_colours(void)
+{
+	const char *text = getenv("TMNT_COLORS");
+
+	if (text && *text)
+		return strcmp(text, "original") != 0;
+	return g_show_colours;
+}
+
+const uint8_t *mod_cell_pixels(int cell)
+{
+	if (g_twin_of && cell >= 0 && cell < 3 * GAME_SPRITES_SIZE / 128 && g_twin_of[cell] && !mod_show_colours())
+		return g_twin_cells + 130u * (g_twin_of[cell] - 1u) + 2u;
+	return &mod_sprites[(size_t)cell * 128u];
+}
+
 /* The other game's enemies on the turtles' stages and the Foot soldiers on the other game's: the console version's
    OPTIONS > MOD > CROSS-GAME ENEMIES (mod_set_cross_enemies: 1 on, 0 off), -1 till it says (TMNT Arcade: the
    other game's enemies off, the Foot soldiers on, as before the console had the switch). The environment still

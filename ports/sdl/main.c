@@ -1527,8 +1527,8 @@ static void save_settings(void)
 		console_wide_names[settings->wide], settings->vsync, settings->volume, settings->fps,
 		console_press_start_names[settings->press_start], settings->region, settings->coins, settings->dsw[0],
 		settings->dsw[1], settings->dsw[2], settings->name);
-	fprintf(output, "mod_game=%d\ncross_game_enemies=%d\nmod_hud=%s\n", settings->mod_game, settings->cross_enemies,
-		settings->minimal_hud ? "minimal" : "full");    /* MOD */
+	fprintf(output, "mod_game=%d\ncross_game_enemies=%d\ncolors=%s\nmod_hud=%s\n", settings->mod_game, settings->cross_enemies,
+		settings->show_colours ? "improved" : "original", settings->minimal_hud ? "minimal" : "full");    /* MOD */
 	fclose(output);
 }
 
@@ -1565,6 +1565,8 @@ static void load_settings(void)
 			settings->mod_game = number > 0;
 		else if (sscanf(line, "cross_game_enemies=%d", &number) == 1)
 			settings->cross_enemies = number != 0;
+		else if (sscanf(line, "colors=%31s", text) == 1)
+			settings->show_colours = strcmp(text, "original") != 0;
 		else if (sscanf(line, "mod_hud=%31s", text) == 1)
 			settings->minimal_hud = strcmp(text, "minimal") == 0;
 		else if (sscanf(line, "vsync=%d", &number) == 1)

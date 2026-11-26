@@ -219,6 +219,8 @@ typedef struct
 	                          Springfield, all of them, then the turtles') */
 	bool cross_enemies;    /* MOD: OPTIONS > MOD > CROSS-GAME ENEMIES: the other game's enemies on the turtles'
 	                          stages, the Foot soldiers on the other game's */
+	bool show_colours;     /* MOD: OPTIONS > MOD > COLORS IMPROVED: the characters the mod puts in the show's colours in
+	                          them (ORIGINAL: in the other game's own) */
 	bool minimal_hud;      /* MOD: OPTIONS > MOD > HUD MINIMAL: eight players' boxes the compact row in WIDE too (FULL:
 	                          the compact row in 4:3 alone; in WIDE one row across the window, with their icons) */
 	bool changed;

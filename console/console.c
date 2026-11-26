@@ -49,7 +49,7 @@ int console_same_turtle = -1;
 int console_coins_put[CONSOLE_PLAYERS];
 
 console_settings_t console_settings = { .window_scale = 3, .pixels = PIXELS_SHARP, .volume = 5, .vsync = true,
-	.dsw = { TMNT_DSW1_DEFAULT, TMNT_DSW2_DEFAULT, TMNT_DSW3_DEFAULT }, .cross_enemies = true };
+	.dsw = { TMNT_DSW1_DEFAULT, TMNT_DSW2_DEFAULT, TMNT_DSW3_DEFAULT }, .cross_enemies = true, .show_colours = true };
 
 const char *const console_pixel_names[PIXELS_KINDS] = { "sharp", "smooth", "bilinear", "crt" };
 const char *const console_wide_names[WIDE_KINDS] = { "off", "16:9", "20:9", "16:10" };
@@ -70,6 +70,7 @@ static bool arcade_test;                          /* console_arcade_test */
 void console_mod_settings(void)
 {
 	mod_set_cross_enemies(console_settings.cross_enemies);
+	mod_set_show_colours(console_settings.show_colours);
 	if (!getenv("TMNT_STAGE"))
 		mod_stage_choose(mod_stage_of_choice((unsigned)console_settings.mod_game));
 }

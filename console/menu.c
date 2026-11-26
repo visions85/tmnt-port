@@ -123,7 +123,7 @@ enum { VIDEO_WINDOW, VIDEO_FULL_SCREEN, VIDEO_PIXELS, VIDEO_INTEGER_SCALE, VIDEO
 	VIDEO_PRESS_START, VIDEO_BACK, VIDEO_ITEMS };
 #endif
 enum { SOUND_MUSIC, SOUND_EFFECT, SOUND_VOICE, SOUND_STOP, SOUND_BACK, SOUND_ITEMS };
-enum { MOD_GAME, MOD_CROSS_ENEMIES, MOD_HUD, MOD_BACK, MOD_ITEMS };    /* (MOD: OPTIONS > MOD) */
+enum { MOD_GAME, MOD_CROSS_ENEMIES, MOD_COLOURS, MOD_HUD, MOD_BACK, MOD_ITEMS };    /* (MOD: OPTIONS > MOD) */
 
 #ifdef TMNT_SYSTEM_EXIT
 static const char *const menu_items[MENU_ITEMS] = { "ARCADE", "SPLINTER WAY", "MULTIPLAYER", "OPTIONS" };
@@ -806,7 +806,7 @@ static void video_page(uint32_t pressed)
    data is there: all of them, then the turtles'), the cross-game enemies, and eight players' boxes in WIDE (FULL: one
    row across the window, each box with its character's icon; MINIMAL: the compact row of eight, as in 4:3 always);
    onto the game at once (console_mod_settings, console_wide_frame), kept by the port */
-static const char *const mod_items[MOD_ITEMS] = { "GAME", "CROSS-GAME ENEMIES", "HUD", "BACK" };
+static const char *const mod_items[MOD_ITEMS] = { "GAME", "CROSS-GAME ENEMIES", "COLORS", "HUD", "BACK" };
 static const char *const mod_games[2] = { "TURTLES", "SIMPSONS" };
 /* (the other game's name in its own font: mod_overlay) */
 static const char *const mod_game_titles[2] = { NULL, "SIMPSONS" };
@@ -830,6 +830,9 @@ static void mod_page(uint32_t pressed)
 			break;
 		case MOD_CROSS_ENEMIES:
 			settings->cross_enemies = !settings->cross_enemies;
+			break;
+		case MOD_COLOURS:
+			settings->show_colours = !settings->show_colours;
 			break;
 		case MOD_HUD:
 			settings->minimal_hud = !settings->minimal_hud;
@@ -1513,6 +1516,7 @@ static void mod_overlay(void)
 	else
 		option_line(mod_items, MOD_GAME, mod_games[chosen]);
 	option_line(mod_items, MOD_CROSS_ENEMIES, console_settings.cross_enemies ? "ON" : "OFF");
+	option_line(mod_items, MOD_COLOURS, console_settings.show_colours ? "IMPROVED" : "ORIGINAL");
 	option_line(mod_items, MOD_HUD, console_settings.minimal_hud ? "MINIMAL" : "FULL");
 	option_line(mod_items, MOD_BACK, NULL);
 }

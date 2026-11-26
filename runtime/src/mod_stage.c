@@ -27,6 +27,31 @@ static unsigned g_bonus;                /* (a bonus stage shown, 1 or 2: its fil
 #define g_file g_files[0]
 #define g_view g_views[0]
 
+/* each file's colours of the show's or of that game's, by OPTIONS > MOD > COLORS ('COR1': Bart's shirt in the
+   scenes' pictures): a row, a pen, the show's red, green and blue, that game's */
+static const uint8_t *g_cor[ALL_FILES];
+static unsigned g_cor_count[ALL_FILES];
+
+static void show_colours_of(unsigned which)
+{
+	const bool on = mod_show_colours() != 0;
+	uint8_t *palette = (uint8_t *)(uintptr_t)g_views[which].palette;
+
+	for (unsigned each = 0; g_files[which] && palette && each < g_cor_count[which]; each++)
+	{
+		const uint8_t *entry = g_cor[which] + 8u * each;
+
+		if (entry[0] < g_views[which].rows && entry[1] < 16u)
+			memcpy(palette + 48u * entry[0] + 3u * entry[1], entry + (on ? 2 : 5), 3u);
+	}
+}
+
+void mod_stage_show_colours(void)
+{
+	for (unsigned which = 0; which < ALL_FILES; which++)
+		show_colours_of(which);
+}
+
 /* The boss's palette effects (mod/tools/build_stage.py, shade_block): his colours by the fifths of his life left
    (0 to 5), and the others his program asks for (MOD_BOSS_), each its steps of so many frames of the same few
    colours, of the extra palette's page or of the backdrop. They run as that game's palette jobs: a few at once, a
@@ -280,6 +305,8 @@ static void load_one(const char *path, unsigned which)
 	}
 	fclose(file);
 	memset(view, 0, sizeof(*view));
+	g_cor[which] = NULL;
+	g_cor_count[which] = 0;
 	view->width = data[4] << 8 | data[5];
 	view->height = data[6] << 8 | data[7];
 	view->tiles = data[8] << 8 | data[9];
@@ -368,6 +395,11 @@ static void load_one(const char *path, unsigned which)
 				view->fix_on = view->fix_first + 256 <= view->tiles;
 				view->fix_tables = length >= 4u + MOD_BONUS_TABLES ? payload + 4 : NULL;
 			}
+			else if (memcmp(rest, "COR1", 4) == 0 && length >= 2u && length >= 2u + 8u * (size_t)(payload[0] << 8 | payload[1]))
+			{
+				g_cor[which] = payload + 2;
+				g_cor_count[which] = payload[0] << 8 | payload[1];
+			}
 			else if (memcmp(rest, "WAV1", 4) == 0 && length >= 1u)
 			{
 				view->waves = payload;
@@ -377,6 +409,7 @@ static void load_one(const char *path, unsigned which)
 			rest_left -= 8u + length;
 		}
 	}
+	show_colours_of(which);
 }
 
 void mod_stage_load(const char *folder)

@@ -524,6 +524,8 @@ static int read_program_data(const char *folder)
 				mod_palette_rows = (int)(size / 32u);
 				free(data);
 			}
+			snprintf(full, sizeof(full), "%s/simpsons/twins.bin", folder);
+			mod_twins_load(full);           /* (the characters in that game's own colours: COLORS ORIGINAL) */
 		}
 	}
 	qsort(g_program.pieces, g_program.count, sizeof(*g_program.pieces), by_address);

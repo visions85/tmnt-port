@@ -639,7 +639,7 @@ static void draw_layer(int map, bool opaque)
 static void draw_cell(int code, int colour, bool flip_x, bool flip_y, int left, int top, bool shadow)
 {
 	/* MOD: the codes past the sprite ROM's are the extra bank's */
-	const uint8_t *data = code >= SPRITES ? &mod_sprites[(size_t)((code - SPRITES) % (3 * SPRITES)) * 128u]
+	const uint8_t *data = code >= SPRITES ? mod_cell_pixels((code - SPRITES) % (3 * SPRITES))     /* (MOD: or its twin, data.h) */
 		: &game_sprites[(size_t)code * 128u];
 	/* (the cell's columns on the screen) */
 	const int first = CLIP_LEFT - g_left - left > 0 ? CLIP_LEFT - g_left - left : 0;
@@ -705,7 +705,7 @@ static const int y_offset[8] = { 0, 2, 8, 10, 32, 34, 40, 42 };
    for the board's pictures; the sprite's place is that of its middle. */
 static void draw_cell_zoomed(int cell, int colour, bool flip_x, bool flip_y, int left, int top, int wide, int high, bool shadow)
 {
-	const uint8_t *cells = cell >= SPRITES ? &mod_sprites[(size_t)((cell - SPRITES) % (3 * SPRITES)) * 128u]
+	const uint8_t *cells = cell >= SPRITES ? mod_cell_pixels((cell - SPRITES) % (3 * SPRITES))
 		: &game_sprites[(size_t)cell * 128u];
 	const int base = colour * 16;
 	int32_t dx, dy, right, bottom, source_x = 0, source_y = 0;

@@ -22160,6 +22160,10 @@ static struct
 	int sx, sy;                     /* (where Mr. Burns lies, on the screen) */
 } g_pe;
 
+/* (the end scene's pieces over its pictures: that game's y 80 and its height there, which for these pushes them down
+   the screen, as a depth here; measured against that game's pictures: Maggie's eyes in the family together) */
+#define PE_PIECE_DEPTH(z) (0x80 - 0x88 + (z) - 0x18)
+
 static void pe_log(const char *what)
 {
 	if (getenv("TMNT_GOONS_LOG"))
@@ -22642,7 +22646,7 @@ static void plant_end_frame(void)
 		mod_stage_picture_x(0, 0);
 		mod_stage_picture_bars(1);
 		br_tune(0x9600u);
-		pe_put(&g_pe.piece[0], PE_TYPE, PE_FACE, 0x118 + 0x20, 0x80 - 0x88, 0x60);
+		pe_put(&g_pe.piece[0], PE_TYPE, PE_FACE, 0x118 + 0x20, PE_PIECE_DEPTH(0x60), 0);
 		g_pe.state = PC_FACE;
 		g_pe.f = 0u;
 		pe_log("Mr. Burns' face");
@@ -22665,9 +22669,9 @@ static void plant_end_frame(void)
 		if (g_pe.f < 0x60u)
 			break;
 		mod_stage_picture_x(0, 0);
-		pe_put(&g_pe.piece[0], PE_TYPE, PE_HAND, 0xB8 + 0x20, 0x80 - 0x88, 0x48);
-		pe_put(&g_pe.piece[1], PE_TYPE, PE_PACIFIER, 0xE0 + 0x20, 0x80 - 0x88, 0x78);
-		pe_put(&g_pe.piece[2], PE_TYPE, PE_BLINK, 0x120 + 0x20, 0x80 - 0x88, 0x78);
+		pe_put(&g_pe.piece[0], PE_TYPE, PE_HAND, 0xB8 + 0x20, PE_PIECE_DEPTH(0x48), 0);
+		pe_put(&g_pe.piece[1], PE_TYPE, PE_PACIFIER, 0xE0 + 0x20, PE_PIECE_DEPTH(0x78), 0);
+		pe_put(&g_pe.piece[2], PE_TYPE, PE_BLINK, 0x120 + 0x20, PE_PIECE_DEPTH(0x78), 0);
 		g_pe.state = PC_PIECES;
 		g_pe.f = 0u;
 		pe_log("Maggie's pacifier");
@@ -22702,7 +22706,7 @@ static void plant_end_frame(void)
 		mod_stage_pictures(5, 6);
 		mod_stage_picture_y(0, 0);
 		mod_stage_picture_bars(1);
-		pe_put(&g_pe.piece[0], PE_TYPE, PE_HUG, 0xE7 + 0x20, 0x80 - 0x88, 0x78);
+		pe_put(&g_pe.piece[0], PE_TYPE, PE_HUG, 0xE7 + 0x20, PE_PIECE_DEPTH(0x78), 0);
 		mod_boss_effect(MOD_PLANT_END);
 		br_tune(0x8B00u);
 		g_pe.state = PC_HUG;

@@ -105,6 +105,14 @@ uint32_t mod_goon_block_of(unsigned type);      /* (0 the goon, 1 the goon with 
 int mod_goons_wanted(void);
 int mod_foot_wanted(void);
 void mod_set_cross_enemies(int on);
+/* The characters the mod draws in the show's colours (Bart, Smithers, Moe, Barney, Skinner, Milhouse, Nelson,
+   Sherri and Terri): the console's OPTIONS > MOD > COLORS, IMPROVED (1, as TMNT Arcade) or ORIGINAL (0: that game's
+   own colours, its cells and its rows as they were: twins.bin); TMNT_COLORS=original or improved forces it */
+void mod_twins_load(const char *path);
+void mod_set_show_colours(int on);
+void mod_stage_show_colours(void);    /* (runtime/src/mod_stage.c: the scenes' pictures' by it) */
+int mod_show_colours(void);
+const uint8_t *mod_cell_pixels(int cell);       /* (a cell of the extra bank's, from 0: its 128 bytes as drawn) */
 void mod_set_held_by_goon(uint32_t player, int held);
 /* the things to pick up: their block of data.bin (mod/tools/build_simpsons.py, pickups_block), where in it the
    weapons, the characters' sets with them and the foods are, and the weapon a player has in hand */
