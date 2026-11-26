@@ -4018,10 +4018,10 @@ enum { M_RUN = 0x00, M_STAND = 0x01 };
 
 static bool animal(unsigned type)
 {
-	return (type >= 37u && type <= 44u) || (type >= 46u && type <= 49u) || type == 53u || type == 54u || type == 62u
-		|| (type >= 65u && type <= 67u) || (type >= 69u && type <= 72u) || type == 74u || (type >= 78u && type <= 84u)
+	return (type >= 37u && type <= 44u) || (type >= 46u && type <= 49u) || type == 53u || type == 54u || type == 56u
+		|| type == 62u || (type >= 65u && type <= 67u) || (type >= 69u && type <= 72u) || type == 74u || (type >= 78u && type <= 84u)
 		|| type == 95u || type == 96u || type == 108u || type == 109u;
-	/* (108 Smithers's bomb to throw back, 109 Channel 6's moon set's prop; 40 the bluebird, 41 the rabbit that stands about, 42 to 44, 46 to 48, 53 and 54 things, 49 the car's top, 62 a
+	/* (108 Smithers's bomb to throw back, 109 Channel 6's moon set's prop; 40 the bluebird, 41 the rabbit that stands about, 42 to 44, 46 to 48, 53, 54 and 56 things, 49 the car's top, 62 a
 	   cemetery barrel's body, 65 to 67 Moe's Tavern's things, 69 to 72 and 74 Springfield Butte's, 78 to 84 Dreamland's
 	   letters, 95 and 96 Channel 6's telephone and throwing star) */
 }
@@ -4030,9 +4030,9 @@ static bool animal(unsigned type)
    and carried; the next is it flying, and 00 the burst it ends in) */
 static bool obstacle(unsigned type)
 {
-	/* (53 and 54 Krustyland's ball and soda can; 65 to 67 Moe's Tavern's crate and two things; 69 to 72 Springfield
+	/* (53 and 54 Krustyland's ball and soda can, 56 the drink its stall hands out; 65 to 67 Moe's Tavern's crate and two things; 69 to 72 Springfield
 	   Butte's rock, boulder, tree stump and stone, 74 its beehive; 78 to 84 Dreamland's letters) */
-	return (type >= 42u && type <= 44u) || (type >= 46u && type <= 48u) || type == 53u || type == 54u
+	return (type >= 42u && type <= 44u) || (type >= 46u && type <= 48u) || type == 53u || type == 54u || type == 56u
 		|| (type >= 65u && type <= 67u) || (type >= 69u && type <= 72u) || type == 74u || (type >= 78u && type <= 84u)
 		|| type == 95u || type == 96u   /* (Channel 6's telephone and throwing star) */
 		|| type == 108u                 /* (the power plant's: Smithers's bomb to throw back at him) */
@@ -7305,12 +7305,14 @@ static uint32_t springfield_put(unsigned type, int screen_x, int depth, unsigned
 
 static uint32_t stage_end(void)
 {
-	/* (the third stage's parts and the fourth: where their camera is, at most where its record goes furthest; their
-	   closing scenes may have pushed it back: Moe's Tavern's walks the players left) */
-	if (mod_forest() || mod_cemetery() || mod_moes() || mod_butte() || mod_dreamland() || mod_channel6() || mod_power_plant())
-		return (uint32_t)((mod_simpsons_camera_x() < mod_simpsons_camera_most() ? mod_simpsons_camera_x() : mod_simpsons_camera_most())
-			+ 32) << 8;
-	return mod_krustyland() ? KRUSTYLAND_END : SPRINGFIELD_END;
+	/* (where the camera is, at most where its record goes furthest: the third stage's parts and the fourth, whose
+	   closing scenes may have pushed it back (Moe's Tavern's walks the players left); and Springfield and Krustyland,
+	   at most their ends, whose players may have walked it back from there once the boss was in, before their
+	   controls were cut: else the screen never comes to its end, and the stage never ends) */
+	const int most = mod_forest() || mod_cemetery() || mod_moes() || mod_butte() || mod_dreamland() || mod_channel6()
+		|| mod_power_plant() ? mod_simpsons_camera_most() : (int)((mod_krustyland() ? KRUSTYLAND_END : SPRINGFIELD_END) >> 8) - 32;
+
+	return (uint32_t)((mod_simpsons_camera_x() < most ? mod_simpsons_camera_x() : most) + 32) << 8;
 }
 
 uint32_t mod_scroll_end(uint32_t end)

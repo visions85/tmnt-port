@@ -101,6 +101,38 @@ bool mod_turtle_carry_pictures(void)
 	return carry_block() != 0u;
 }
 
+/* the turtles' sets with a weapon in hand: its address after the carrying sets' (mod/tools/build_simpsons.py,
+   turtle_weapon_block); 0 without, where their pictures were not made */
+static uint32_t weapon_block(void)
+{
+	return mod_characters_available() ? read32(PROFILES + 4u + 8u * 8u + 8u + 4u * MOD_GOON_TYPES + 8u) : 0u;
+}
+
+/* a turtle's record with the weapon (6 to 8): its set's start and end, its copy, how long into the weapon's use it
+   strikes or shoots, its attacks' table (12 of: its attack animation in the program, the use shown in its place);
+   0 for a weapon it has no pictures with */
+static uint32_t turtle_weapon(unsigned character, unsigned weapon)
+{
+	uint32_t record;
+
+	if (character >= 4u || weapon < 6u || weapon > 8u || weapon_block() == 0u)
+		return 0u;
+	record = weapon_block() + 20u * (4u * (weapon - 6u) + character);
+	return read32(record + 8u) != 0u ? record : 0u;
+}
+
+bool mod_turtle_weapon_pictures(unsigned weapon)
+{
+	return turtle_weapon(0u, weapon) != 0u;
+}
+
+unsigned mod_turtle_weapon_delay(unsigned weapon)
+{
+	const uint32_t record = turtle_weapon(0u, weapon);
+
+	return record != 0u ? read32(record + 12u) : 0u;
+}
+
 uint32_t mod_pickups_block(void)
 {
 	return mod_characters_available() ? read32(PROFILES + 4u + 8u * 8u + 4u) : 0u;
@@ -114,9 +146,10 @@ unsigned mod_weapon(uint32_t player)
 void mod_take_weapon(uint32_t player, unsigned weapon)
 {
 	player &= 7u;
-	/* (a turtle has no pictures with the mop or the hammer: it takes the slingshot, whose pellet is a thing of its
-	   own, and what is carried over the head) */
-	if (mod_pickups_block() == 0u || weapon < 6u || weapon > MOD_HELD_OBSTACLE || (mod_player_character[player] < 4u && weapon < 8u))
+	/* (a turtle takes the slingshot, whose pellet is a thing of its own, a weapon it has pictures with in hand (the
+	   mop), and what is carried over the head) */
+	if (mod_pickups_block() == 0u || weapon < 6u || weapon > MOD_HELD_OBSTACLE
+		|| (mod_player_character[player] < 4u && weapon < 8u && !mod_turtle_weapon_pictures(weapon)))
 		return;
 	g_weapon[player] = (uint8_t)weapon;
 	g_weapon_uses[player] = (uint8_t)read32(mod_pickups_block() + MOD_PICKUPS_WEAPONS + 16u * (weapon - 6u) + 8u);
@@ -162,7 +195,7 @@ uint32_t mod_turtle_of(uint32_t player)
 uint32_t mod_animation(uint32_t player, uint32_t animation)
 {
 	const unsigned character = mod_player_character[player & 7u];
-	uint32_t record, copy, start, end;
+	uint32_t record, copy, start, end, armed;
 
 	/* a player the goon holds: for the turtle's animation held by a Foot soldier, who is drawn in it, a turtle shows
 	   it without him, and an extra character, whom the goon's own animation shows held, one with nothing to see
@@ -184,6 +217,17 @@ uint32_t mod_animation(uint32_t player, uint32_t animation)
 		start = read32(own);
 		end = read32(own + 4u);
 		return animation >= start && animation < end ? animation - start + read32(own + 8u) : animation;
+	}
+	/* a turtle with a weapon in hand that it has pictures with: its own set's copy with them, standing, walking and
+	   jumping with it and every attack the weapon's use (mod/tools/build_simpsons.py, turtle_weapon_block) */
+	if ((armed = turtle_weapon(character, g_weapon[player & 7u])) != 0u)
+	{
+		for (unsigned move = 0; move < 12u; move++)    /* (an attack: the weapon's use) */
+			if (read32(read32(armed + 16u) + 8u * move) == animation && animation != 0u)
+				return read32(read32(armed + 16u) + 8u * move + 4u);
+		start = read32(armed);
+		end = read32(armed + 4u);
+		return animation >= start && animation < end ? animation - start + read32(armed + 8u) : animation;
 	}
 	if (character < 4u || !mod_characters_available())
 		return animation;

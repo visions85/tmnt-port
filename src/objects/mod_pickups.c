@@ -14,9 +14,12 @@
  *              or the slingshot's shot, whose pellet flies straight ahead at 10 a frame until it hits an enemy
  *              or leaves the screen. The slingshot has 20 shots; the mop and the hammer last, through blows too,
  *              until the player throws them away (jump and attack together): the weapon flies ahead at 3 a
- *              frame and hits as hard as a swing. A new stage starts without them. A turtle has no pictures with
- *              one: it takes only the slingshot, which shows nothing in its hand and shoots with its own attack,
- *              so with turtles alone in the game the slingshot is the one weapon that comes. What is carried
+ *              frame and hits as hard as a swing. A new stage starts without them. A turtle takes the slingshot
+ *              and, where its pictures with them were made (mod/tools/build_simpsons.py, turtle_weapon_block),
+ *              the mop, which it holds, swings and shoots with in its pictures; it never takes the hammer, which
+ *              it has none with. Without them it takes only the slingshot, which shows nothing in its hand and
+ *              shoots with its own attack. With turtles alone in the game only the weapons they take come; a
+ *              turtle drops its weapon (jump and attack together), having no throw of one. What is carried
  *              over the head (an animal, a thing of a scene's: objects/mod_goon.c) a turtle carries and throws
  *              too, walking and attacking as it always does.
  *    Where they come from is this mod's: the turtle game's stages have no places for them, so a beaten enemy
@@ -86,6 +89,15 @@ static uint32_t record(unsigned what)   /* its animations lying and taken, then 
 static bool in_play(unsigned player)
 {
 	return (players_in_play & (1u << player)) != 0u && OBJECT(SEAT_OBJECT(player))->flags != 0u;
+}
+
+static void turtle_stands_again(uint32_t turtle);
+
+/* whether a turtle takes the weapon (a weapon's 'what': 0 the mop, 1 the hammer, 2 the slingshot): the slingshot,
+   whose pellet is a thing of its own, and one the turtles have pictures with in hand */
+static bool turtle_takes(unsigned weapon)
+{
+	return weapon == 2u || mod_turtle_weapon_pictures(6u + weapon);
 }
 
 static bool extra_character_in_play(void)
@@ -217,15 +229,17 @@ void mod_enemy_beaten(uint32_t object)
 	{
 		if (random_below(4u, object) != 0u)
 			return;
-		/* (a weapon one time in three; with only turtles in the game, the one they can take, the slingshot) */
+		/* (a weapon one time in three; with only turtles in the game, one they can take: the slingshot, or the mop
+		   where they have pictures with it) */
 		if (random_below(3u, object) == 0u)
-			what = WEAPON | (extra_character_in_play() ? (unsigned)random_below(3u, object) : 2u);
+			what = WEAPON | (extra_character_in_play() ? (unsigned)random_below(3u, object)
+				: turtle_takes(0u) && random_below(2u, object) == 0u ? 0u : 2u);
 		else if (random_below(4u, object) == 0u)
 			what = (unsigned)random_below((uint16_t)foods(), object);
 		else
 			what = foods() + (unsigned)random_below((uint16_t)jumping_foods(), object);
 	}
-	if (what & WEAPON ? (what & 3u) > 2u || (!extra_character_in_play() && (what & 3u) != 2u) : what >= foods() + jumping_foods())
+	if (what & WEAPON ? (what & 3u) > 2u || (!extra_character_in_play() && !turtle_takes(what & 3u)) : what >= foods() + jumping_foods())
 		return;
 	if ((made = start(object, what, FALLING)) == 0u)
 		return;
@@ -370,7 +384,11 @@ static void taken(uint32_t object, pickup *p, unsigned player)
 	uint8_t sound = 0x19u;          /* (the turtle game's sound of the pizza taken) */
 
 	if (p->what & WEAPON)
+	{
 		mod_take_weapon(player, 6u + (p->what & 3u));
+		if (mod_player_character[player] < 4u && mod_turtle_weapon_pictures(6u + (p->what & 3u)))
+			turtle_stands_again(turtle);    /* (a turtle with pictures of it in hand shows them from now) */
+	}
 	else
 	{
 		/* what it gives of a life of 40 there, of the 10 bars here, a bar at least */
@@ -523,12 +541,20 @@ void mod_attack_started(uint32_t turtle)
 	if (weapon == 0u)
 		return;
 	if (mod_player_character[player] < 4u)  /* (a turtle: its own attack, with what it carries thrown, or the slingshot's
-	                                           pellet shot, 8 frames into it) */
+	                                           pellet shot, 8 frames into it; with its pictures of the slingshot, at
+	                                           their shot, and with the mop's, the mop's swing) */
 	{
 		if (weapon >= MOD_HELD_ANIMAL)
 			g_animal_in[player] = 8u;
 		else if (weapon == 8u)
-			g_shot_in[player] = 8u;
+			g_shot_in[player] = (uint8_t)(mod_turtle_weapon_pictures(8u) ? 1u + mod_turtle_weapon_delay(8u) : 8u);
+		else if (weapon == 6u)
+		{
+			if (mod_springfield())
+				OBJECT(turtle)->damage = (uint16_t)(2u * OBJECT(turtle)->damage);
+			if (!mod_sound_command(MOD_SOUND_MOP))
+				mod_sound_play(MOD_EFFECT_MOP);
+		}
 		return;
 	}
 	if (logging())
@@ -621,6 +647,8 @@ uint32_t mod_weapon_buttons(uint32_t turtle, uint32_t pressed)
 	if (weapon != 0u && (pressed & 0x30u) == 0x30u && is_turtle)    /* (a turtle has no throw of a weapon's: it drops it) */
 	{
 		mod_lose_weapon(player);
+		if (mod_turtle_weapon_pictures(weapon))
+			turtle_stands_again(turtle);    /* (... and its own pictures again) */
 		return 1u;
 	}
 	if (weapon != 0u && (pressed & 0x30u) == 0x30u)
@@ -643,7 +671,7 @@ uint32_t mod_weapon_buttons(uint32_t turtle, uint32_t pressed)
 
 			if (OBJECT(object)->flags == 0u || (OBJECT(object)->kind & 0x7Fu) != PICKUP_KIND || (p->what & (WEAPON | PELLET)) != WEAPON
 				|| (OBJECT(object)->routine != LYING && (OBJECT(object)->routine != FALLING || p->bounces >= 3u))
-				|| !reaches(object, turtle) || (is_turtle && (p->what & 3u) != 2u))     /* (a turtle: the slingshot only) */
+				|| !reaches(object, turtle) || (is_turtle && !turtle_takes(p->what & 3u)))
 				continue;
 			taken(object, p, player);
 			return 1u;
@@ -662,8 +690,10 @@ static void shoot(unsigned player, unsigned weapon)
 	if (pellet == 0u)
 		return;
 	OBJECT(pellet)->x += (uint32_t)((left ? -4 : 4) * 256);
-	/* (from the height the character shoots from; a turtle, from 32 up) */
-	OBJECT(pellet)->height = (uint16_t)(OBJECT(turtle)->height + ((mod_player_character[player] < 4u ? 32u
+	/* (from the height the character shoots from; a turtle, from 32 up, or from its slingshot's fork, 44 up, in its
+	   pictures with it) */
+	OBJECT(pellet)->height = (uint16_t)(OBJECT(turtle)->height + ((mod_player_character[player] < 4u
+		? (mod_turtle_weapon_pictures(8u) ? 44u : 32u)
 		: DATA32(mod_pickups_block() + MOD_PICKUPS_HEIGHTS + 4u * (mod_player_character[player] & 3u))) << 8));
 	OBJECT(pellet)->x_speed = (int16_t)((left ? -1 : 1) * (weapon ? 0x300 : 0xA00));
 	OBJECT(pellet)->flags = (uint8_t)(0x80u | (left ? 0x40u : 0u));
@@ -785,7 +815,11 @@ void mod_pickups_frame(void)
 		/* (a turtle's slingshot is gone with its last shot, once that attack is over) */
 		if (mod_player_character[player] < 4u && mod_weapon(player) == 8u && mod_weapon_uses(player) == 0u && g_shot_in[player] == 0u
 			&& OBJECT(SEAT_OBJECT(player))->routine != 3u)
+		{
 			mod_lose_weapon(player);
+			if (mod_turtle_weapon_pictures(8u))
+				turtle_stands_again(SEAT_OBJECT(player));    /* (its own pictures again) */
+		}
 		/* (hit, it lets go of what it carries, as there: player_hurt_end, player_drop_held; the thing drops, a thing to
 		   throw lies again and an animal runs off: objects/mod_goon.c) */
 		if (mod_weapon(player) >= MOD_HELD_ANIMAL && g_animal_in[player] == 0u && OBJECT(SEAT_OBJECT(player))->routine == 4u)

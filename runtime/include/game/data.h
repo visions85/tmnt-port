@@ -384,6 +384,10 @@ void mod_stumble(unsigned player);
 uint32_t mod_team_block(void);
 /* whether the turtles have pictures of carrying a thing overhead (mod/tools/build_simpsons.py, turtle_carry_block) */
 bool mod_turtle_carry_pictures(void);
+/* whether the turtles have pictures with the weapon (6 to 8) in hand (turtle_weapon_block), and how long into its use
+   it strikes or shoots */
+bool mod_turtle_weapon_pictures(unsigned weapon);
+unsigned mod_turtle_weapon_delay(unsigned weapon);
 void mod_team_frame(void);
 bool mod_team_turtle(uint32_t object, uint32_t inputs, uint32_t presses);
 unsigned mod_team_blow(uint32_t object);
