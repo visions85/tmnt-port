@@ -13376,6 +13376,18 @@ static void channel6_kent(uint32_t object, goon *t)
 	kt_passed(object, t, 0x20);
 }
 
+/* The depth a player's blow reaches an object by (engine/sprites.c, check_attacks): its own, but Kent Brockman's
+   that game's box's, 64 deep (02FC87): he sits behind his desk, further back than a player can walk, and there a
+   blow from in front of the desk reaches him. His depth stays 4 for the rest (drawn in front of the big screen's
+   pictures behind him, and the players' bodies not stopped by him). */
+int mod_blow_depth(uint32_t object)
+{
+	if (object >= OBJECT_ADDRESS(0) && (OBJECT(object)->kind & 0x7Fu) == GOON_KIND && goon_of(object)->hat == KT_HAT
+		&& goon_of(object)->type == C6_TYPE && goon_of(object)->variant == C6_KENT)
+		return 64;
+	return OBJECT(object)->depth;
+}
+
 static void channel6_thing_run(uint32_t object, goon *t)
 {
 	switch (t->variant)

@@ -2927,6 +2927,7 @@ uint32_t mod_object_zoom(uint32_t object);
 uint32_t mod_object_zoom_y(uint32_t object);
 uint32_t mod_player_damage(uint32_t player, uint32_t enemy, uint32_t damage);
 int mod_object_in_front(uint32_t object);
+int mod_blow_depth(uint32_t object);
 /* MOD: objects/mod_pickups.c */
 uint32_t mod_pickup_run(uint32_t object);
 void mod_enemy_beaten(uint32_t object);

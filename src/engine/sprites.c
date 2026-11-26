@@ -382,7 +382,7 @@ void check_attacks(void)
 						y_distance = t1;
 						if ((int16_t)t1 >= 0)
 							y_distance = (uint16_t)(0u - y_distance);
-						if ((int16_t)(y_distance + ATTACK_FRAME(attack)->attack_depth + OBJECT(object_2)->depth) >= 0)
+						if ((int16_t)(y_distance + ATTACK_FRAME(attack)->attack_depth + mod_blow_depth(object_2)) >= 0)    /* MOD: (its depth for a blow) */
 						{
 							box = body_boxes_ADDRESS + (int16_t)ANIMATION_FRAME(OBJECT(object_2)->frame)->body_box;
 							attack_x = (uint16_t)ATTACK_FRAME(attack)->attack_x;
