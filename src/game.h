@@ -2926,6 +2926,7 @@ uint32_t mod_goon_run(uint32_t object);    /* MOD: objects/mod_goon.c */
 uint32_t mod_object_zoom(uint32_t object);
 uint32_t mod_object_zoom_y(uint32_t object);
 uint32_t mod_player_damage(uint32_t player, uint32_t enemy, uint32_t damage);
+uint32_t mod_enemy_blow(uint32_t enemy, uint32_t damage);       /* (what an enemy's blow takes of a player: objects/mod_goon.c) */
 int mod_object_in_front(uint32_t object);
 int mod_blow_depth(uint32_t object);
 /* MOD: system/mod_nes.c, the turtles' NES look's sounds */
@@ -2964,6 +2965,7 @@ void mod_simpsons_floor_before(uint32_t object);
 void mod_springfield_bases(unsigned height);
 void mod_simpsons_spawns(void);
 bool mod_simpsons_full(void);
+bool mod_simpsons_camera_idle(void);     /* (the HURRY UP's count goes on: src/system/mod_simpsons_stage.c) */
 uint32_t mod_simpsons_held(void);
 void mod_simpsons_stage_won(void);
 void mod_simpsons_stage_closed(void);

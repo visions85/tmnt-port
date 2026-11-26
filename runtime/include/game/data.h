@@ -91,7 +91,7 @@ uint32_t mod_seat_marker(unsigned seat);    /* (players 5 to 8's markers' animat
 uint32_t mod_profile_count(void);
 uint32_t mod_profile(uint32_t number, uint32_t what);
 uint32_t mod_profile_forced(uint32_t number);
-#define MOD_GOON_TYPES 111u      /* (the types of the other game's enemies: mod_goon_block_of) */
+#define MOD_GOON_TYPES 112u      /* (the types of the other game's enemies: mod_goon_block_of) */
 uint32_t mod_goon_block(void);
 uint32_t mod_goon_block_of(unsigned type);      /* (0 the goon, 1 the goon with a hat, 2 an umbrella, 3 a shovel, 4 bombs, 5 to 8 the fat goons, 9 the zombie,
                                                    10 the lumberjack, 11 the gorilla, 12 the rabbit, 13 to 15 the ninjas, 16 the zombie that

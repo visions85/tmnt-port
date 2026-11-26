@@ -2990,6 +2990,96 @@ uint32_t mod_player_damage(uint32_t player, uint32_t enemy, uint32_t damage)
 	return takes ? (damage & 0xFF00u) | (takes / 2u ? takes / 2u : 1u) : damage;
 }
 
+/* What a blow of the other game's enemies takes of a player there, of a life of 40: its hit box record's damage
+   (objects/object_setup.c, set_hit_box, from the record each attack's code picks; checked against that game played,
+   every blow on a player of its eight stages). The goons' strike (goon_strike_hit_box and its quick, dash and
+   approach strikes) 4, their jump attack coming down and their strike on the run 8; the umbrella's push 8
+   (umbrella_goon_long_hit_box), its other blows and the shovel's 4; the bomb goon's slide 8; the fat goons' blows 8,
+   their heavy strike after a wind-up 12 (fat_goon_heavy_strike_hit_box); the mallet 12; the zombie's swipe 8, its leap
+   12; the lumberjack's log 8; the gorilla's punch 4, its leap 12; the rabbit's strike 8; the ninjas' slash and strike
+   hopping back 4, their low strike and their dive 8; the robot's punches 8; the donut's roll 8; the men in suits'
+   blow, the clown's and the ghost's drop 4. What they throw: the hat 2 on every fourth frame of its flight
+   (goon_hat's), the bomb 12, the ninja's star 4, the hose's puff 4, the devil's bolt 8, the saxophone's note 8, the
+   robot's spark 8 and the part it sends off 4, the donut's small one 4. 0: none of these (the bosses' and the
+   things' own blows are that game's already). */
+static unsigned enemy_blow_there(uint32_t enemy, const goon *g)
+{
+	const unsigned type = g->type, animation = g->animation;
+	const unsigned block = g->block ? g->block : g->type;
+	const bool last = block < MOD_GOON_TYPES && mod_goon_block_of(block) != 0u
+		&& animation == DATA32(mod_goon_block_of(block)) - 1u;        /* (its set's last: a leap's, a run's box) */
+
+	(void)enemy;
+	switch (g->hat)
+	{
+	case 0u:
+		break;
+	case 1u:
+		return 2u;              /* (its hat) */
+	case 2u:
+		return 12u;             /* (a bomb's burst) */
+	case 3u:
+		return 4u;              /* (a ninja's star) */
+	case 4u:                        /* (a thing of its own: by its thrower) */
+		return type == 19u || type == 36u ? 8u : type == 17u || type == 28u ? 4u : 0u;
+	case 5u:
+		return 8u;              /* (the saxophone's note) */
+	case 9u:
+		return 4u;              /* (the robot's part) */
+	default:
+		return 0u;
+	}
+	switch (type)
+	{
+	case 0u: case 1u: case 3u: case 4u: case 32u: case 33u: case 34u: case 35u:     /* (the goons) */
+		return animation == A_LEAP || animation == A_SLIDE || last ? 8u : 4u;
+	case 2u:                        /* (the one with an umbrella) */
+		return animation == A_LEAP || animation == A_ARMED_CLOSE || last ? 8u : 4u;
+	case 5u: case 6u: case 7u: case 8u:     /* (the fat goons) */
+		return animation == A_FAT_STRIKE ? 12u : 8u;
+	case 29u:
+		return 12u;             /* (the mallet) */
+	case 9u: case 18u:              /* (the zombies) */
+		return last ? 12u : 8u;
+	case 10u: case 12u: case 36u:   /* (the lumberjack, the rabbit, the robot) */
+		return 8u;
+	case 11u:                       /* (the gorilla) */
+		return last ? 12u : 4u;
+	case 13u: case 14u: case 15u:   /* (the ninjas) */
+		return animation == N_DIVE || animation == N_AIR || animation == N_LOW_STRIKE ? 8u : 4u;
+	case 17u:                       /* (the donut) */
+		return animation == D_ROLL ? 8u : 4u;
+	case 19u: case 20u:             /* (the devil, the saxophone) */
+		return 8u;
+	case 21u: case 22u: case 23u: case 24u: case 25u: case 26u: case 27u: case 28u: case 30u: case 31u:
+		return 4u;              /* (the men in suits, the clown, the hose, the ghost, the swarm) */
+	default:
+		return 0u;
+	}
+}
+
+/* The damage an enemy's blow does to a player as the engine takes it (src/engine/sprites.c): its own; but on the other
+   game's stages, where a player's 10 bars are that game's life of 40, a bar each 4 of it, the other game's enemies'
+   blows take what they take there, on every hit (low byte 3: the engine takes the bars at once). Its hat's 2, half a
+   bar, is a bar every other hit (low byte 2). Before, they took a Foot soldier's blow (0201: two bars every third
+   hit, two thirds of an ordinary blow there and a third or less of the others) */
+uint32_t mod_enemy_blow(uint32_t enemy, uint32_t damage)
+{
+	unsigned there;
+
+	if (!mod_springfield() || enemy < OBJECT_ADDRESS(0) || (OBJECT(enemy)->kind & 0x7Fu) != GOON_KIND)
+		return damage;
+	if ((goon_of(enemy)->hat == 14u || goon_of(enemy)->hat == 11u) && (damage & 0xFFu) == 2u && (damage & 0xFF00u) != 0u)
+		return (damage & ~0xFFu) | 3u;  /* (the stages' things, KT_HAT, and Springfield's doors, door_strikes: their
+		                                   blows that game's in bars already, now on every hit) */
+	there = enemy_blow_there(enemy, goon_of(enemy));
+	if (there == 0u)
+		return damage;
+	if (there < 4u)
+		return (damage & ~0xFFFFu) | 0x102u;
+	return (damage & ~0xFFFFu) | (there / 4u) << 8 | 3u;
+}
+
 static void hit(uint32_t object, goon *g)
 {
 	static unsigned knock_turn;
@@ -4840,8 +4930,8 @@ static void wrestler_decide(uint32_t object, goon *g)
 	if ((players() <= 1u || about >= 2u) && roll(object) < DATA8(wrestler_table(WR_GUARD + seat)))
 	{
 		OBJECT(object)->flags &= (uint8_t)~2u;
-		OBJECT(object)->damage = wrestler_damage(2u);
 		strike(object, g, wrestler_animation(WR_GUARDING));
+		OBJECT(object)->damage = wrestler_damage(2u);        /* (after the strike, which sets a goon's) */
 		g->timer = 0x40u;
 		g->step = WS_GUARD;
 		return;
@@ -5062,8 +5152,8 @@ static void wrestler(uint32_t object, goon *g)
 		if (--g->timer == 0u)
 		{
 			OBJECT(object)->flags &= (uint8_t)~2u;
-			OBJECT(object)->damage = wrestler_damage(1u);
 			strike(object, g, wrestler_animation(WR_WIND_UP));
+			OBJECT(object)->damage = wrestler_damage(1u);        /* (after the strike, which sets a goon's) */
 			g->step = WS_PUNCH;
 		}
 		break;
@@ -5107,8 +5197,8 @@ static void wrestler(uint32_t object, goon *g)
 			stand_still(object);
 			effect(0x6400u, 0u);
 			mod_stage_shake(16u);
-			OBJECT(object)->damage = wrestler_damage(3u);
 			strike(object, g, DATA32(mod_goon_block_of(g_block)) - 1u);     /* (the landing: a blow all round him) */
+			OBJECT(object)->damage = wrestler_damage(3u);        /* (after the strike, which sets a goon's) */
 			g->timer = 0x30u;
 			g->step = WS_JUMP_LANDED;
 		}
@@ -9926,8 +10016,258 @@ static bool kt_passed(uint32_t object, goon *t, int margin)
 	return false;
 }
 
+/* ---- the HURRY UP (that game's objects/hurry_up.c, and stages/rank.c's hurry_up_timer) ----
+
+   As there: while the stage still scrolls on (its camera record's entry says so; never at a boss's part), with no
+   enemy in play and the camera neither held nor moving, a frame counts (mod_simpsons_camera_idle); after 256 of them
+   it comes, the white glove with its balloon, HURRY UP, at the screen's right: its look 0 for 512 frames, 1 and 2 for
+   320 each, its sound (1F00) each time round. Then (look 3) it flies to each player in play in turn, from one at
+   random, at 8 a frame, its point to the player's feet, and in reach (24 across, 16 in depth) slaps (look 4): 20 of a
+   player's life of 40, a blow that knocks down; 200 frames to reach one, else on to the next. Once it has been to them
+   all, or as soon as the camera moves, it goes in a puff (the set 04's first animation), and the count starts again.
+   Its pictures: the mod's type 111 (mod/tools/mapping.py, MORE_GOONS: the set AE's five, then the puff). */
+#define HU_TYPE 111u
+#define HU_SPEED 0x800                  /* (8 a frame: that game's speed 80 on its table of sines) */
+enum { HU_LOOK_FLY = 3, HU_LOOK_SLAP = 4, HU_LOOK_PUFF = 5 };
+enum { HU_IN, HU_TO_PLAYER, HU_SLAP, HU_PUFF };
+static struct
+{
+	unsigned frames;                /* the frames counted toward it */
+	uint32_t object;                /* it, while it is out */
+	unsigned step, look, time, sound, seat, visits;
+	int32_t x, line;                /* its place on the screen, across and its point's line (256ths) */
+	int camera_x;                   /* the camera where it came: it goes once that moves */
+} g_hu;
+
+/* its look's frames once round (kt_time's, of its own block) */
+static unsigned hu_time(unsigned look)
+{
+	const unsigned own = g_block;
+	unsigned time;
+
+	g_block = HU_TYPE;
+	time = time_of(look + 1u);
+	g_block = own;
+	return time != 0u ? time : 1u;
+}
+
+static uint32_t hu_root(uint64_t value)
+{
+	uint64_t root = 0, bit = (uint64_t)1 << 62;
+
+	while (bit > value)
+		bit >>= 2;
+	for (; bit != 0u; bit >>= 2)
+		if (value >= root + bit)
+		{
+			value -= root + bit;
+			root = (root >> 1) + bit;
+		}
+		else
+			root >>= 1;
+	return (uint32_t)root;
+}
+
+/* the line its feet are seen on: its depth and its height (here a depth goes up the screen, as that game's y) */
+static int hu_line(uint32_t object)
+{
+	return (int)(int16_t)OBJECT(object)->screen_y + (int)OBJECT(object)->height_whole;
+}
+
+/* it at its place: 'depth' and 'height' as given, or (depth -1) on its line at its own height, 128 */
+static void hu_place(uint32_t object, int depth, int height)
+{
+	const int x = g_hu.x >> 8;
+
+	if (depth < 0)
+	{
+		height = 0x80;
+		depth = (g_hu.line >> 8) - height;
+	}
+	OBJECT(object)->x = (uint32_t)((spawn_x & ~0xFFu) + (uint32_t)((x - 0x1A0) * 256));
+	OBJECT(object)->y = (uint32_t)((spawn_y & ~0xFFu) + (uint32_t)((depth - 0x100) * 256));
+	OBJECT(object)->height = (uint16_t)((height < 0 ? 0 : height > 255 ? 255 : height) << 8);
+	OBJECT(object)->screen_x = (uint16_t)x;
+	OBJECT(object)->screen_y = (uint16_t)depth;
+}
+
+static void hu_look(uint32_t object, unsigned look)
+{
+	g_hu.look = look;
+	g_hu.sound = 0u;
+	kt_look(object, look);
+}
+
+static void hu_puff(uint32_t object)
+{
+	OBJECT(object)->flags &= (uint8_t)~0x0Cu;
+	g_hu.step = HU_PUFF;
+	g_hu.time = hu_time(HU_LOOK_PUFF);
+	hu_look(object, HU_LOOK_PUFF);
+}
+
+/* the next player in play to go to, after the one it went to last: false once it has been to them all */
+static bool hu_next_player(void)
+{
+	for (unsigned tries = 0; tries < SEATS; tries++)
+	{
+		g_hu.seat = (g_hu.seat + 1u) % SEATS;
+		if (in_play(g_hu.seat))
+			break;
+	}
+	if (!in_play(g_hu.seat) || g_hu.visits++ >= players_all())
+		return false;
+	g_hu.time = 200u;
+	g_hu.step = HU_TO_PLAYER;
+	return true;
+}
+
+static void hu_run(uint32_t object, goon *t)
+{
+	(void)t;
+	if (object != g_hu.object)              /* (one left from before: the stage's start) */
+	{
+		kt_gone(object, t);
+		return;
+	}
+	if (g_hu.step != HU_PUFF && mod_simpsons_camera_x() != g_hu.camera_x)
+		hu_puff(object);
+	switch (g_hu.step)
+	{
+	case HU_IN:                     /* (its looks 0 to 2, its sound each time round) */
+		if (g_hu.sound == 0u)
+		{
+			effect(0x1F00u, 0u);
+			g_hu.sound = hu_time(g_hu.look);
+		}
+		g_hu.sound--;
+		if (--g_hu.time == 0u)
+		{
+			if (g_hu.look < 2u)
+			{
+				hu_look(object, g_hu.look + 1u);
+				g_hu.time = 320u;
+			}
+			else
+			{
+				hu_look(object, HU_LOOK_FLY);
+				g_hu.seat = (g_hu.seat + SEATS - 1u) % SEATS;   /* (the one chosen at random first) */
+				if (!hu_next_player())
+					hu_puff(object);
+			}
+		}
+		hu_place(object, -1, 0);
+		break;
+	case HU_TO_PLAYER:
+	{
+		const uint32_t player = SEAT_OBJECT(g_hu.seat);
+		int dx, dy;
+
+		if (!in_play(g_hu.seat) || --g_hu.time == 0u)
+		{
+			if (!hu_next_player())
+				hu_puff(object);
+			hu_place(object, -1, 0);
+			break;
+		}
+		dx = ((int)(int16_t)OBJECT(player)->screen_x << 8) - g_hu.x;
+		dy = (hu_line(player) << 8) - g_hu.line;
+		if (abs(dx) < 0x18 << 8 && abs(dy) < 0x10 << 8)
+		{
+			/* (in reach: it slaps, at the player's depth and height) */
+			g_hu.step = HU_SLAP;
+			g_hu.time = hu_time(HU_LOOK_SLAP);
+			hu_look(object, HU_LOOK_SLAP);
+			OBJECT(object)->flags = (uint8_t)((OBJECT(object)->flags & ~0x08u) | 0x04u);
+			OBJECT(object)->attack = 4u;            /* (knocks down: that game's blow 6) */
+			OBJECT(object)->damage = 0x503u;        /* (20 of a life of 40, on every hit) */
+			hu_place(object, (int)(int16_t)OBJECT(player)->screen_y, (int)OBJECT(player)->height_whole);
+			break;
+		}
+		{
+			const int64_t length = hu_root((uint64_t)((int64_t)dx * dx + (int64_t)dy * dy));
+			const int64_t step = length > HU_SPEED ? HU_SPEED : length;
+
+			if (length > 0)
+			{
+				g_hu.x += (int32_t)((int64_t)dx * step / length);
+				g_hu.line += (int32_t)((int64_t)dy * step / length);
+			}
+		}
+		hu_place(object, -1, 0);
+		break;
+	}
+	case HU_SLAP:
+		if (--g_hu.time == 0u)
+		{
+			OBJECT(object)->flags &= (uint8_t)~0x0Cu;
+			hu_look(object, HU_LOOK_FLY);
+			if (!hu_next_player())
+				hu_puff(object);
+			hu_place(object, -1, 0);
+		}
+		break;
+	default:                        /* (its puff, then gone, and the count starts again) */
+		if (--g_hu.time == 0u)
+		{
+			kt_gone(object, t);
+			g_hu.object = 0u;
+			g_hu.frames = 0u;
+		}
+		break;
+	}
+}
+
+/* each frame of the other game's stages, after its list's walk */
+static void hurry_up_frame(void)
+{
+	unsigned foot = 0;
+
+	if (g_hu.object != 0u && (OBJECT(g_hu.object)->flags == 0u || goon_of(g_hu.object)->hat != KT_HAT
+		|| goon_of(g_hu.object)->type != HU_TYPE))
+		g_hu.object = 0u;       /* (cleared with the stage's objects) */
+	if (g_hu.object != 0u || getenv("TMNT_NO_HURRY_UP"))
+	{
+		g_hu.frames = 0u;
+		return;
+	}
+	for (uint32_t object = OBJECT_ADDRESS(4); object < OBJECT_ADDRESS(60); object += 0x50u)
+		foot += OBJECT(object)->flags != 0u && foot_kind(object, false);
+	if (!mod_simpsons_camera_idle() || springfield_enemies() != 0u || foot != 0u)
+	{
+		g_hu.frames = 0u;
+		return;
+	}
+	if (++g_hu.frames < 0x100u)
+		return;
+	g_hu.frames = 0u;
+	/* (that game's 148 across, 80 up and 80 high on its screen: here 169 across and its line 59 above the camera's
+	   height, the place it shows at there, measured on both games' pictures) */
+	g_hu.x = 0x169 << 8;
+	g_hu.line = (0x59 + mod_simpsons_camera_y()) << 8;                   /* (its depth and its height) */
+	g_hu.object = kt_make_of(HU_TYPE, 0u, 0u, 0x169, (g_hu.line >> 8) - 0x80, 0x80u, 0u);
+	if (g_hu.object == 0u)
+		return;
+	g_hu.step = HU_IN;
+	g_hu.look = 0u;
+	g_hu.time = 512u;
+	g_hu.sound = 0u;
+	g_hu.visits = 0u;
+	g_hu.seat = random_below(SEATS, g_hu.object) % SEATS;
+	g_hu.camera_x = mod_simpsons_camera_x();
+	OBJECT(g_hu.object)->flags = 0x81u;
+	hu_place(g_hu.object, -1, 0);
+	if (getenv("TMNT_GOONS_LOG"))
+		fprintf(stderr, "frame %llu: the HURRY UP comes\n", (unsigned long long)tmnt_board.frame);
+}
+
 static void run_krusty_thing(uint32_t object, goon *t)
 {
+	if (t->type == HU_TYPE)         /* (the HURRY UP: its section) */
+	{
+		hu_run(object, t);
+		return;
+	}
 	g_type = t->type;
 	g_block = t->type;
 	if (t->type == 76u)             /* (Springfield Butte's closing scene's: what has its frames counts them, then gone) */
@@ -23027,6 +23367,7 @@ void mod_springfield_spawns(void)
 	power_plant_frame();
 	mod_bonus_frame();
 	mod_simpsons_spawns();
+	hurry_up_frame();
 	foot_arrivals();
 	if (mod_krustyland())
 		teacup_ride_frame();

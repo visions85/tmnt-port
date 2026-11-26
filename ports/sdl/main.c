@@ -1536,11 +1536,13 @@ static void save_settings(void)
 		settings->dsw[1], settings->dsw[2], settings->name);
 	fprintf(output, "mod_game=%d\ncross_game_enemies=%d\ncolors=%s\nmod_hud=%s\n", settings->mod_game, settings->cross_enemies,
 		settings->show_colours ? "improved" : "original", settings->minimal_hud ? "minimal" : "full");    /* MOD */
-	fprintf(output, "cpu=");    /* MOD: the last choice's CPU players, seat:level:character (seats 1-8) */
+	fprintf(output, "cpu=");    /* MOD: the last choice's CPU players, seat:level:character (seats 1-8), and :nes for
+	                               a turtle with its NES look */
 	for (int seat = 0, first = 1; seat < 8; seat++)
 		if (settings->cpu_level[seat])
 		{
-			fprintf(output, "%s%d:%d:%d", first ? "" : ",", seat + 1, settings->cpu_level[seat], settings->cpu_character[seat]);
+			fprintf(output, "%s%d:%d:%d%s", first ? "" : ",", seat + 1, settings->cpu_level[seat], settings->cpu_character[seat],
+				settings->cpu_nes[seat] ? ":nes" : "");
 			first = 0;
 		}
 	fprintf(output, "\ncpu_level=%d\n", settings->cpu_last_level);
@@ -1590,14 +1592,18 @@ static void load_settings(void)
 			int seat, level, character, used;
 
 			memset(settings->cpu_level, 0, sizeof(settings->cpu_level));
+			memset(settings->cpu_nes, 0, sizeof(settings->cpu_nes));
 			while (sscanf(at, "%d:%d:%d%n", &seat, &level, &character, &used) == 3)
 			{
 				if (seat >= 1 && seat <= 8 && level >= 1 && level <= 8 && character >= 0 && character < 8)
 				{
 					settings->cpu_level[seat - 1] = (uint8_t)level;
 					settings->cpu_character[seat - 1] = (uint8_t)character;
+					settings->cpu_nes[seat - 1] = strncmp(at + used, ":nes", 4) == 0;
 				}
 				at += used;
+				if (strncmp(at, ":nes", 4) == 0)
+					at += 4;
 				if (*at != ',')
 					break;
 				at++;

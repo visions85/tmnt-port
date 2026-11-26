@@ -893,6 +893,17 @@ static void end_reset(void)
 	memset(&g_end, 0, sizeof(g_end));
 }
 
+/* For the HURRY UP's count (objects/mod_goon.c, as that game's stages/rank.c, hurry_up_timer): the stage in play, its
+   camera record's entry one where the stage still scrolls on (the entry's last byte, that game's stage_scrolls_on: 0
+   at a boss's part), and the camera neither held nor moved this frame (after the list's walk, which holds it) */
+bool mod_simpsons_camera_idle(void)
+{
+	const uint8_t *data = entry_of(g_cam.entry);
+
+	return g_cam.on && g_end.state == STAGE_PLAY && data != NULL && data[MOD_CAMERA_ENTRY - 1u] != 0u && !g_cam.held_x
+		&& !g_cam.held_y && g_cam.moved_x == 0 && g_cam.moved_y == 0;
+}
+
 static bool all_idle(void)
 {
 	for (unsigned seat = 0; seat < SEATS; seat++)

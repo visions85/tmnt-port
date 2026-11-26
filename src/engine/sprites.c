@@ -532,13 +532,13 @@ void check_attacks(void)
 										OBJECT(object)->hit_object = turtle_2;
 										OBJECT(turtle_2)->hit = OBJECT(object)->attack;
 										health_bars = (((uint32_t)OBJECT(turtle_2)->health_bars << 8u) | OBJECT(turtle_2)->health);
-										t12 = (uint8_t)OBJECT(object)->damage;
+										damage_2 = (uint16_t)mod_enemy_blow(object, OBJECT(object)->damage);        /* MOD: on the other game's stages its blow there */
+										t12 = (uint8_t)damage_2;
 										t13 = (uint8_t)health_bars;
 										health_bars = (uint16_t)((health_bars & ~0xFFu) | (uint8_t)(t13 - t12));
 										if (t13 <= t12)
 										{
-											health_bars = (uint16_t)((health_bars & ~0xFFu) | (uint8_t)OBJECT(object)->damage);
-											damage_2 = OBJECT(object)->damage;
+											health_bars = (uint16_t)((health_bars & ~0xFFu) | (uint8_t)damage_2);
 											t14 = health_bars;
 											health_bars = (uint16_t)(t14 - damage_2);
 											if (t14 < damage_2)
@@ -560,13 +560,13 @@ void check_attacks(void)
 									OBJECT(object)->hit_object = turtle_2;
 									OBJECT(turtle_2)->hit = OBJECT(object)->attack;
 									health_bars = (((uint32_t)OBJECT(turtle_2)->health_bars << 8u) | OBJECT(turtle_2)->health);
-									t12 = (uint8_t)OBJECT(object)->damage;
+									damage_2 = (uint16_t)mod_enemy_blow(object, OBJECT(object)->damage);        /* MOD: on the other game's stages its blow there */
+									t12 = (uint8_t)damage_2;
 									t13 = (uint8_t)health_bars;
 									health_bars = (uint16_t)((health_bars & ~0xFFu) | (uint8_t)(t13 - t12));
 									if (t13 <= t12)
 									{
-										health_bars = (uint16_t)((health_bars & ~0xFFu) | (uint8_t)OBJECT(object)->damage);
-										damage_2 = OBJECT(object)->damage;
+										health_bars = (uint16_t)((health_bars & ~0xFFu) | (uint8_t)damage_2);
 										t14 = health_bars;
 										health_bars = (uint16_t)(t14 - damage_2);
 										if (t14 < damage_2)

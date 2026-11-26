@@ -371,6 +371,7 @@ static void choose_turtle(int mode)
 			console.choice_turtle[seat] = character;
 			console.choice_picked[seat] = true;
 			console.choice_cpu[seat] = console_settings.cpu_level[seat];
+			console.choice_nes[seat] = console_settings.cpu_nes[seat] && character < 4 && mod_nes_available();
 		}
 	if (console.choice_turtle[console.chooser] >= 0)
 		console.choice_turtle[console.chooser] = free_turtle(console.chooser, console.choice_turtle[console.chooser], 1);
@@ -1146,11 +1147,14 @@ static void start_chosen_game(void)
 		{
 			const uint8_t level = (uint8_t)(console.choice_picked[seat] ? console.choice_cpu[seat] : 0);
 			const uint8_t character = (uint8_t)(level ? console.choice_turtle[seat] : console_settings.cpu_character[seat]);
+			const bool nes = level ? console.choice_nes[seat] : console_settings.cpu_nes[seat];
 
-			if (console_settings.cpu_level[seat] != level || console_settings.cpu_character[seat] != character)
+			if (console_settings.cpu_level[seat] != level || console_settings.cpu_character[seat] != character
+				|| console_settings.cpu_nes[seat] != nes)
 			{
 				console_settings.cpu_level[seat] = level;
 				console_settings.cpu_character[seat] = character;
+				console_settings.cpu_nes[seat] = nes;
 				console_settings.changed = true;
 			}
 		}
@@ -1194,6 +1198,7 @@ static bool add_cpu(int player)
 			console.choice_turtle[seat] = character;
 			console.choice_picked[seat] = false;
 			console.choice_cpu[seat] = level < 1 ? 1 : level > 8 ? 8 : level;
+			console.choice_nes[seat] = false;
 			console.choice_editing[player] = seat;
 			queue_sound_command(MOVE_SOUND);
 			return true;
@@ -1224,6 +1229,7 @@ static void cpu_setup(int player, uint32_t pressed, bool shown)
 	if (*turtle < 0 || !*level)
 	{
 		console.choice_editing[player] = -1;    /* (taken over meanwhile) */
+		console.choice_start_frames[player] = 0;
 		return;
 	}
 	if (pressed & ACTION_BIT(ACTION_BACK))
@@ -1231,7 +1237,26 @@ static void cpu_setup(int player, uint32_t pressed, bool shown)
 		*turtle = -1;
 		*level = 0;
 		console.choice_picked[seat] = false;
+		console.choice_nes[seat] = false;
 		console.choice_editing[player] = -1;
+		console.choice_start_frames[player] = 0;
+		return;
+	}
+	bool pick = false, nes = false;
+
+	if (console.choice_start_frames[player] > 0)
+	{
+		/* (START held on a turtle, as a player's: the CPU player's NES look, once held NES_HOLD frames) */
+		if ((console.starts_held & (1u << player)) && ++console.choice_start_frames[player] < NES_HOLD)
+			return;
+		nes = (console.starts_held & (1u << player)) != 0;
+		pick = true;
+		console.choice_start_frames[player] = 0;
+	}
+	else if (shown && !console_coins_on() && (pressed & ACTION_BIT(ACTION_START)) && *turtle < 4 && mod_nes_available()
+		&& free_turtle(seat, *turtle, 1) == *turtle)
+	{
+		console.choice_start_frames[player] = 1;
 		return;
 	}
 	if (change(pressed))
@@ -1250,9 +1275,12 @@ static void cpu_setup(int player, uint32_t pressed, bool shown)
 		(*level)--;
 		queue_sound_command(MOVE_SOUND);
 	}
-	if (shown && picked(pressed) && free_turtle(seat, *turtle, 1) == *turtle)
+	if (shown && (pick || picked(pressed)) && free_turtle(seat, *turtle, 1) == *turtle)
 	{
 		console.choice_picked[seat] = true;
+		console.choice_nes[seat] = nes && *turtle < 4;    /* (MOD: its NES look, START held) */
+		if (nes)
+			queue_sound_command(MOVE_SOUND);
 		console.choice_editing[player] = -1;
 		if (console_settings.cpu_last_level != *level)
 		{
@@ -1988,7 +2016,9 @@ static void choice_overlay(void)
 		{
 			char cpu_tag[3] = { 'C', (char)('0' + console.choice_cpu[player]), 0 };    /* (MOD: a CPU player, its level) */
 			char nes_tag[3] = { 'N', (char)('1' + player), 0 };    /* (MOD: a turtle with its NES look) */
-			const char *tag = console.choice_cpu[player] ? cpu_tag
+			const char *tag = console.choice_cpu[player] && !(console.choice_nes[player] && console.choice_picked[player]
+				&& (console.page_frames & 32)) ? cpu_tag
+				: console.choice_cpu[player] ? "NE"    /* (MOD: a CPU player's NES look, by turns with its level) */
 				: console.choice_nes[player] && console.choice_picked[player] ? nes_tag : tags[player];
 
 			if (!eight)
@@ -2005,6 +2035,19 @@ static void choice_overlay(void)
 		if (console.choice_editing[player] >= 0)
 		{
 			char line[48];
+			const int seat = console.choice_editing[player];
+
+			if (console.choice_start_frames[player] > 0)    /* (START held: the CPU player's NES look coming) */
+			{
+				draw_game_letters_centred(target, CHOICE_JOIN_Y, 1, player_colours[player], "KEEP HOLDING START: NES LOOK");
+				return;
+			}
+			if (console.choice_turtle[seat] >= 0 && console.choice_turtle[seat] < 4 && mod_nes_available()
+				&& (console.page_frames / 48) % 2 == 1)
+			{
+				draw_game_letters_centred(target, CHOICE_JOIN_Y, 1, player_colours[player], "HOLD START FOR THE NES LOOK");
+				return;
+			}
 
 			snprintf(line, sizeof(line), "CPU LEVEL %d - UP DOWN, JUMP REMOVES", console.choice_cpu[console.choice_editing[player]]);
 			draw_game_letters_centred(target, CHOICE_JOIN_Y, 1, player_colours[player], line);
