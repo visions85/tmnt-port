@@ -158,6 +158,19 @@ static bool start_open(int slot)
 		|| console_coins_put[slot] <= (console.boss_rush ? BOSS_RUSH_CONTINUES : SPLINTER_WAY_CONTINUES);
 }
 
+/* MOD: a CPU player's seat out of lives comes back in only as a START would bring it (src/system/mod_cpu.c): in
+   Splinter Way while its continues last, each counted as a coin (its first coming in, by the game's own join, is
+   not counted: its coins are its continues) */
+bool console_cpu_may_return(unsigned seat)
+{
+	if (seat >= CONSOLE_PLAYERS || console.mode != MODE_SPLINTER_WAY)
+		return true;
+	if (console_coins_put[seat] >= (console.boss_rush ? BOSS_RUSH_CONTINUES : SPLINTER_WAY_CONTINUES))
+		return false;
+	console_coins_put[seat]++;
+	return true;
+}
+
 /* ---- COINS (players' issue 17) ---- */
 
 static bool coin_starts[CONSOLE_PLAYERS];    /* this frame's coins (console_coin): their players' START, with a credit */

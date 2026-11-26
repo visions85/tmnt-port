@@ -1122,6 +1122,7 @@ static void start_chosen_game(void)
 		console_slot_of[player] = -1;
 		console_coins_put[player] = 0;
 	}
+	mod_cpu_set_return(console_cpu_may_return);    /* (MOD: a CPU player's continues, as a START's) */
 	for (int seat = 0; seat < CONSOLE_PLAYERS; seat++)
 	{
 		mod_cpu_set((unsigned)seat, 0u);    /* (MOD: the seats a player's, but those the choice gives the game) */

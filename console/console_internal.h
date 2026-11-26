@@ -118,6 +118,7 @@ extern int console_same_turtle;
 /* Each player's slot (0-3, the cabinet's: its turtle), -1 for none; and the coins put in on each slot this game */
 extern int console_slot_of[CONSOLE_PLAYERS];
 extern int console_coins_put[CONSOLE_PLAYERS];
+bool console_cpu_may_return(unsigned seat);    /* (MOD: a CPU player's continue, as a START's: console.c) */
 
 /* A player starts on 'slot' (with a coin when he has no lives): the coin's and attack's frames on the board */
 void console_join(int slot);

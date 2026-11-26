@@ -982,3 +982,34 @@ uint32_t mod_pickup_food_lying(uint32_t turtle)
 	}
 	return best;
 }
+
+/* MOD: for a CPU player: the weapon lying on the screen nearest it that its character takes (0: none), and whether it
+   is near enough to take it with a press of attack */
+uint32_t mod_pickup_weapon_lying(uint32_t turtle, bool *in_reach)
+{
+	const unsigned player = OBJECT(turtle)->kind & 7u;
+	uint32_t best = 0u;
+	int best_distance = 0x7FFF;
+
+	for (uint32_t object = OBJECT_ADDRESS(4); object < OBJECT_ADDRESS(40); object += 0x50u)
+	{
+		const pickup *p = pickup_of(object);
+		int distance;
+
+		if (OBJECT(object)->flags == 0u || (OBJECT(object)->kind & 0x7Fu) != PICKUP_KIND || OBJECT(object)->routine != LYING
+			|| (p->what & (WEAPON | PELLET)) != WEAPON || (mod_player_character[player] < 4u && !turtle_takes(p->what & 3u)))
+			continue;
+		if ((int16_t)OBJECT(object)->screen_x < 0x64 || (int16_t)OBJECT(object)->screen_x > 0x19C)
+			continue;
+		distance = abs((int16_t)OBJECT(object)->screen_x - (int16_t)OBJECT(turtle)->screen_x)
+			+ 2 * abs((int16_t)OBJECT(object)->screen_y - (int16_t)OBJECT(turtle)->screen_y);
+		if (distance < best_distance)
+		{
+			best = object;
+			best_distance = distance;
+		}
+	}
+	if (in_reach)
+		*in_reach = best && reaches(best, turtle);
+	return best;
+}

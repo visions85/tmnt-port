@@ -13407,6 +13407,20 @@ int mod_cpu_target(uint32_t object)
 	return 1;
 }
 
+/* For a CPU player (system/mod_cpu.c): whether an enemy of the other game's is a stage's boss (or a part of one: the
+   Krusty balloon, the gangsters, the wrestler, the football player, the bear, Dreamland's boss, Channel 6's, Smithers
+   and Mr. Burns' robot), where its special attack is kept for */
+bool mod_goon_boss(uint32_t object)
+{
+	unsigned type;
+
+	if (object < OBJECT_ADDRESS(4) || (OBJECT(object)->kind & 0x7Fu) != GOON_KIND || goon_of(object)->hat == KT_HAT)
+		return false;
+	type = goon_of(object)->type;
+	return type == 50u || type == 52u || type == 59u || type == 60u || type == 68u || type == 75u || type == DB_TYPE
+		|| type == C6B_TYPE || type == SM_TYPE || type == BR_TYPE;
+}
+
 static void channel6_thing_run(uint32_t object, goon *t)
 {
 	switch (t->variant)

@@ -2932,12 +2932,17 @@ int mod_blow_depth(uint32_t object);
 void mod_turtle_sound(uint32_t object, uint8_t sound, unsigned voice);
 void mod_nes_blow(uint32_t turtle, bool beaten);
 int mod_cpu_target(uint32_t object);
+bool mod_goon_boss(uint32_t object);
 uint32_t mod_pickup_food_lying(uint32_t turtle);
 /* MOD: system/mod_cpu.c, the players the game plays itself */
 void mod_cpu_set(unsigned seat, unsigned level);
 unsigned mod_cpu_level(unsigned seat);
 unsigned mod_cpu_cool_left(unsigned seat);
 void mod_cpu_inputs(void);
+void mod_cpu_set_return(bool (*may_return)(unsigned seat));
+uint32_t mod_pickup_weapon_lying(uint32_t turtle, bool *in_reach);
+int mod_team_partner(unsigned seat, bool *leads);
+unsigned mod_team_still(unsigned seat);
 /* MOD: objects/mod_pickups.c */
 uint32_t mod_pickup_run(uint32_t object);
 void mod_enemy_beaten(uint32_t object);

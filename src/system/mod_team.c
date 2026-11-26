@@ -173,6 +173,22 @@ bool mod_team_on(unsigned seat)
 	return seat < SEATS && g_team[seat].state != T_NONE;
 }
 
+/* for a CPU player (system/mod_cpu.c): a teamed seat's partner (-1: none), whether it leads, and the frames a seat has
+   stood still toward a team-up */
+int mod_team_partner(unsigned seat, bool *leads)
+{
+	if (seat >= SEATS || g_team[seat].state == T_NONE)
+		return -1;
+	if (leads)
+		*leads = g_team[seat].leads;
+	return g_team[seat].partner;
+}
+
+unsigned mod_team_still(unsigned seat)
+{
+	return seat < SEATS ? g_team[seat].still : 0u;
+}
+
 static void stand(unsigned seat)
 {
 	uint32_t ignored = 0, ignored_2 = 0, ignored_3 = 0;
