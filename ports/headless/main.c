@@ -121,6 +121,7 @@ static struct
 	uint32_t action;
 	int player;
 	bool own;    /* (a PLAYER given: up ... back are that player's stick and buttons, not the menus' keys) */
+	int held;    /* (MOD: start's frames held, a fourth number: the choice's NES look) */
 } actions[MAX_ACTIONS];
 static size_t action_count;
 
@@ -141,7 +142,7 @@ static const char *load_actions(const char *path)
 	static const char *const names[ACTIONS] = { "up", "down", "left", "right", "accept", "back", "start" };
 	char line[256], name[32];
 	unsigned long long frame;
-	int player;
+	int player, held;
 	FILE *input = fopen(path, "r");
 
 	if (!input)
@@ -150,8 +151,11 @@ static const char *load_actions(const char *path)
 	{
 		int action, read;
 
-		if (line[0] == '#' || (read = sscanf(line, "%llu %31s %d", &frame, name, &player)) < 2)
+		held = 0;
+		if (line[0] == '#' || (read = sscanf(line, "%llu %31s %d %d", &frame, name, &player, &held)) < 2)
 			continue;
+		if (read == 4)
+			read = 3;
 		for (action = 0; action < ACTIONS && strcmp(name, names[action]) != 0; action++)
 			;
 		actions[action_count].frame = frame;
@@ -168,6 +172,7 @@ static const char *load_actions(const char *path)
 			actions[action_count].action = ACTION_BIT(action);
 		actions[action_count].player = read == 3 && player >= 1 && player <= CONSOLE_PLAYERS ? player - 1 : 0;
 		actions[action_count].own = read == 3;
+		actions[action_count].held = held > 0 ? held : 1;
 		action_count++;
 	}
 	fclose(input);
@@ -250,6 +255,15 @@ static void console_inputs(void)
 		return;
 	}
 	console_actions(menu_actions);
+	{
+		uint8_t held = 0;    /* (MOD: the STARTs held this frame: a start's frames from its own on) */
+
+		for (size_t index = 0; index < action_count; index++)
+			if (actions[index].action == ACTION_BIT(ACTION_START) && FRAMES_RUN >= actions[index].frame
+				&& FRAMES_RUN < actions[index].frame + (uint64_t)actions[index].held)
+				held |= (uint8_t)(1u << actions[index].player);
+		console_starts_held(held);
+	}
 	console_controls(pressed, starts);
 }
 #endif

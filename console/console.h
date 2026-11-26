@@ -59,6 +59,9 @@ void console_actions(uint32_t pressed);
    the slot's coin and attack (the board's inputs for the next frame). Out of a game, what a player newly presses
    is also a menu action (the stick's directions, attack ACCEPT, jump BACK) */
 void console_controls(const uint8_t pressed[CONSOLE_PLAYERS], uint8_t starts);
+/* MOD: each player's START held this frame (bit n: player n's), from the port before console_controls: a START held
+   on a turtle on the choice picks its NES look */
+void console_starts_held(uint8_t held);
 
 /* The picture the console draws over: the frame the video drew, with WIDE's columns more at its sides ('left' and
    'right': tmnt_video_wide_frame's, 0 without WIDE), its rows 'stride' pixels apart, the board's column 0 of each at

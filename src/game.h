@@ -2928,6 +2928,9 @@ uint32_t mod_object_zoom_y(uint32_t object);
 uint32_t mod_player_damage(uint32_t player, uint32_t enemy, uint32_t damage);
 int mod_object_in_front(uint32_t object);
 int mod_blow_depth(uint32_t object);
+/* MOD: system/mod_nes.c, the turtles' NES look's sounds */
+void mod_turtle_sound(uint32_t object, uint8_t sound, unsigned voice);
+void mod_nes_blow(uint32_t turtle, bool beaten);
 int mod_cpu_target(uint32_t object);
 uint32_t mod_pickup_food_lying(uint32_t turtle);
 /* MOD: system/mod_cpu.c, the players the game plays itself */

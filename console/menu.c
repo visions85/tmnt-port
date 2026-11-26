@@ -335,6 +335,8 @@ static bool picked(uint32_t pressed)
 	return (pressed & (ACTION_BIT(ACTION_ACCEPT) | ACTION_BIT(ACTION_START))) != 0;
 }
 
+#define NES_HOLD    40    /* MOD: the frames START is held on a turtle on the choice for its NES look */
+
 /* MOD: whether the choice can have CPU players (src/system/mod_cpu.c): not RONIN's one player, not a LAN game */
 static bool cpu_players_allowed(void)
 {
@@ -355,6 +357,8 @@ static void choose_turtle(int mode)
 			: -1;    /* (MOD: the character he played last) */
 		console.choice_cpu[player] = 0;
 		console.choice_editing[player] = -1;
+		console.choice_nes[player] = false;
+		console.choice_start_frames[player] = 0;
 	}
 	/* (MOD: the last choice's CPU players again, on their seats, picked; the chooser's seat his own) */
 	for (int seat = 0; seat < CONSOLE_PLAYERS && cpu_players_allowed(); seat++)
@@ -1119,13 +1123,17 @@ static void start_chosen_game(void)
 		console_coins_put[player] = 0;
 	}
 	for (int seat = 0; seat < CONSOLE_PLAYERS; seat++)
+	{
 		mod_cpu_set((unsigned)seat, 0u);    /* (MOD: the seats a player's, but those the choice gives the game) */
+		mod_set_player_nes((unsigned)seat, 0);    /* (MOD: and their turtles' own look, but the NES picks') */
+	}
 	for (int player = 0; player < CONSOLE_PLAYERS; player++)
 		if (console.choice_turtle[player] >= 0 && console.choice_picked[player])
 		{
 			const int slot = console.ronin ? 0 : player;    /* (RONIN: its one player on the first seat, its box) */
 
 			mod_set_player_character((unsigned)slot, (unsigned)console.choice_turtle[player]);
+			mod_set_player_nes((unsigned)slot, console.choice_nes[player] && console.choice_turtle[player] < 4);
 			console_slot_of[player] = slot;
 			if (console.choice_cpu[player] && cpu_players_allowed())
 				mod_cpu_set((unsigned)slot, (unsigned)console.choice_cpu[player]);    /* (MOD: the game brings it in) */
@@ -1299,6 +1307,7 @@ static void choice_page(const uint32_t player_pressed[CONSOLE_PLAYERS])
 		}
 		if (pressed & ACTION_BIT(ACTION_BACK))
 		{
+			console.choice_start_frames[player] = 0;    /* (MOD: a START held let go of) */
 			if (*chosen)
 				*chosen = false;
 			else if (player != console.chooser)
@@ -1322,16 +1331,36 @@ static void choice_page(const uint32_t player_pressed[CONSOLE_PLAYERS])
 			continue;    /* (MOD: a CPU player added, set up by him) */
 		if (shown && cpu_players_allowed() && (pressed & ACTION_BIT(ACTION_UP)) && edit_cpu(player))
 			continue;
+		bool pick = false, nes = false;
+
+		if (console.choice_start_frames[player] > 0)
+		{
+			/* (MOD: START held on a turtle: its NES look, once held NES_HOLD frames; let go before, the turtle) */
+			if ((console.starts_held & (1u << player)) && ++console.choice_start_frames[player] < NES_HOLD)
+				continue;
+			nes = (console.starts_held & (1u << player)) != 0;
+			pick = true;
+			console.choice_start_frames[player] = 0;
+		}
+		else if (shown && !console_coins_on() && (pressed & ACTION_BIT(ACTION_START)) && *turtle < 4 && mod_nes_available()
+			&& free_turtle(player, *turtle, 1) == *turtle)
+		{
+			console.choice_start_frames[player] = 1;    /* (MOD: START on a turtle: held, its NES look) */
+			continue;
+		}
 		if (change(pressed))
 		{
 			const int other = free_turtle(player, *turtle + change(pressed), change(pressed));
 
 			*turtle = other >= 0 ? other : *turtle;
 		}
-		if (shown && (console_coins_on() ? console.player_coined[player] : picked(pressed))
+		if (shown && (pick || (console_coins_on() ? console.player_coined[player] : picked(pressed)))
 			&& free_turtle(player, *turtle, 1) == *turtle)    /* (COINS: his coin picks it, its credit) */
 		{
 			*chosen = true;
+			console.choice_nes[player] = nes;    /* (MOD) */
+			if (nes)
+				queue_sound_command(MOVE_SOUND);
 			for (int other = 0; other < CONSOLE_PLAYERS; other++)
 				if (other != player && console.choice_turtle[other] == *turtle && !console.choice_picked[other])
 					console.choice_turtle[other] = free_turtle(other, *turtle, 1);    /* (off the picked one) */
@@ -1957,7 +1986,9 @@ static void choice_overlay(void)
 		if (console.choice_picked[player] || (console.page_frames & 16) == 0)
 		{
 			char cpu_tag[3] = { 'C', (char)('0' + console.choice_cpu[player]), 0 };    /* (MOD: a CPU player, its level) */
-			const char *tag = console.choice_cpu[player] ? cpu_tag : tags[player];
+			char nes_tag[3] = { 'N', (char)('1' + player), 0 };    /* (MOD: a turtle with its NES look) */
+			const char *tag = console.choice_cpu[player] ? cpu_tag
+				: console.choice_nes[player] && console.choice_picked[player] ? nes_tag : tags[player];
 
 			if (!eight)
 				draw_game_letters(target, x + (PICTURE_WIDTH - on[turtle] * 24) / 2 + drawn[turtle] * 24 + 4, CHOICE_NAME_Y,
@@ -1978,10 +2009,18 @@ static void choice_overlay(void)
 			draw_game_letters_centred(target, CHOICE_JOIN_Y, 1, player_colours[player], line);
 			return;
 		}
-	if (console.page == PAGE_CHOICE && in < CONSOLE_PLAYERS && !console.ronin && (console.page_frames & 64) >= 32
+	for (int player = 0; player < CONSOLE_PLAYERS && console.page == PAGE_CHOICE; player++)
+		if (console.choice_start_frames[player] > 0)    /* (a START held: the NES look coming) */
+		{
+			draw_game_letters_centred(target, CHOICE_JOIN_Y, 1, player_colours[player], "KEEP HOLDING START: NES LOOK");
+			return;
+		}
+	if (console.page == PAGE_CHOICE && !console.ronin && mod_nes_available() && (console.page_frames / 32) % 3 == 2)
+		draw_game_letters_centred(target, CHOICE_JOIN_Y, 1, GAME_LETTERS_OWN, "HOLD START FOR THE NES LOOK");
+	else if (console.page == PAGE_CHOICE && in < CONSOLE_PLAYERS && !console.ronin && (console.page_frames / 32) % 3 == 1
 		&& cpu_players_allowed())
 		draw_game_letters_centred(target, CHOICE_JOIN_Y, 1, GAME_LETTERS_OWN, "DOWN ADDS A CPU PLAYER");
-	else if (console.page == PAGE_CHOICE && in < CONSOLE_PLAYERS && !console.ronin && (console.page_frames & 32) == 0)
+	else if ((console.page_frames / 32) % 3 == 0 && console.page == PAGE_CHOICE && in < CONSOLE_PLAYERS && !console.ronin)
 		draw_game_letters_centred(target, CHOICE_JOIN_Y, 1, GAME_LETTERS_OWN,
 			console_coins_on() ? "INSERT COIN TO PLAY" : "PRESS START TO JOIN");    /* (COINS: a coin picks) */
 }

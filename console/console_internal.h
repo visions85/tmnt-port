@@ -99,6 +99,10 @@ typedef struct
 	int choice_cpu[CONSOLE_PLAYERS];       /* MOD: a seat the game plays itself, its level 1-8 (0: a player's; kept
 	                                          for RESTART), src/system/mod_cpu.c */
 	int choice_editing[CONSOLE_PLAYERS];   /* MOD: the CPU seat each player is setting up on the choice (-1: none) */
+	bool choice_nes[CONSOLE_PLAYERS];      /* MOD: a turtle picked with its NES look (START held on it; kept for
+	                                          RESTART) */
+	int choice_start_frames[CONSOLE_PLAYERS];    /* MOD: frames START has been held on the choice (0: not) */
+	uint8_t starts_held;                   /* MOD: each player's START held (console_starts_held) */
 	int turtle_change[CONSOLE_PLAYERS];    /* a continue's turtle change: the turtle each player has on it, plus 1
 	                                          (0: none; console.c's start_pressed, turtle_change_frame) */
 } console_state;

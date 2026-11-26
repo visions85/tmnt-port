@@ -432,6 +432,7 @@ void check_attacks(void)
 										}
 										OBJECT(object_2)->health_bars = (uint8_t)(health_bars >> 8u);
 										OBJECT(object_2)->health = (uint8_t)health_bars;
+										mod_nes_blow(turtle, health_bars == 0u);    /* MOD: (an NES look's sound of it) */
 									}
 								}
 								else if ((int16_t)(height_distance + ATTACK_FRAME(attack)->attack_height) >= 0)
@@ -468,6 +469,7 @@ void check_attacks(void)
 									}
 									OBJECT(object_2)->health_bars = (uint8_t)(health_bars >> 8u);
 									OBJECT(object_2)->health = (uint8_t)health_bars;
+									mod_nes_blow(turtle, health_bars == 0u);    /* MOD: (an NES look's sound of it) */
 								}
 							}
 						}

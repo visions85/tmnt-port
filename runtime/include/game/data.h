@@ -64,6 +64,10 @@ extern uint8_t mod_player_character[8];
 int mod_characters_available(void);
 int mod_character_count(void);
 void mod_set_player_character(unsigned player, unsigned character);
+/* the turtles' NES look, a seat's (the choice: START held on a turtle; TMNT_NES=1,3 for tests), and whether it was made */
+void mod_set_player_nes(unsigned player, int on);
+int mod_player_nes(unsigned player);
+int mod_nes_available(void);
 uint32_t mod_turtle_of(uint32_t player);
 uint32_t mod_animation(uint32_t player, uint32_t animation);
 uint32_t mod_portrait(unsigned character, unsigned *count);
@@ -398,6 +402,10 @@ enum { MOD_VOICE_ATTACK, MOD_VOICE_HURT, MOD_VOICE_DEFEATED, MOD_VOICE_SCREAM, M
 	MOD_VOICES };
 /* ... and the other game's sound effects that are one sample, after the four characters' voices: the mop's swing */
 enum { MOD_EFFECT_MOP = 4 * MOD_VOICES };
+/* ... and after it the turtles' NES look's (src/system/mod_nes.c): the swing, a blow landing, an enemy beaten, hurt,
+   knocked down */
+enum { MOD_NES_SWING = MOD_EFFECT_MOP + 1, MOD_NES_HIT, MOD_NES_DEFEAT, MOD_NES_HURT, MOD_NES_KNOCKED, MOD_NES_SOUNDS };
+int mod_nes_sounds(void);
 /* ... and those its sound program makes on its chips, by the word that game's program queues for its sound board
    (runtime/src/mod_simpsons_board.c runs it): a jump in, a landing, an enemy hit; the mop's swing, the hammer's
    blow, and the slingshot's shot or a weapon thrown away */

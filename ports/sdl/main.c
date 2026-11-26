@@ -1279,6 +1279,13 @@ static void read_controls(void)
 			pause_requested = true;    /* (START of a player in the game: the pause, as a console's) */
 		}
 	console_actions(console_controls_waiting() >= 0 ? 0 : actions_pressed);
+	{
+		uint8_t held = 0;    /* (MOD: each player's START held: the choice's NES look) */
+
+		for (int player = 0; player < PLAYERS && player < 8; player++)
+			held |= (uint8_t)((starts_held[player] ? 1u : 0u) << player);
+		console_starts_held(held);
+	}
 	console_controls(players, starts);
 	actions_pressed = 0;
 }

@@ -135,6 +135,12 @@ float mod_music_gain(void)
 }
 
 /* A sample starts: again from its start when it is playing, else in a free place or the oldest one's */
+/* whether the sounds file has the turtles' NES look's (src/system/mod_nes.c) */
+int mod_nes_sounds(void)
+{
+	return g_count >= MOD_NES_SOUNDS;
+}
+
 void mod_sound_play(unsigned sample)
 {
 	playing *chosen = &g_playing[0];

@@ -2344,8 +2344,7 @@ void CONSOLE_ORIGINAL(turtle_set_attack)(uint16_t move, uint16_t attack, uint32_
 	OBJECT(object)->attack = (uint8_t)attack;
 	attack &= 0x7Fu;
 	sound = turtle_attack_sounds_by_move[attack];
-	queue_sound(sound);
-	mod_voice(OBJECT(object)->kind, MOD_VOICE_ATTACK);    /* MOD */
+	mod_turtle_sound(object, (uint8_t)sound, MOD_VOICE_ATTACK);    /* MOD: (an NES look's own sound) */
 	OBJECT(object)->damage = turtle_attack_damages[attack & 0x7FFFu];
 	move = (uint16_t)((move & 0x7Fu) + 0x300u);
 	turtle_set_state(move, object, &ignored, &ignored_2, &ignored_3);
@@ -2362,8 +2361,7 @@ void turtle_set_state(uint16_t routine_state, uint32_t object, uint32_t *p_playe
 	if (routine_state == 0x411u)
 	{
 		sound = 0x26u;
-		queue_sound(sound);
-		mod_voice(OBJECT(object)->kind, MOD_VOICE_DEFEATED);    /* MOD */
+		mod_turtle_sound(object, (uint8_t)sound, MOD_VOICE_DEFEATED);    /* MOD: (an NES look's own sound) */
 		player_offset = (player_offset & ~0xFFFFu) | OBJECT(object)->kind;
 		player = (uint16_t)player_offset;
 		player_offset = (player_offset & ~0xFFFFu) | (uint16_t)(player_offset << 3);
@@ -3102,8 +3100,7 @@ void CONSOLE_ORIGINAL(turtle_attack_over)(uint8_t held, uint8_t pressed, uint32_
 				OBJECT(object)->attack = (uint8_t)attack_2;
 				attack_2 &= 0x7Fu;
 				sound = turtle_attack_sounds_by_move[attack_2];
-				queue_sound(sound);
-				mod_voice(OBJECT(object)->kind, MOD_VOICE_ATTACK);    /* MOD */
+				mod_turtle_sound(object, (uint8_t)sound, MOD_VOICE_ATTACK);    /* MOD: (an NES look's own sound) */
 				OBJECT(object)->damage = turtle_attack_damages[attack_2 & 0x7FFFu];
 				move = (uint16_t)((move & 7u) + 0x300u);
 				turtle_set_state(move, object, &ignored, &ignored_2, &ignored_3);
@@ -3140,8 +3137,7 @@ void CONSOLE_ORIGINAL(turtle_attack_over)(uint8_t held, uint8_t pressed, uint32_
 					OBJECT(object)->attack = attack;
 					attack = attack & 0x7Fu;
 					sound = turtle_attack_sounds_by_move[attack];
-					queue_sound(sound);
-					mod_voice(OBJECT(object)->kind, MOD_VOICE_ATTACK);    /* MOD */
+					mod_turtle_sound(object, (uint8_t)sound, MOD_VOICE_ATTACK);    /* MOD: (an NES look's own sound) */
 					OBJECT(object)->damage = turtle_attack_damages[attack & 0x7FFFu];
 					thrown_enemy = OBJECT(object)->turtle.hit_target;
 					animation_entry = ANIMATION_ENTRY(turtle_hit_animation_tables[TURTLE_KIND(object)] + ((int32_t)(OBJECT(thrown_enemy)->throw & 7u - 4u)) * 0x4u);
@@ -3163,8 +3159,7 @@ void CONSOLE_ORIGINAL(turtle_attack_over)(uint8_t held, uint8_t pressed, uint32_
 				OBJECT(object)->attack = (uint8_t)attack_2;
 				attack_2 &= 0x7Fu;
 				sound = turtle_attack_sounds_by_move[attack_2];
-				queue_sound(sound);
-				mod_voice(OBJECT(object)->kind, MOD_VOICE_ATTACK);    /* MOD */
+				mod_turtle_sound(object, (uint8_t)sound, MOD_VOICE_ATTACK);    /* MOD: (an NES look's own sound) */
 				OBJECT(object)->damage = turtle_attack_damages[attack_2 & 0x7FFFu];
 				move = (uint16_t)((move & 7u) + 0x300u);
 				turtle_set_state(move, object, &ignored, &ignored_2, &ignored_3);
@@ -3183,8 +3178,7 @@ void CONSOLE_ORIGINAL(turtle_attack_over)(uint8_t held, uint8_t pressed, uint32_
 				OBJECT(object)->attack = (uint8_t)attack_2;
 				attack_2 &= 0x7Fu;
 				sound = turtle_attack_sounds_by_move[attack_2];
-				queue_sound(sound);
-				mod_voice(OBJECT(object)->kind, MOD_VOICE_ATTACK);    /* MOD */
+				mod_turtle_sound(object, (uint8_t)sound, MOD_VOICE_ATTACK);    /* MOD: (an NES look's own sound) */
 				OBJECT(object)->damage = turtle_attack_damages[attack_2 & 0x7FFFu];
 				move = (uint16_t)((move & 7u) + 0x300u);
 				turtle_set_state(move, object, &ignored, &ignored_2, &ignored_3);
@@ -3201,8 +3195,7 @@ void CONSOLE_ORIGINAL(turtle_attack_over)(uint8_t held, uint8_t pressed, uint32_
 			OBJECT(object)->attack = (uint8_t)attack_2;
 			attack_2 &= 0x7Fu;
 			sound = turtle_attack_sounds_by_move[attack_2];
-			queue_sound(sound);
-			mod_voice(OBJECT(object)->kind, MOD_VOICE_ATTACK);    /* MOD */
+			mod_turtle_sound(object, (uint8_t)sound, MOD_VOICE_ATTACK);    /* MOD: (an NES look's own sound) */
 			OBJECT(object)->damage = turtle_attack_damages[attack_2 & 0x7FFFu];
 			move = (uint16_t)((move & 7u) + 0x300u);
 			turtle_set_state(move, object, &ignored, &ignored_2, &ignored_3);
@@ -3236,8 +3229,7 @@ void CONSOLE_ORIGINAL(turtle_attack_over)(uint8_t held, uint8_t pressed, uint32_
 		OBJECT(object)->attack = (uint8_t)attack_2;
 		attack_2 &= 0x7Fu;
 		sound = turtle_attack_sounds_by_move[attack_2];
-		queue_sound(sound);
-		mod_voice(OBJECT(object)->kind, MOD_VOICE_ATTACK);    /* MOD */
+		mod_turtle_sound(object, (uint8_t)sound, MOD_VOICE_ATTACK);    /* MOD: (an NES look's own sound) */
 		OBJECT(object)->damage = turtle_attack_damages[attack_2 & 0x7FFFu];
 		move = (uint16_t)((move & 7u) + 0x300u);
 		turtle_set_state(move, object, &ignored, &ignored_2, &ignored_3);
@@ -3287,8 +3279,7 @@ void CONSOLE_ORIGINAL(turtle_hit)(uint32_t object, uint32_t inputs, uint32_t pre
 		x = turtle_hit_sounds[OBJECT(hit_by)->hit_sound >> 2];
 		if (x != 0xFFu)
 		{
-			queue_sound((uint8_t)x);
-			mod_voice(OBJECT(object)->kind, MOD_VOICE_HURT);    /* MOD */
+			mod_turtle_sound(object, (uint8_t)x, MOD_VOICE_HURT);    /* MOD: (an NES look's own sound) */
 		}
 		OBJECT(object)->turtle.falling = 0u;
 		OBJECT(object)->turtle.hit_reaction = 0u;
@@ -3931,8 +3922,7 @@ void turtle_knocked_flying_fly(uint32_t object)
 	if ((OBJECT(object)->contacts & shl32(1u, (int)(wall_bit))) != 0u)
 	{
 		sound = 0x89u;
-		queue_sound(sound);
-		mod_voice(OBJECT(object)->kind, MOD_VOICE_SCREAM);    /* MOD */
+		mod_turtle_sound(object, (uint8_t)sound, MOD_VOICE_SCREAM);    /* MOD: (an NES look's own sound) */
 		reaction_variant = 2u;
 		if (OBJECT(object)->health_bars == 0u)
 			reaction_variant = 4u;

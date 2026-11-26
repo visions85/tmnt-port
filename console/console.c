@@ -866,9 +866,15 @@ void console_restart_game(void)
 		/* (MOD: the character he plays) */
 		console.choice_turtle[player] = console_slot_of[player] >= 0 ? (int)mod_player_character[console_slot_of[player]] : -1;
 		console.choice_picked[player] = console_slot_of[player] >= 0;
+		console.choice_nes[player] = console_slot_of[player] >= 0 && mod_player_nes((unsigned)console_slot_of[player]);
 	}
 	console_quit_game();
 	console.restarting = true;
+}
+
+void console_starts_held(uint8_t held)
+{
+	console.starts_held = held;
 }
 
 void console_controls_held(const uint8_t pressed[CONSOLE_PLAYERS])
@@ -894,7 +900,13 @@ void console_describe(char *text, size_t size)
 		console.level_select && console.original_turtles ? ", original turtles" : "", console_same_turtle >= 0 ? ", same turtle" : "", console.ronin ? ", ronin" : console.boss_rush ? (console.rush_crossing ? ", boss rush, crossing" : ", boss rush") : "");
 	length = strlen(text);
 	if (length < size)    /* (MOD: its settings, and players 5 to 8's slots) */
-		snprintf(text + length, size - length, ", slots 5-8 %d %d %d %d, stage %u, cross-game enemies %s", console_slot_of[4],
-			console_slot_of[5], console_slot_of[6], console_slot_of[7], mod_stage_chosen(), mod_goons_wanted() ? "on"
-			: mod_foot_wanted() ? "foot only" : "off");
+	{
+		unsigned nes = 0;    /* (the seats whose turtle has its NES look) */
+
+		for (unsigned seat = 0; seat < 8u; seat++)
+			nes |= (mod_player_nes(seat) ? 1u : 0u) << seat;
+		snprintf(text + length, size - length, ", slots 5-8 %d %d %d %d, stage %u, cross-game enemies %s, NES looks %02X",
+			console_slot_of[4], console_slot_of[5], console_slot_of[6], console_slot_of[7], mod_stage_chosen(),
+			mod_goons_wanted() ? "on" : mod_foot_wanted() ? "foot only" : "off", nes);
+	}
 }

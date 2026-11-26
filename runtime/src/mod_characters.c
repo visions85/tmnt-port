@@ -108,6 +108,32 @@ static uint32_t weapon_block(void)
 	return mod_characters_available() ? read32(PROFILES + 4u + 8u * 8u + 8u + 4u * MOD_GOON_TYPES + 8u) : 0u;
 }
 
+/* the turtles' NES look (the NES game TMNT II's pictures of them): its address after the weapons' (mod/tools/
+   build_simpsons.py, nes_turtle_block; each turtle's set's start and end and its copy); 0 without, where their
+   pictures were not made (mod/tools/nes_turtles.py) */
+static uint32_t nes_block(void)
+{
+	return mod_characters_available() ? read32(PROFILES + 4u + 8u * 8u + 8u + 4u * MOD_GOON_TYPES + 12u) : 0u;
+}
+
+static bool g_nes[8];   /* the seats whose turtle has its NES look (the choice: START held on it) */
+
+void mod_set_player_nes(unsigned player, int on)
+{
+	g_nes[player & 7u] = on != 0;
+}
+
+int mod_player_nes(unsigned player)
+{
+	return g_nes[player & 7u];
+}
+
+/* whether the turtles' NES look was made */
+int mod_nes_available(void)
+{
+	return nes_block() != 0u;
+}
+
 /* a turtle's record with the weapon (6 to 8): its set's start and end, its copy, how long into the weapon's use it
    strikes or shoots, its attacks' table (12 of: its attack animation in the program, the use shown in its place);
    0 for a weapon it has no pictures with */
@@ -196,6 +222,19 @@ uint32_t mod_animation(uint32_t player, uint32_t animation)
 {
 	const unsigned character = mod_player_character[player & 7u];
 	uint32_t record, copy, start, end, armed;
+
+	/* a turtle with its NES look: its own set's copy with the NES game's pictures (mod/tools/build_simpsons.py,
+	   nes_turtle_block), whatever it holds; held by one of the goons, its flinch, (4, 0), with nothing else drawn */
+	if (character < 4u && g_nes[player & 7u] && nes_block() != 0u)
+	{
+		const uint32_t own = nes_block() + 12u * character;
+
+		start = read32(own);
+		end = read32(own + 4u);
+		if (held_by_goon(player) && mod_goon_block() != 0u)
+			animation = read32(read32(start + 16u));
+		return animation >= start && animation < end ? animation - start + read32(own + 8u) : animation;
+	}
 
 	/* a player the goon holds: for the turtle's animation held by a Foot soldier, who is drawn in it, a turtle shows
 	   it without him, and an extra character, whom the goon's own animation shows held, one with nothing to see
@@ -630,5 +669,16 @@ void mod_characters_from_environment(void)
 		mod_set_player_character(player, (unsigned)strtoul(text, (char **)&text, 10));
 		if (*text == ',')
 			text++;
+	}
+	/* (... and the seats whose turtle has its NES look, TMNT_NES=1,3: seats 1 to 8) */
+	for (text = getenv("TMNT_NES"); text && *text; )
+	{
+		const unsigned long seat = strtoul(text, (char **)&text, 10);
+
+		if (seat >= 1u && seat <= 8u)
+			g_nes[seat - 1u] = true;
+		if (*text != ',')
+			break;
+		text++;
 	}
 }
