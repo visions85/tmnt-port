@@ -961,6 +961,8 @@ void CONSOLE_ORIGINAL(turtle_collide)(uint32_t object, uint32_t inputs)
 		turtle_check_walls(object, inputs, floor_cell_place);
 	if ((OBJECT(object)->contacts & 1u) != 0u || OBJECT(object)->routine == 2u || OBJECT(object)->routine == 4u)
 		return;
+	if (OBJECT(object)->routine == 3u && OBJECT(object)->state >= 8u && mod_own_moves(OBJECT(object)->kind))
+		return;         /* MOD: an extra character's blow in the air rises and falls as there alone (turtle_attack) */
 	if (OBJECT(object)->height != 0u)
 	{
 		height = OBJECT(object)->height;
@@ -2808,6 +2810,7 @@ void turtle_land(uint32_t object)
 	uint16_t routine_state = 0;
 	uint32_t ignored = 0, ignored_2 = 0, ignored_3 = 0;
 
+	mod_own_landed(object);         /* MOD: (TMNT_MOVES_LOG: an extra character's blow in the air landing) */
 	OBJECT(object)->contacts &= 0x7Fu;
 	routine_state = 0u;
 	if (OBJECT(object)->turtle.has_gun != 0u)
@@ -5283,6 +5286,7 @@ void turtle_raise_floor(uint8_t new_contacts, uint32_t object, uint32_t floor_ce
 		rows++;
 		if (max_rows <= rows)
 		{
+			mod_simpsons_no_floor(object);  /* MOD: (on the other game's stages, its floor rule's instead) */
 			OBJECT(object)->x = 0xC000u;
 			OBJECT(object)->y = 0x2000u;
 			reset_contacts = 0x7Bu;
@@ -5372,6 +5376,7 @@ void turtle_lower_floor(uint8_t new_contacts, uint32_t object, uint32_t floor_ce
 			return;
 		}
 	}
+	mod_simpsons_no_floor(object);          /* MOD: (on the other game's stages, its floor rule's instead) */
 	OBJECT(object)->x = 0xC000u;
 	OBJECT(object)->y = 0x2000u;
 	reset_contacts = 0x7Bu;

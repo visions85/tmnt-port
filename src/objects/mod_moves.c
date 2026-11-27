@@ -389,13 +389,17 @@ void mod_own_air_attack(uint32_t object, uint8_t stick)
    blow strikes this frame (the flags' 4) as there. False for a turtle */
 bool mod_own_air_frame(uint32_t object, uint32_t inputs)
 {
+	own_t *o;
 	bool live;
 
 	if (!own(object))
 		return false;
+	o = own_of(object);
+	o->air++;
+	if ((unsigned)OBJECT(object)->height_whole > o->from && OBJECT(object)->height_whole - o->from > o->peak)
+		o->peak = (uint16_t)(OBJECT(object)->height_whole - o->from);
 	if (OBJECT(object)->state == 8u)        /* (the jump kick: the frame its rise passes 0x240) */
 	{
-		const own_t *o = own_of(object);
 		const uint8_t stick = PLAYER_INPUT(inputs)->bits;
 
 		live = OBJECT(object)->turtle.falling == 0u
@@ -417,6 +421,18 @@ bool mod_own_air_frame(uint32_t object, uint32_t inputs)
 	else
 		OBJECT(object)->flags &= ~4u;
 	return true;
+}
+
+/* an extra character's blow in the air lands (objects/turtles.c, turtle_land): for the log, as its jump's landing */
+void mod_own_landed(uint32_t object)
+{
+	const own_t *o;
+
+	if (!own(object) || OBJECT(object)->routine != 3u || OBJECT(object)->state < 8u)
+		return;
+	o = own_of(object);
+	mod_moves_log(object, "lands from its %s: %u frames in the air, %u high",
+		OBJECT(object)->state == 8u ? "jump kick" : "attack in the air", (unsigned)o->air, (unsigned)o->peak);
 }
 
 /* ---- the jump ---- */

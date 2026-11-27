@@ -51,6 +51,10 @@ static struct
 	int32_t player_x[SEATS], player_y[SEATS];       /* the players' places before their moves this frame */
 	uint8_t player_floor[SEATS];                    /* ... their floors' heights */
 	uint16_t player_height[SEATS];                  /* ... and their heights */
+	int32_t step_x[SEATS], step_y[SEATS];           /* their places as the floor map takes them, after their moves */
+	uint8_t step_floor[SEATS];
+	uint16_t step_height[SEATS];
+	bool no_floor[SEATS];                           /* the turtle game's floor map found none for one this frame */
 	int32_t moved_x, moved_y;                       /* the camera's move this frame, which moved the players */
 	bool unknown_logged;
 } g_cam;
@@ -1218,8 +1222,28 @@ void mod_simpsons_lift(uint32_t object, bool on)
    are open to it, so that a jump carries it over them; after, walls again (mod_simpsons_floor_rule). */
 void mod_simpsons_floor_before(uint32_t object)
 {
-	if (g_cam.on && mod_springfield() && OBJECT(object)->height_whole != 0u)
+	const unsigned seat = seat_of(object) & 7u;
+
+	if (!g_cam.on || !mod_springfield())
+		return;
+	g_cam.step_x[seat] = (int32_t)OBJECT(object)->x;
+	g_cam.step_y[seat] = (int32_t)OBJECT(object)->y;
+	g_cam.step_floor[seat] = OBJECT(object)->floor_height;
+	g_cam.step_height[seat] = OBJECT(object)->height;
+	g_cam.no_floor[seat] = false;
+	if (OBJECT(object)->height_whole != 0u)
 		mod_springfield_bases(OBJECT(object)->height_whole);
+}
+
+/* The turtle game's floor map, finding no floor 20 rows up or down from a step a player takes onto a cell of a
+   level up or down (objects/turtles.c, turtle_raise_floor and turtle_lower_floor), puts the player at a place of its
+   own, C0 across and 20 deep, which on that game's stages is always floor. On the other game's, it can be behind
+   the scenery for good (Moe's Tavern's bar, from its pool table), and the camera waits there for that player: so
+   there the step is not taken, and the floor rule below takes the move as it takes one into a wall. */
+void mod_simpsons_no_floor(uint32_t object)
+{
+	if (g_cam.on && mod_springfield() && is_seat_object(object))
+		g_cam.no_floor[seat_of(object) & 7u] = true;
 }
 
 void mod_simpsons_floor_rule(uint32_t object)
@@ -1230,6 +1254,15 @@ void mod_simpsons_floor_rule(uint32_t object)
 
 	if (!g_cam.on || !mod_springfield())
 		return;
+	if (g_cam.no_floor[seat])       /* (the turtle game's place for one it found no floor for: where it stepped) */
+	{
+		g_cam.no_floor[seat] = false;
+		OBJECT(object)->x = (uint32_t)g_cam.step_x[seat];
+		OBJECT(object)->y = (uint32_t)g_cam.step_y[seat];
+		OBJECT(object)->floor_height = g_cam.step_floor[seat];
+		OBJECT(object)->height = g_cam.step_height[seat];
+		OBJECT(object)->contacts = OBJECT(object)->height_whole == OBJECT(object)->floor_height ? 1u : 0x80u;
+	}
 	if (OBJECT(object)->height_whole != 0u || g_cam.player_height[seat] != 0u)
 		mod_springfield_bases(0u);
 	if (!in_play(seat))

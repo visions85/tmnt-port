@@ -9519,17 +9519,20 @@ static void kb_shade(goon *g)
 	mod_boss_shade(g_kb.shade);
 }
 
+/* (its arena there, 76F to 8E0 across and 60 to 100 up the screen: a move further out stopped. There only that game's
+   moves out of it are stopped, its moves keeping it in; here its flight up when knocked has come down a little out
+   of it, at the screen's side, where stopping every move held it there for good: so a move back in goes on) */
 static void kb_keep_in_arena(uint32_t object)
 {
 	const int next_x = kb_x(object) + mod_simpsons_camera_x() + (OBJECT(object)->x_speed >> 8);
 
-	if (next_x <= 0x76F || next_x >= 0x8E0)
+	if ((next_x <= 0x76F && OBJECT(object)->x_speed < 0) || (next_x >= 0x8E0 && OBJECT(object)->x_speed > 0))
 		OBJECT(object)->x_speed = 0;
 	if (g_kb.state != KS_COME_IN && g_kb.state != KS_VOLLEY)
 	{
 		const int next_y = kb_y(object) + (OBJECT(object)->y_speed >> 8);
 
-		if (next_y <= 0x60 || next_y >= 0x100)
+		if ((next_y <= 0x60 && OBJECT(object)->y_speed < 0) || (next_y >= 0x100 && OBJECT(object)->y_speed > 0))
 			OBJECT(object)->y_speed = 0;
 	}
 }

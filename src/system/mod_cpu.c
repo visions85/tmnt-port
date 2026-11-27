@@ -25,7 +25,8 @@
      hundred or so; from level 6 up mostly at a stage's boss (a sixth to a quarter of its blows there), and now and
      then when enemies are close on both its sides. Never with its health at 3 bars or less.
    - Hurt (its bars low), at a middling level or higher, it goes for food lying on the screen, or the turtle game's
-     pizza.
+     pizza; never with its health full. Food it has gone for 6 seconds and not got to (out of its reach, as on top
+     of Moe's Tavern's bar) it lets be 15 seconds.
    - From level 4 up, with nothing in hand, it goes for a weapon lying on the screen that its character takes, and
      uses it: the mop and the hammer as its blows, the slingshot, and a thing or an animal it carries, from afar, at
      the enemy's depth. It never presses jump and attack together with something in hand (that throws it away).
@@ -66,6 +67,9 @@
 #define WALK_RIGHT      0x160
 #define COOL_DOWN       cool_down() /* (out of lives: three minutes before it comes back) */
 #define AIR_BLOW        20u         /* (a jump kick's blow: frames into the jump) */
+#define FULL_BARS       10u         /* (a life's bars, full: system/frame.c) */
+#define FOOD_GIVE_UP    360u        /* (frames going for the same food before it is let be, out of its reach) */
+#define FOOD_SKIP       900u        /* (... and how long it is let be) */
 
 typedef struct
 {
@@ -132,8 +136,13 @@ typedef struct
 	bool teamed;
 	bool seeking;           /* (going to a player to team up) */
 	uint8_t still_aside;    /* frames its way out of a blow has not moved it */
+	uint8_t still_spacing;  /* frames its step off a Foot soldier's line has not moved it */
 	uint8_t stuck_tries;    /* its ways out of being stuck tried */
 	uint32_t random;
+	uint32_t food;          /* the food it goes for and the frames it has gone for it, and food it lets be and how long */
+	uint16_t food_frames;
+	uint32_t food_skipped;
+	uint16_t skip_frames;
 } cpu_seat;
 
 static cpu_seat g_cpu[SEATS];
@@ -727,9 +736,17 @@ static uint8_t play(unsigned seat, cpu_seat *c)
 	bool arm_reached = false, leads = false;
 	int partner;
 
+	/* (whether its last frame moved it: its place then, before it is kept for the next) */
+	const bool moved = sx(self) != c->last_x || sy(self) != c->last_y;
+
+	if (c->food && c->food_frames < 0xFFFFu)
+		c->food_frames++;
+	if (c->skip_frames && --c->skip_frames == 0u)
+		c->food_skipped = 0u;
+
 	/* (stuck: its place the same while it walks; a step up or down, then the other way, then a jump over what is in
 	   its way, the way it was going) */
-	if (c->stick && standing && sx(self) == c->last_x && sy(self) == c->last_y)
+	if (c->stick && standing && !moved)
 	{
 		if (++c->still > 40u)
 		{
@@ -807,7 +824,7 @@ static uint8_t play(unsigned seat, cpu_seat *c)
 		/* (in a Foot soldier's reach, where it may start an attack: its own blow first when it is in reach and faced
 		   (measured: better than stepping away), else a step off its line) */
 		for (uint32_t object = OBJECT_ADDRESS(4); object < OBJECT_ADDRESS(40); object += 0x50u)
-			if (foot_soldier(object) && in_reach_of(object, self, 1))
+			if (foot_soldier(object) && on_screen(object) && in_reach_of(object, self, 1))
 			{
 				const int dx = sx(object) - sx(self);
 
@@ -819,6 +836,10 @@ static uint8_t play(unsigned seat, cpu_seat *c)
 				}
 				c->aside = 3u;
 				c->aside_way = (uint8_t)((sy(self) >= sy(object) ? CPU_UP : CPU_DOWN) | (c->stick & (CPU_LEFT | CPU_RIGHT)));
+				if (moved)
+					c->still_spacing = 0;
+				else if (c->still_spacing++ > 1u)
+					c->aside_way ^= CPU_UP | CPU_DOWN;     /* (that way blocked, by a wall: the other) */
 				return c->aside_way;
 			}
 	}
@@ -853,11 +874,11 @@ static uint8_t play(unsigned seat, cpu_seat *c)
 				log_move(seat, "out of a blow's way");
 			c->aside = (uint8_t)(need + 2 > 40 ? 40 : need + 2);
 			c->aside_way = way;
-			if (sx(self) == c->last_x && sy(self) == c->last_y && c->still_aside++ > 1u)
+			if (moved)
+				c->still_aside = 0;
+			else if (c->still_aside++ > 1u)
 				c->aside_way = (way & (CPU_UP | CPU_DOWN)) ? (sx(by) <= sx(self) ? CPU_RIGHT : CPU_LEFT)
 					: (sy(by) <= sy(self) ? CPU_UP : CPU_DOWN);    /* (that way is blocked: the other) */
-			else if (sx(self) != c->last_x || sy(self) != c->last_y)
-				c->still_aside = 0;
 			return c->aside_way;
 		}
 	}
@@ -908,8 +929,27 @@ static uint8_t play(unsigned seat, cpu_seat *c)
 			return CPU_ATTACK;    /* (a swing at the air) */
 		}
 		food = 0u;
-		if (l->hungry && PLAYER(SEAT_RECORD(seat))->health_bars <= l->hungry && (food = mod_pickup_food_lying(self)) == 0u)
+		if (l->hungry && PLAYER(SEAT_RECORD(seat))->health_bars < FULL_BARS && PLAYER(SEAT_RECORD(seat))->health_bars <= l->hungry
+			&& (food = mod_pickup_food_lying(self)) == 0u)
 			food = pizza_lying(self);
+		if (food && food == c->food_skipped)
+			food = 0u;      /* (food it could not get to, let be a while) */
+		if (food != c->food)
+		{
+			c->food = food;
+			c->food_frames = 0u;
+			if (food && getenv("TMNT_CPU_LOG"))
+				fprintf(stderr, "cpu %u frame %u: goes for food (%u bars)\n", seat + 1u, (unsigned)frame_count,
+					PLAYER(SEAT_RECORD(seat))->health_bars);
+		}
+		else if (food && c->food_frames > FOOD_GIVE_UP)
+		{
+			log_move(seat, "lets food it cannot get to be");
+			c->food_skipped = food;
+			c->skip_frames = FOOD_SKIP;
+			c->food = 0u;
+			food = 0u;
+		}
 		if (!food && l->arms && weapon == 0u)
 			arm = mod_pickup_weapon_lying(self, NULL);
 		enemy = food ? 0u : pick_enemy(seat, l, player);
