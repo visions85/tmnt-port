@@ -90,11 +90,17 @@ add_library(tmnt_runtime STATIC
 target_include_directories(tmnt_runtime PUBLIC runtime/include PRIVATE runtime/src)
 
 # MOD: the other game's sound board beside this one's, so that its sounds are made as it makes them: the Simpsons
-# decompilation's sound program and chips (its sources, where setup.sh cloned it beside this one) with
+# decompilation's sound program and chips (its sources: cheviman's simpsons-decomp, this repository's submodule
+# games/simpsons-decomp, built as it is; or a clone of it beside this repository, as setup.sh made before) with
 # runtime/src/mod_simpsons_board.c, in a library of their own whose names stay inside it (the two games' sound
 # programs have many in common); without that decompilation the game is built without it, and plays its own sounds
 # in their place
-set(MOD_SIMPSONS_DECOMP ${CMAKE_SOURCE_DIR}/../simpsons-decomp CACHE PATH "The Simpsons decompilation, for its sound board")
+if(EXISTS ${CMAKE_SOURCE_DIR}/games/simpsons-decomp/src/sound/main.c)
+	set(MOD_SIMPSONS_DECOMP_FOUND ${CMAKE_SOURCE_DIR}/games/simpsons-decomp)
+else()
+	set(MOD_SIMPSONS_DECOMP_FOUND ${CMAKE_SOURCE_DIR}/../simpsons-decomp)
+endif()
+set(MOD_SIMPSONS_DECOMP ${MOD_SIMPSONS_DECOMP_FOUND} CACHE PATH "The Simpsons decompilation, for its sound board and the game itself")
 if(EXISTS ${MOD_SIMPSONS_DECOMP}/src/sound/main.c AND NOT MSVC)
 	file(GLOB MOD_SIMPSONS_SOUND_PROGRAM CONFIGURE_DEPENDS ${MOD_SIMPSONS_DECOMP}/src/sound/*.c)
 	add_library(mod_simpsons_sound SHARED runtime/src/mod_simpsons_board.c

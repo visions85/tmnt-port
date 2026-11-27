@@ -4,3 +4,6 @@
 [submodule "lan"]
 	path = lan
 	url = https://github.com/cheviman/arcade-lan
+[submodule "games/simpsons-decomp"]
+	path = games/simpsons-decomp
+	url = https://github.com/cheviman/simpsons-decomp.git
