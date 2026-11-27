@@ -2961,6 +2961,15 @@ static unsigned player_blow(unsigned seat, unsigned move)
 	return own ? 0x400u | (own & 0xFFu) : 0u;
 }
 
+/* What a blow takes of an enemy's own count of its life, where the engine's is not what it goes by (the other game's
+   helmeted goons and its bosses: hit, wrestler_hit, kb_hit...): 'takes', or with OPTIONS > CHEATS' ONE-HIT KILLS
+   (runtime/src/mod_cheats.c) all of it for a player's blow, so that a boss with forms or phases goes on to its next
+   at each blow, as it does at the end of its life */
+static unsigned blow_takes(bool by_player, unsigned takes)
+{
+	return by_player && (mod_cheats() & MOD_CHEAT_ONE_HIT) ? 0xFFu : takes;
+}
+
 /* The damage a player's blow does to one of the mod's enemies as the engine takes it (src/engine/sprites.c): its own,
    the turtle game's for its move; but on the other game's stages that game's blow (player_blow), as half what it takes
    there of a life there (an enemy of the mod's has half its life there: enter) */
@@ -3236,7 +3245,7 @@ static void hit(uint32_t object, goon *g)
 		g->thrown = 0u;
 		if (helmeted(g->type))
 		{
-			const unsigned takes = blow ? blow >> 8 : 4u;
+			const unsigned takes = blow_takes(by_player, blow ? blow >> 8 : 4u);
 
 			g->life = (uint8_t)(g->life > takes ? g->life - takes : 0u);
 			if (getenv("TMNT_GOONS_LOG"))
@@ -5054,7 +5063,7 @@ static void wrestler_hit(uint32_t object, goon *g)
 	const bool by_player = is_seat_object(attacker);
 	const unsigned move = (OBJECT(object)->hit & 0x7Fu) % 12u;
 	const unsigned blow = g->thrown_blow ? g->thrown_blow : by_player ? player_blow(seat_of(attacker), move) : 0u;
-	const unsigned takes = blow ? blow >> 8 : 4u;
+	const unsigned takes = blow_takes(by_player, blow ? blow >> 8 : 4u);
 	const bool heavy = blow ? (blow & 0xFFu) == 0x13u : by_player && (move == 4u || move >= 8u);
 
 	g->thrown_blow = 0u;
@@ -9446,7 +9455,7 @@ static void kb_hit(uint32_t object, goon *g)
 	const bool by_player = is_seat_object(attacker);
 	const unsigned move = (OBJECT(object)->hit & 0x7Fu) % 12u;
 	const unsigned blow = g->thrown_blow ? g->thrown_blow : by_player ? player_blow(seat_of(attacker), move) : 0u;
-	const unsigned takes = blow ? blow >> 8 : 4u;
+	const unsigned takes = blow_takes(by_player, blow ? blow >> 8 : 4u);
 	const unsigned seat = kb_players() - 1u;
 
 	g->thrown_blow = 0u;
@@ -11415,7 +11424,7 @@ static void bear_hit(uint32_t object, goon *g)
 	const bool by_player = is_seat_object(attacker);
 	const unsigned move = (OBJECT(object)->hit & 0x7Fu) % 12u;
 	const unsigned blow = g->thrown_blow ? g->thrown_blow : by_player ? player_blow(seat_of(attacker), move) : 0u;
-	const unsigned takes = blow ? blow >> 8 : 4u;
+	const unsigned takes = blow_takes(by_player, blow ? blow >> 8 : 4u);
 	const int from_x = by_player ? (int16_t)OBJECT(attacker)->screen_x : (int16_t)OBJECT(object)->screen_x;
 	const bool charging = g->step == BS_CHARGE;
 
@@ -14113,7 +14122,7 @@ static void fb_hit(uint32_t object, goon *g)
 	const bool by_player = is_seat_object(attacker);
 	const unsigned move = (OBJECT(object)->hit & 0x7Fu) % 12u;
 	const unsigned blow = g->thrown_blow ? g->thrown_blow : by_player ? player_blow(seat_of(attacker), move) : 0u;
-	const unsigned takes = blow ? blow >> 8 : 4u;
+	const unsigned takes = blow_takes(by_player, blow ? blow >> 8 : 4u);
 	const int from_x = by_player ? (int16_t)OBJECT(attacker)->screen_x : (int16_t)OBJECT(object)->screen_x;
 
 	g->thrown_blow = 0u;
@@ -15444,7 +15453,7 @@ static void gang_hit(uint32_t object, goon *g)
 	const bool by_player = is_seat_object(attacker);
 	const unsigned move = (OBJECT(object)->hit & 0x7Fu) % 12u;
 	const unsigned blow = g->thrown_blow ? g->thrown_blow : by_player ? player_blow(seat_of(attacker), move) : 0u;
-	const unsigned takes = blow ? blow >> 8 : 4u;
+	const unsigned takes = blow_takes(by_player, blow ? blow >> 8 : 4u);
 	const bool heavy = blow ? (blow & 0xFFu) >= 0x12u : by_player && (move == 4u || move >= 8u);
 	const int from_x = by_player ? (int16_t)OBJECT(attacker)->screen_x : (int16_t)OBJECT(object)->screen_x;
 
@@ -15988,7 +15997,7 @@ static void mc_hit(uint32_t object, goon *g)
 	const bool by_player = is_seat_object(attacker);
 	const unsigned move = (OBJECT(object)->hit & 0x7Fu) % 12u;
 	const unsigned blow = g->thrown_blow ? g->thrown_blow : by_player ? player_blow(seat_of(attacker), move) : 0u;
-	const unsigned takes = blow ? blow >> 8 : 4u;
+	const unsigned takes = blow_takes(by_player, blow ? blow >> 8 : 4u);
 
 	g->thrown_blow = 0u;
 	OBJECT(object)->routine = MARGE;
@@ -16766,7 +16775,7 @@ static void db_hit(uint32_t object, goon *g)
 	const bool by_player = is_seat_object(attacker);
 	const unsigned move = (OBJECT(object)->hit & 0x7Fu) % 12u;
 	const unsigned blow = g->thrown_blow ? g->thrown_blow : by_player ? player_blow(seat_of(attacker), move) : 0u;
-	const unsigned takes = blow ? blow >> 8 : 4u;
+	const unsigned takes = blow_takes(by_player, blow ? blow >> 8 : 4u);
 
 	g->thrown_blow = 0u;
 	OBJECT(object)->routine = DREAM;
@@ -19605,7 +19614,7 @@ static void c6b_hit(uint32_t object, goon *g)
 	const bool by_player = is_seat_object(attacker);
 	const unsigned move = (OBJECT(object)->hit & 0x7Fu) % 12u;
 	const unsigned blow = g->thrown_blow ? g->thrown_blow : by_player ? player_blow(seat_of(attacker), move) : 0u;
-	const unsigned takes = blow ? blow >> 8 : 4u;
+	const unsigned takes = blow_takes(by_player, blow ? blow >> 8 : 4u);
 	const int from_x = by_player ? (int16_t)OBJECT(attacker)->screen_x : (int16_t)OBJECT(object)->screen_x;
 
 	g->thrown_blow = 0u;
@@ -21108,7 +21117,7 @@ static void sm_hit(uint32_t object, goon *g)
 	const bool by_player = is_seat_object(attacker);
 	const unsigned move = (OBJECT(object)->hit & 0x7Fu) % 12u;
 	const unsigned blow = g->thrown_blow ? g->thrown_blow : by_player ? player_blow(seat_of(attacker), move) : 0u;
-	const unsigned takes = blow ? blow >> 8 : 4u;
+	const unsigned takes = blow_takes(by_player, blow ? blow >> 8 : 4u);
 	const unsigned kind = (blow & 0xFFu) ? blow & 0xFFu : 0x11u;    /* (a turtle's blow: an ordinary one) */
 
 	g->thrown_blow = 0u;
@@ -21949,7 +21958,7 @@ static void br_hit(uint32_t object, goon *g)
 	const bool by_player = is_seat_object(attacker);
 	const unsigned move = (OBJECT(object)->hit & 0x7Fu) % 12u;
 	const unsigned blow = g->thrown_blow ? g->thrown_blow : by_player ? player_blow(seat_of(attacker), move) : 0u;
-	const unsigned takes = blow ? blow >> 8 : 4u;
+	const unsigned takes = blow_takes(by_player, blow ? blow >> 8 : 4u);
 
 	g->thrown_blow = 0u;
 	OBJECT(object)->routine = ROBOT_BURNS;
