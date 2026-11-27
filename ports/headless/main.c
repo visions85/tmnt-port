@@ -34,9 +34,17 @@
  *    FILE writes, each frame, the hash of the picture WIDE draws (tmnt_video_wide_frame, before the console's own
  *    picture over it: "FRAME HASH WIDTH LEFT", the hash as --video-hashes' over its columns; the board's 320 where
  *    WIDE is off), so a change to the video is seen in every frame of it.
+ *
+ *    MOD: --simpsons-script FILE runs the other game itself (runtime/src/mod_attract.c, its library) on one of its
+ *    own control scripts (simpsons-decomp's tests/controls/), a frame of it in each of this game's whatever this
+ *    game shows, and --simpsons-hashes, --simpsons-video-hashes and --simpsons-sound-hashes write its frames'
+ *    hashes as simpsons-decomp's simpsons_game_headless writes them (--hashes, --video-hashes, --sound-hashes), so
+ *    the two compare line by line: the same game in this one as there. --simpsons-frames N ends the run at its
+ *    frame N; --simpsons-restart-at N powers it on again at its frame N (its lines then start again from 1).
  */
 #include "game/assets.h"
 #include "game/game.h"
+#include "game/data.h"    /* (MOD: mod_simpsons_*) */
 #include "tmnt/machine.h"
 #include "tmnt/program.h"
 #include "tmnt/script.h"
@@ -60,13 +68,17 @@ __declspec(dllimport) void __stdcall Sleep(unsigned long milliseconds);
 #define USAGE "Usage: tmnt_headless [--frames N] [--hashes FILE] [--video-hashes FILE] [--sound-hashes FILE]" \
 	" [--script FILE] [--service] [--assets FOLDER or PACK] [--dump FRAME --dump-dir DIR] [--write-pack FILE]" \
 	" [--video-dump FRAME ... --video-dir DIR] (tmnt_console_headless: [--actions FILE] [--wide 1|2|3]" \
-	" [--wide-hashes FILE] [--press-start blink|on|off])\n"
+	" [--wide-hashes FILE] [--press-start blink|on|off]) [--simpsons-script FILE [--simpsons-hashes FILE]" \
+	" [--simpsons-video-hashes FILE] [--simpsons-sound-hashes FILE] [--simpsons-frames N] [--simpsons-restart-at N]]\n"
 #define MAX_VIDEO_DUMPS 64
 
 static uint64_t frames_wanted = 600;
 static FILE *hashes;
 static FILE *video_hashes;
 static FILE *sound_hashes;
+static FILE *simpsons_hashes, *simpsons_video_hashes, *simpsons_sound_hashes;    /* (MOD: --simpsons-*) */
+static bool simpsons_test, simpsons_restarted;
+static uint64_t simpsons_last = UINT64_MAX, simpsons_frames, simpsons_restart_at;
 static tmnt_script *script;
 static uint64_t dump_frame = UINT64_MAX;
 static const char *dump_dir = ".";
@@ -445,6 +457,28 @@ static void on_frame_done(void)
 		dump_memories();
 	if (video_dump_count)
 		dump_video();
+	if (simpsons_test)    /* (MOD: the other game's frame, if one was made: its hashes) */
+	{
+		uint64_t number, state, video, samples, sound;
+
+		if (mod_simpsons_hashes(&number, &state, &video, &samples, &sound) && number != simpsons_last && number > 0u)
+		{
+			simpsons_last = number;
+			if (simpsons_hashes)
+				fprintf(simpsons_hashes, "%" PRIu64 " %016" PRIx64 "\n", number, state);
+			if (simpsons_video_hashes)
+				fprintf(simpsons_video_hashes, "%" PRIu64 " %016" PRIx64 "\n", number, video);
+			if (simpsons_sound_hashes)
+				fprintf(simpsons_sound_hashes, "%" PRIu64 " %016" PRIx64 " %016" PRIx64 "\n", number, samples, sound);
+			if (simpsons_restart_at && number == simpsons_restart_at && !simpsons_restarted)
+			{
+				mod_simpsons_restart();
+				simpsons_restarted = true;
+			}
+			else if (simpsons_frames && number >= simpsons_frames && (!simpsons_restart_at || simpsons_restarted))
+				program_stop();
+		}
+	}
 	if (FRAMES_RUN >= frames_wanted)
 		program_stop();
 	else if (pace)
@@ -467,7 +501,7 @@ int main(int argc, char **argv)
 {
 	const char *hashes_path = NULL, *video_hashes_path = NULL, *sound_hashes_path = NULL;
 	bool draw;
-	const char *script_path = NULL;
+	const char *script_path = NULL, *simpsons_script_path = NULL;
 	const char *assets = NULL;
 	const char *pack_path = NULL;
 	bool frames_given = false;
@@ -480,6 +514,18 @@ int main(int argc, char **argv)
 			frames_wanted = strtoull(argv[++index], NULL, 10);
 			frames_given = true;
 		}
+		else if (strcmp(argv[index], "--simpsons-script") == 0 && index + 1 < argc)    /* MOD */
+			simpsons_script_path = argv[++index];
+		else if (strcmp(argv[index], "--simpsons-hashes") == 0 && index + 1 < argc)
+			simpsons_hashes = open_output(argv[++index]);
+		else if (strcmp(argv[index], "--simpsons-video-hashes") == 0 && index + 1 < argc)
+			simpsons_video_hashes = open_output(argv[++index]);
+		else if (strcmp(argv[index], "--simpsons-sound-hashes") == 0 && index + 1 < argc)
+			simpsons_sound_hashes = open_output(argv[++index]);
+		else if (strcmp(argv[index], "--simpsons-frames") == 0 && index + 1 < argc)
+			simpsons_frames = strtoull(argv[++index], NULL, 10);
+		else if (strcmp(argv[index], "--simpsons-restart-at") == 0 && index + 1 < argc)
+			simpsons_restart_at = strtoull(argv[++index], NULL, 10);
 		else if (strcmp(argv[index], "--hashes") == 0 && index + 1 < argc)
 			hashes_path = argv[++index];
 		else if (strcmp(argv[index], "--video-hashes") == 0 && index + 1 < argc)
@@ -637,6 +683,20 @@ int main(int argc, char **argv)
 		video_hashes = open_output(video_hashes_path);
 	if (sound_hashes_path)
 		sound_hashes = open_output(sound_hashes_path);
+
+	if (simpsons_script_path)    /* (MOD: the other game on its own script, from its start) */
+	{
+		char error[256];
+
+		if (!mod_simpsons_test(simpsons_script_path, error, sizeof(error)))
+		{
+			fprintf(stderr, "%s\n", error);
+			return 1;
+		}
+		simpsons_test = true;
+		if (!frames_given)
+			frames_wanted = UINT64_MAX;
+	}
 
 	program_frame_done = on_frame_done;
 	program_run();

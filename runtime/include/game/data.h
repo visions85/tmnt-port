@@ -210,6 +210,19 @@ int mod_attract_shown(void);
 void mod_attract_line(uint32_t *colours, int y, int width, int left);
 float mod_attract_gain(void);
 float mod_attract_sound_next(uint32_t rate);
+/* ... and that game played as itself (runtime/src/mod_attract.c, through its library: console/simpsons.c) */
+#include "game/mod_simpsons_api.h"
+int mod_simpsons_available(void);
+void mod_simpsons_drive(const mod_simpsons_controls *controls, unsigned frames, int shown);
+void mod_simpsons_undrive(void);
+int mod_simpsons_shown(void);
+void mod_simpsons_get_status(mod_simpsons_status *status);
+void mod_simpsons_restart(void);
+void mod_simpsons_set_eeprom(const uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE]);
+void mod_simpsons_eeprom(uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE]);
+const int16_t *mod_simpsons_sound(size_t *count, uint32_t *rate);
+int mod_simpsons_test(const char *script, char *error, size_t error_size);
+int mod_simpsons_hashes(uint64_t *frame, uint64_t *state, uint64_t *video, uint64_t *samples, uint64_t *sound);
 const mod_hud_data *mod_hud(void);
 void mod_hud_set(unsigned seat, int on, const uint16_t *cells);
 int mod_hud_seat(unsigned seat);

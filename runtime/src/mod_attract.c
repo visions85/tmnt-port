@@ -9,6 +9,13 @@
  *    and its sound this game's sound (runtime/src/sound_board.c: this game's own quiet, mod_attract_gain, and that
  *    game's in its place, mod_attract_sound_next). This game's own attract goes on underneath, unseen and unheard:
  *    a coin, a START, the menus are its, as ever.
+ *
+ *    Played as itself (console/simpsons.c: mod_simpsons_drive), it runs here the same way, with that cabinet's
+ *    controls, as many of its frames in one of this game's as the console asks (none: held; more: unseen, as while
+ *    it powers on), shown or not; the console reads where it is (mod_simpsons_status), powers it on again
+ *    (mod_simpsons_restart) and keeps its EEPROM. For tests (mod_simpsons_test), it runs one of its own control
+ *    scripts from its start, a frame of it in each of this game's whatever this game shows, and gives the hashes
+ *    simpsons-decomp's own runner writes of each frame (mod_simpsons_hashes).
  */
 #include "game/data.h"
 #include "tmnt/machine.h"
@@ -22,11 +29,33 @@ int mod_simpsons_game_start(const char *folder);
 void mod_simpsons_game_step(void);
 const uint32_t *mod_simpsons_game_pixels(uint64_t *frames);
 const int16_t *mod_simpsons_game_audio(size_t *count, uint32_t *rate);
+void mod_simpsons_game_controls(const mod_simpsons_controls *controls);
+void mod_simpsons_game_status(mod_simpsons_status *status);
+void mod_simpsons_game_restart(void);
+void mod_simpsons_game_set_eeprom(const uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE]);
+void mod_simpsons_game_eeprom(uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE]);
+int mod_simpsons_game_script(const char *path, char *error, size_t error_size);
+void mod_simpsons_game_hashes(uint64_t *frame, uint64_t *state, uint64_t *video, uint64_t *samples, uint64_t *sound);
 #else
 static int mod_simpsons_game_start(const char *folder) { (void)folder; return 0; }
 static void mod_simpsons_game_step(void) { }
 static const uint32_t *mod_simpsons_game_pixels(uint64_t *frames) { *frames = 0; return NULL; }
 static const int16_t *mod_simpsons_game_audio(size_t *count, uint32_t *rate) { *count = 0; *rate = 0; return NULL; }
+static void mod_simpsons_game_controls(const mod_simpsons_controls *controls) { (void)controls; }
+static void mod_simpsons_game_status(mod_simpsons_status *status) { memset(status, 0, sizeof(*status)); }
+static void mod_simpsons_game_restart(void) { }
+static void mod_simpsons_game_set_eeprom(const uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE]) { (void)eeprom; }
+static void mod_simpsons_game_eeprom(uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE]) { memset(eeprom, 0xFF, MOD_SIMPSONS_EEPROM_SIZE); }
+static int mod_simpsons_game_script(const char *path, char *error, size_t error_size)
+{
+	(void)path;
+	snprintf(error, error_size, "the game is built without the other game");
+	return 0;
+}
+static void mod_simpsons_game_hashes(uint64_t *frame, uint64_t *state, uint64_t *video, uint64_t *samples, uint64_t *sound)
+{
+	*frame = *state = *video = *samples = *sound = 0u;
+}
 #endif
 
 #define WIDTH       320         /* (that game's frame: simpsons-decomp's SIMPSONS_VIDEO_WIDTH by its HEIGHT, as this one's) */
@@ -38,6 +67,9 @@ static const int16_t *mod_simpsons_game_audio(size_t *count, uint32_t *rate) { *
 static char g_folder[1024];
 static int g_state;             /* 0 not started, 1 running, -1 cannot be (no library, no assets) */
 static int g_wanted, g_shown;
+static int g_driven, g_drive_shown, g_test;     /* (played as itself: console/simpsons.c; a test's script) */
+static unsigned g_drive_frames;
+static mod_simpsons_controls g_drive_controls;
 static float g_ring[RING];
 static uint32_t g_written, g_rate;
 static double g_read;
@@ -60,34 +92,46 @@ int mod_attract_shown(void)
 	return g_shown;
 }
 
-/* once a frame of this game's: a frame of that game's while it is wanted */
+/* that game started, the first time it is wanted: 0 when it cannot be */
+static int started(void)
+{
+	if (g_state < 0 || !g_folder[0])
+		return 0;
+	if (g_state == 0)
+	{
+		g_state = mod_simpsons_game_start(g_folder) ? 1 : -1;
+		if (getenv("TMNT_STAGE_LOG"))
+			fprintf(stderr, "frame %llu: the other game %s\n", (unsigned long long)tmnt_board.frame,
+				g_state > 0 ? "starts" : "cannot start");
+	}
+	return g_state > 0;
+}
+
+/* once a frame of this game's: a frame of that game's while its attract is wanted, or as many as the console asks
+   while it is played, or one for a test */
 void mod_attract_frame(void)
 {
 	size_t count;
 	const int16_t *samples;
 	uint64_t frames;
+	const unsigned steps = g_test ? 1u : g_driven ? g_drive_frames : g_wanted ? 1u : 0u;
+	const int shown = g_test || (g_driven ? g_drive_shown : g_wanted);
 
-	if (!g_wanted || g_state < 0 || !g_folder[0])
+	if (steps == 0u || !started())
 	{
-		g_shown = 0;
+		g_shown = g_driven && g_drive_shown && g_state > 0;     /* (held: its last picture) */
 		return;
 	}
-	if (g_state == 0)
-	{
-		g_state = mod_simpsons_game_start(g_folder) ? 1 : -1;
-		if (getenv("TMNT_STAGE_LOG"))
-			fprintf(stderr, "frame %llu: the other game's attract %s\n", (unsigned long long)tmnt_board.frame,
-				g_state > 0 ? "starts" : "cannot start");
-		if (g_state < 0)
-			return;
-	}
-	mod_simpsons_game_step();
+	if (!g_test)
+		mod_simpsons_game_controls(g_driven ? &g_drive_controls : NULL);
+	for (unsigned step = 0; step < steps; step++)
+		mod_simpsons_game_step();
 	samples = mod_simpsons_game_audio(&count, &g_rate);
-	for (size_t index = 0; samples && index < count; index++)
+	for (size_t index = 0; shown && samples && index < count; index++)
 		g_ring[g_written++ & (RING - 1u)] = ((float)samples[2 * index] + (float)samples[2 * index + 1]) / 65536.0f;
 	if ((double)g_written - g_read > KEEP)
 		g_read = (double)g_written - KEEP / 2;
-	g_shown = mod_simpsons_game_pixels(&frames) != NULL && frames > 0u;
+	g_shown = shown && mod_simpsons_game_pixels(&frames) != NULL && frames > 0u;
 	if (getenv("TMNT_STAGE_LOG"))   /* (for tests: where it is, and how loud its sound is, every 600 of its frames) */
 	{
 		static double level;
@@ -142,4 +186,96 @@ float mod_attract_sound_next(uint32_t rate)
 	sample = g_ring[(uint32_t)g_read & (RING - 1u)];
 	g_read += (double)g_rate / (double)rate;
 	return sample;
+}
+
+/* ---- that game played as itself (console/simpsons.c) ---- */
+
+/* whether it can be played: built with its library, and its assets there */
+int mod_simpsons_available(void)
+{
+	return started();
+}
+
+/* for this game's next frames: that game's controls, how many of its frames in each (0: held), and whether it shows
+   (its picture and its sound in this game's place) */
+void mod_simpsons_drive(const mod_simpsons_controls *controls, unsigned frames, int shown)
+{
+	g_driven = 1;
+	g_drive_frames = frames;
+	g_drive_shown = shown;
+	if (controls)
+		g_drive_controls = *controls;
+	else
+		memset(&g_drive_controls, 0, sizeof(g_drive_controls));
+}
+
+/* ... no more: back to its attract's place, nobody at it */
+void mod_simpsons_undrive(void)
+{
+	g_driven = 0;
+	memset(&g_drive_controls, 0, sizeof(g_drive_controls));
+}
+
+int mod_simpsons_shown(void)
+{
+	return g_shown;
+}
+
+void mod_simpsons_get_status(mod_simpsons_status *status)
+{
+	if (g_state > 0)
+		mod_simpsons_game_status(status);
+	else
+		memset(status, 0, sizeof(*status));
+}
+
+void mod_simpsons_restart(void)
+{
+	if (g_state > 0)
+		mod_simpsons_game_restart();
+}
+
+/* the EEPROM it powers on with (given before its start, or at its next restart) */
+void mod_simpsons_set_eeprom(const uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE])
+{
+	mod_simpsons_game_set_eeprom(eeprom);
+}
+
+void mod_simpsons_eeprom(uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE])
+{
+	if (g_state > 0)
+		mod_simpsons_game_eeprom(eeprom);
+	else
+		memset(eeprom, 0xFF, MOD_SIMPSONS_EEPROM_SIZE);
+}
+
+/* its last frame's sound, stereo, as it makes it (for a port that plays it as it is) */
+const int16_t *mod_simpsons_sound(size_t *count, uint32_t *rate)
+{
+	if (!g_shown)
+	{
+		*count = 0u;
+		*rate = 0u;
+		return NULL;
+	}
+	return mod_simpsons_game_audio(count, rate);
+}
+
+/* For tests: one of its own control scripts from its start, a frame of it in each of this game's from now on;
+   0 and 'error' when it cannot be */
+int mod_simpsons_test(const char *script, char *error, size_t error_size)
+{
+	if (!mod_simpsons_game_script(script, error, error_size))
+		return 0;
+	g_test = 1;
+	return 1;
+}
+
+/* ... and its last frame's number and hashes (0 when there is none yet) */
+int mod_simpsons_hashes(uint64_t *frame, uint64_t *state, uint64_t *video, uint64_t *samples, uint64_t *sound)
+{
+	if (g_state <= 0)
+		return 0;
+	mod_simpsons_game_hashes(frame, state, video, samples, sound);
+	return 1;
 }
