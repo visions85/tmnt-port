@@ -68,6 +68,10 @@ void mod_set_player_character(unsigned player, unsigned character);
 void mod_set_player_nes(unsigned player, int on);
 int mod_player_nes(unsigned player);
 int mod_nes_available(void);
+/* MOD: the console's OPTIONS > CHEATS the game asks about (runtime/src/mod_cheats.c): its bits */
+enum { MOD_CHEAT_LIVES = 1, MOD_CHEAT_HEALTH = 2, MOD_CHEAT_ONE_HIT = 4 };
+void mod_set_cheats(unsigned cheats);
+unsigned mod_cheats(void);
 uint32_t mod_turtle_of(uint32_t player);
 uint32_t mod_animation(uint32_t player, uint32_t animation, uint32_t routine_state);
 uint32_t mod_own_animation(uint32_t player, unsigned number);     /* (an extra character's own animations: 0 none) */

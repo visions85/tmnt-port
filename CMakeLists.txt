@@ -80,6 +80,7 @@ add_library(tmnt_runtime STATIC
 	runtime/src/music.c
 	runtime/src/png.c
 	runtime/src/mod_characters.c
+	runtime/src/mod_cheats.c
 	runtime/src/mod_sound.c
 	runtime/src/mod_stage.c
 	runtime/src/mod_hud.c

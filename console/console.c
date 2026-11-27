@@ -340,6 +340,8 @@ static void start_pressed(int player)
 	console_join(slot);
 }
 
+static void cheats_frame(void);    /* (MOD: OPTIONS > CHEATS, below) */
+
 void console_controls(const uint8_t pressed[CONSOLE_PLAYERS], uint8_t starts)
 {
 	uint8_t slots[CONSOLE_PLAYERS] = { 0 };
@@ -347,6 +349,7 @@ void console_controls(const uint8_t pressed[CONSOLE_PLAYERS], uint8_t starts)
 
 	console_keep_sprites();
 	level_select_frame();
+	cheats_frame();    /* (MOD) */
 	ronin_frame();
 	if (arcade_test)
 	{
@@ -575,6 +578,35 @@ static void level_select_frame(void)
 		const uint32_t turtle = OBJECT_ADDRESS(slot);
 
 		if ((players_in_play & (1u << slot)) != 0u && OBJECT(turtle)->flags != 0u
+			&& (OBJECT(turtle)->health_bars != FULL_HEALTH_BARS || OBJECT(turtle)->health != FULL_HEALTH))
+		{
+			OBJECT(turtle)->health_bars = FULL_HEALTH_BARS;
+			OBJECT(turtle)->health = FULL_HEALTH;
+		}
+	}
+}
+
+/* MOD: OPTIONS > CHEATS, in any game (not a LAN game's, whose devices must play the same): LIVES INFINITE and HEALTH
+   INFINITE as the level select's above, for every seat in play; ONE-HIT KILLS by the game's code (mod_cheats) */
+static void cheats_frame(void)
+{
+	const bool on = !console_lan_playing() && game_state == GAME_STATE_GAME;
+
+	mod_set_cheats(on && console_settings.cheat_one_hit ? MOD_CHEAT_ONE_HIT : 0u);
+	if (!on)
+		return;
+	for (int slot = 0; slot < CONSOLE_PLAYERS; slot++)
+	{
+		const uint32_t turtle = SEAT_OBJECT(slot);
+
+		if ((players_in_play & (1u << slot)) == 0u)
+			continue;
+		if (console_settings.cheat_lives && PLAYER(SEAT_RECORD(slot))->lives < SPLINTER_WAY_LIVES)
+		{
+			PLAYER(SEAT_RECORD(slot))->lives = SPLINTER_WAY_LIVES;
+			players_credited |= (uint8_t)(1u << slot);
+		}
+		if (console_settings.cheat_health && OBJECT(turtle)->flags != 0u
 			&& (OBJECT(turtle)->health_bars != FULL_HEALTH_BARS || OBJECT(turtle)->health != FULL_HEALTH))
 		{
 			OBJECT(turtle)->health_bars = FULL_HEALTH_BARS;
@@ -899,7 +931,9 @@ void console_controls_held(const uint8_t pressed[CONSOLE_PLAYERS])
 void console_describe(char *text, size_t size)
 {
 	static const char *const pages[] = { "presentation", "attract", "menu", "splinter way", "level select", "options",
-		"video", "mod", "sound test", "controls", "lan", "lan name", "lan rooms", "lan room", "choice", "starting", "game" };
+		"video", "mod", "cheats", "sound test", "controls", "lan", "lan name", "lan rooms", "lan room", "choice", "starting",
+		"game" };    /* (MOD: by the pages' order, console_internal.h: CHEATS after MOD) */
+	_Static_assert(sizeof(pages) / sizeof(pages[0]) == PAGE_GAME + 1, "a name for each page, in its order");
 
 	size_t length;
 
@@ -918,8 +952,10 @@ void console_describe(char *text, size_t size)
 
 		for (unsigned seat = 0; seat < 8u; seat++)
 			nes |= (mod_player_nes(seat) ? 1u : 0u) << seat;
-		snprintf(text + length, size - length, ", slots 5-8 %d %d %d %d, stage %u, cross-game enemies %s, NES looks %02X",
+		snprintf(text + length, size - length, ", slots 5-8 %d %d %d %d, stage %u, cross-game enemies %s, NES looks %02X, cheats%s%s%s",
 			console_slot_of[4], console_slot_of[5], console_slot_of[6], console_slot_of[7], mod_stage_chosen(),
-			mod_goons_wanted() ? "on" : mod_foot_wanted() ? "foot only" : "off", nes);
+			mod_goons_wanted() ? "on" : mod_foot_wanted() ? "foot only" : "off", nes,
+			console_settings.cheat_lives ? " lives" : "", console_settings.cheat_health ? " health" : "",
+			console_settings.cheat_one_hit ? " one-hit" : console_settings.cheat_lives || console_settings.cheat_health ? "" : " none");
 	}
 }

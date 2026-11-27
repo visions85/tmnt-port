@@ -1546,6 +1546,8 @@ static void save_settings(void)
 			first = 0;
 		}
 	fprintf(output, "\ncpu_level=%d\n", settings->cpu_last_level);
+	fprintf(output, "cheats=%s%s%s\n", settings->cheat_lives ? "lives," : "", settings->cheat_health ? "health," : "",
+		settings->cheat_one_hit ? "one_hit," : "");    /* MOD: OPTIONS > CHEATS on */
 	fclose(output);
 }
 
@@ -1608,6 +1610,12 @@ static void load_settings(void)
 					break;
 				at++;
 			}
+		}
+		else if (strncmp(line, "cheats=", 7) == 0)    /* MOD */
+		{
+			settings->cheat_lives = strstr(line, "lives") != NULL;
+			settings->cheat_health = strstr(line, "health") != NULL;
+			settings->cheat_one_hit = strstr(line, "one_hit") != NULL;
 		}
 		else if (sscanf(line, "cpu_level=%d", &number) == 1 && number >= 1 && number <= 8)
 			settings->cpu_last_level = number;

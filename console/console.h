@@ -226,6 +226,9 @@ typedef struct
 	                          them (ORIGINAL: in the other game's own) */
 	bool minimal_hud;      /* MOD: OPTIONS > MOD > HUD MINIMAL: eight players' boxes the compact row in WIDE too (FULL:
 	                          the compact row in 4:3 alone; in WIDE one row across the window, with their icons) */
+	bool cheat_lives;      /* MOD: OPTIONS > CHEATS: LIVES INFINITE (every game: each player's lives kept up), */
+	bool cheat_health;     /* HEALTH INFINITE (its health kept full), */
+	bool cheat_one_hit;    /* ONE-HIT KILLS (a player's blow takes all an enemy's life: runtime/src/mod_cheats.c) */
 	uint8_t cpu_level[8];  /* MOD: the CPU players set up on the last choice, by seat: each one's level (0: none) */
 	uint8_t cpu_character[8];    /* and character; the next choice starts with them */
 	bool cpu_nes[8];       /* and whether its turtle has the NES look */

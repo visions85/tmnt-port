@@ -408,6 +408,11 @@ void check_attacks(void)
 										OBJECT(turtle)->flags |= 8u;
 										OBJECT(object_2)->flags &= ~2u;
 										OBJECT(object_2)->hit = OBJECT(turtle)->attack;
+										if (mod_cheats() & MOD_CHEAT_ONE_HIT)    /* MOD: (OPTIONS > CHEATS: ONE-HIT KILLS, its life the least) */
+										{
+											OBJECT(object_2)->health_bars = 0u;
+											OBJECT(object_2)->health = 1u;
+										}
 										health_bars = (((uint32_t)OBJECT(object_2)->health_bars << 8u) | OBJECT(object_2)->health);
 										t4 = (uint8_t)mod_player_damage(turtle, object_2, OBJECT(turtle)->damage);        /* MOD: on the other game's stages its blow there */
 										t5 = (uint8_t)health_bars;
@@ -445,6 +450,11 @@ void check_attacks(void)
 									OBJECT(turtle)->flags |= 8u;
 									OBJECT(object_2)->flags &= ~2u;
 									OBJECT(object_2)->hit = OBJECT(turtle)->attack;
+									if (mod_cheats() & MOD_CHEAT_ONE_HIT)    /* MOD: (OPTIONS > CHEATS: ONE-HIT KILLS, its life the least) */
+									{
+										OBJECT(object_2)->health_bars = 0u;
+										OBJECT(object_2)->health = 1u;
+									}
 									health_bars = (((uint32_t)OBJECT(object_2)->health_bars << 8u) | OBJECT(object_2)->health);
 									t4 = (uint8_t)mod_player_damage(turtle, object_2, OBJECT(turtle)->damage);
 									t5 = (uint8_t)health_bars;

@@ -113,17 +113,18 @@ enum { WAY_NORMAL, WAY_BOSS_RUSH, WAY_RONIN, WAY_BACK, WAY_ITEMS };
 enum { LEVEL_AREA, LEVEL_LIVES, LEVEL_HEALTH, LEVEL_ORIGINAL, LEVEL_SAME, LEVEL_START, LEVEL_BACK, LEVEL_ITEMS };
 #ifdef TMNT_HANDHELD
 enum { OPTION_DIFFICULTY, OPTION_LIVES, OPTION_COINS, OPTION_DEMO_SOUND, OPTION_REGION, OPTION_VIDEO, OPTION_MOD,
-	OPTION_VOLUME, OPTION_SOUND_TEST, OPTION_BACK, OPTION_ITEMS, OPTION_CONTROLS = 100 };
+	OPTION_VOLUME, OPTION_SOUND_TEST, OPTION_CHEATS, OPTION_BACK, OPTION_ITEMS, OPTION_CONTROLS = 100 };
 enum { VIDEO_PIXELS, VIDEO_INTEGER_SCALE, VIDEO_PRESS_START, VIDEO_FPS, VIDEO_BACK, VIDEO_ITEMS, VIDEO_WINDOW = 100,
 	VIDEO_FULL_SCREEN, VIDEO_WIDE, VIDEO_VSYNC };
 #else
 enum { OPTION_CONTROLS, OPTION_DIFFICULTY, OPTION_LIVES, OPTION_COINS, OPTION_DEMO_SOUND, OPTION_REGION, OPTION_VIDEO,
-	OPTION_MOD, OPTION_VOLUME, OPTION_SOUND_TEST, OPTION_BACK, OPTION_ITEMS };
+	OPTION_MOD, OPTION_VOLUME, OPTION_SOUND_TEST, OPTION_CHEATS, OPTION_BACK, OPTION_ITEMS };
 enum { VIDEO_WINDOW, VIDEO_FULL_SCREEN, VIDEO_PIXELS, VIDEO_INTEGER_SCALE, VIDEO_WIDE, VIDEO_VSYNC, VIDEO_FPS,
 	VIDEO_PRESS_START, VIDEO_BACK, VIDEO_ITEMS };
 #endif
 enum { SOUND_MUSIC, SOUND_EFFECT, SOUND_VOICE, SOUND_STOP, SOUND_BACK, SOUND_ITEMS };
 enum { MOD_GAME, MOD_CROSS_ENEMIES, MOD_COLOURS, MOD_HUD, MOD_BACK, MOD_ITEMS };    /* (MOD: OPTIONS > MOD) */
+enum { CHEAT_LIVES, CHEAT_HEALTH, CHEAT_ONE_HIT, CHEAT_BACK, CHEAT_ITEMS };      /* (MOD: OPTIONS > CHEATS) */
 
 #ifdef TMNT_SYSTEM_EXIT
 static const char *const menu_items[MENU_ITEMS] = { "ARCADE", "SPLINTER WAY", "MULTIPLAYER", "OPTIONS" };
@@ -140,11 +141,11 @@ static const char *const area_names[AREAS] = { "BUILDING", "APARTMENT", "STREET"
    no coins at home, so no COIN1 (Sebas): COINS, off by default, the ARCADE game with them (players' issue 17) */
 #ifdef TMNT_HANDHELD
 static const char *const option_items[OPTION_ITEMS] = { "DIFFICULTY", "LIVES", "COINS", "DEMO SOUND", "REGION",
-	"VIDEO", "MOD", "VOLUME", "SOUND TEST", "BACK" };
+	"VIDEO", "MOD", "VOLUME", "SOUND TEST", "CHEATS", "BACK" };
 static const char *const video_items[VIDEO_ITEMS] = { "PIXELS", "INTEGER SCALE", "PRESS START", "FPS", "BACK" };
 #else
 static const char *const option_items[OPTION_ITEMS] = { "CONTROLS", "DIFFICULTY", "LIVES", "COINS", "DEMO SOUND",
-	"REGION", "VIDEO", "MOD", "VOLUME", "SOUND TEST", "BACK" };
+	"REGION", "VIDEO", "MOD", "VOLUME", "SOUND TEST", "CHEATS", "BACK" };
 static const char *const video_items[VIDEO_ITEMS] = { "WINDOW", "FULL SCREEN", "PIXELS", "INTEGER SCALE", "WIDE",
 	"VSYNC", "FPS", "PRESS START", "BACK" };
 #endif
@@ -741,6 +742,9 @@ static void options_page(uint32_t pressed)
 			case OPTION_MOD:
 				open_page(PAGE_MOD, 0);
 				return;
+			case OPTION_CHEATS:
+				open_page(PAGE_CHEATS, 0);
+				return;
 			case OPTION_SOUND_TEST:
 				open_page(PAGE_SOUND_TEST, 0);
 				return;
@@ -871,6 +875,39 @@ static void mod_page(uint32_t pressed)
 	}
 	settings->changed = true;
 	console_mod_settings();
+}
+
+/* MOD: OPTIONS > CHEATS, each ON or OFF, kept in tmnt.ini, in any game but a LAN game's (console.c's cheats_frame):
+   LIVES INFINITE, HEALTH INFINITE (as the level select's, there for its games alone) and ONE-HIT KILLS */
+static const char *const cheat_items[CHEAT_ITEMS] = { "LIVES INFINITE", "HEALTH INFINITE", "ONE-HIT KILLS", "BACK" };
+
+static void cheats_page(uint32_t pressed)
+{
+	const int by = change(pressed) ? change(pressed) : (picked(pressed) ? 1 : 0);
+	console_settings_t *settings = &console_settings;
+
+	if ((pressed & ACTION_BIT(ACTION_BACK)) || (picked(pressed) && console.choice == CHEAT_BACK))
+	{
+		open_page(PAGE_OPTIONS, OPTION_CHEATS);
+		return;
+	}
+	if (!by)
+		return;
+	switch (console.choice)
+	{
+		case CHEAT_LIVES:
+			settings->cheat_lives = !settings->cheat_lives;
+			break;
+		case CHEAT_HEALTH:
+			settings->cheat_health = !settings->cheat_health;
+			break;
+		case CHEAT_ONE_HIT:
+			settings->cheat_one_hit = !settings->cheat_one_hit;
+			break;
+		default:
+			return;
+	}
+	settings->changed = true;
 }
 
 /* SOUND TEST: LEFT and RIGHT choose a song, an effect or a voice, ACCEPT plays it (a song after silence); STOP
@@ -1487,6 +1524,7 @@ void menu_frame(uint32_t pressed, const uint32_t player_pressed[CONSOLE_PLAYERS]
 		case PAGE_OPTIONS: lines = OPTION_ITEMS; break;
 		case PAGE_VIDEO: lines = VIDEO_ITEMS; break;
 		case PAGE_MOD: lines = MOD_ITEMS; break;
+		case PAGE_CHEATS: lines = CHEAT_ITEMS; break;
 		case PAGE_SOUND_TEST: lines = SOUND_ITEMS; break;
 		case PAGE_LAN: lines = LAN_ITEMS; break;
 		case PAGE_LAN_ROOMS: lines = console_lan_room_count() + 1; break;
@@ -1501,7 +1539,7 @@ void menu_frame(uint32_t pressed, const uint32_t player_pressed[CONSOLE_PLAYERS]
 			console.choice = step(console.choice, 1, 0, lines - 1);
 	}
 	if (page != PAGE_SOUND_TEST && ((lines && (pressed & (ACTION_BIT(ACTION_UP) | ACTION_BIT(ACTION_DOWN))))
-		|| ((page == PAGE_OPTIONS || page == PAGE_VIDEO || page == PAGE_MOD || page == PAGE_CHOICE
+		|| ((page == PAGE_OPTIONS || page == PAGE_VIDEO || page == PAGE_MOD || page == PAGE_CHEATS || page == PAGE_CHOICE
 			|| page == PAGE_LEVEL_SELECT || (page == PAGE_MENU && mod_stage_choices() > 1u))
 			&& change(pressed))
 		|| (page == PAGE_CONTROLS && controls_waiting < 0 && controls_settle == 0
@@ -1534,6 +1572,9 @@ void menu_frame(uint32_t pressed, const uint32_t player_pressed[CONSOLE_PLAYERS]
 			break;
 		case PAGE_MOD:
 			mod_page(pressed);
+			break;
+		case PAGE_CHEATS:
+			cheats_page(pressed);
 			break;
 		case PAGE_SOUND_TEST:
 			sound_test_options_page(pressed);
@@ -1570,6 +1611,7 @@ void menu_frame(uint32_t pressed, const uint32_t player_pressed[CONSOLE_PLAYERS]
 		case PAGE_OPTIONS:
 		case PAGE_VIDEO:
 		case PAGE_MOD:
+		case PAGE_CHEATS:
 		case PAGE_SOUND_TEST:
 		case PAGE_CONTROLS:
 		case PAGE_LAN:
@@ -1693,6 +1735,7 @@ static void options_overlay(void)
 	snprintf(value, sizeof(value), "%d", console_settings.volume);
 	option_line(option_items, OPTION_VOLUME, value);
 	option_line(option_items, OPTION_SOUND_TEST, NULL);
+	option_line(option_items, OPTION_CHEATS, NULL);
 	option_line(option_items, OPTION_BACK, NULL);
 	draw_game_letters(target, shown_end(target) - VERSION_MARGIN - draw_game_letters_width(VERSION_TEXT, 1), VERSION_Y, 1,
 		GAME_LETTERS_OWN, VERSION_TEXT);    /* (of WIDE's wider picture too, as the window shows it) */
@@ -1740,6 +1783,15 @@ static void mod_overlay(void)
 	option_line(mod_items, MOD_COLOURS, console_settings.show_colours ? "IMPROVED" : "ORIGINAL");
 	option_line(mod_items, MOD_HUD, console_settings.minimal_hud ? "MINIMAL" : "FULL");
 	option_line(mod_items, MOD_BACK, NULL);
+}
+
+static void cheats_overlay(void)
+{
+	page_box("CHEATS", CHEAT_ITEMS);
+	option_line(cheat_items, CHEAT_LIVES, console_settings.cheat_lives ? "ON" : "OFF");
+	option_line(cheat_items, CHEAT_HEALTH, console_settings.cheat_health ? "ON" : "OFF");
+	option_line(cheat_items, CHEAT_ONE_HIT, console_settings.cheat_one_hit ? "ON" : "OFF");
+	option_line(cheat_items, CHEAT_BACK, NULL);
 }
 
 static void sound_test_options_overlay(void)
@@ -2134,6 +2186,9 @@ void menu_overlay(console_picture *frame)
 			break;
 		case PAGE_MOD:
 			mod_overlay();
+			break;
+		case PAGE_CHEATS:
+			cheats_overlay();
 			break;
 		case PAGE_SOUND_TEST:
 			sound_test_options_overlay();
