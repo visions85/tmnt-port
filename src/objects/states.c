@@ -2390,7 +2390,7 @@ void enemy_think(uint32_t object, uint32_t second_slot)
 				closest_slot = second_slot;
 				object_loop_leftover = closest_slot;
 				second_slot = t1;
-				if (enemies <= mem_read8(second_slot + 4u))
+				if (enemies <= PLAYER_SLOT(second_slot)->enemies)        /* (MOD: players 5 to 8's slots too) */
 				{
 					second_slot = least_crowded_slot;
 					if (enemies <= PLAYER_SLOT(second_slot)->enemies)
@@ -2407,7 +2407,7 @@ void enemy_think(uint32_t object, uint32_t second_slot)
 			}
 			OBJECT(object)->enemy.target = second_slot;
 			slot = second_slot;
-			mem_write8(second_slot + 4u, mem_read8(second_slot + 4u) + 1u);
+			PLAYER_SLOT(second_slot)->enemies++;    /* (MOD: players 5 to 8's slots too: the bus misses the second bank) */
 		}
 	}
 	if (boss_defeated != 0u)
@@ -15052,7 +15052,7 @@ void enemy_mouser_think(uint32_t object, uint32_t second_slot)
 				closest_slot = second_slot;
 				object_loop_leftover = closest_slot;
 				second_slot = t1;
-				if (enemies <= mem_read8(second_slot + 4u))
+				if (enemies <= PLAYER_SLOT(second_slot)->enemies)        /* (MOD: players 5 to 8's slots too) */
 				{
 					second_slot = least_crowded_slot;
 					if (enemies <= PLAYER_SLOT(second_slot)->enemies)
@@ -15069,7 +15069,7 @@ void enemy_mouser_think(uint32_t object, uint32_t second_slot)
 			}
 			OBJECT(object)->enemy_mouser.target = second_slot;
 			slot = second_slot;
-			mem_write8(second_slot + 4u, mem_read8(second_slot + 4u) + 1u);
+			PLAYER_SLOT(second_slot)->enemies++;    /* (MOD: players 5 to 8's slots too: the bus misses the second bank) */
 		}
 	}
 	if (mousers_break_down != 0u)
@@ -16298,7 +16298,7 @@ void enemy_rodney_think(uint32_t object, uint32_t second_slot)
 				closest_slot = second_slot;
 				object_loop_leftover = closest_slot;
 				second_slot = t1;
-				if (enemies <= mem_read8(second_slot + 4u))
+				if (enemies <= PLAYER_SLOT(second_slot)->enemies)        /* (MOD: players 5 to 8's slots too) */
 				{
 					second_slot = least_crowded_slot;
 					if (enemies <= PLAYER_SLOT(second_slot)->enemies)
@@ -16315,7 +16315,7 @@ void enemy_rodney_think(uint32_t object, uint32_t second_slot)
 			}
 			OBJECT(object)->enemy_rodney.target = second_slot;
 			slot = second_slot;
-			mem_write8(second_slot + 4u, mem_read8(second_slot + 4u) + 1u);
+			PLAYER_SLOT(second_slot)->enemies++;    /* (MOD: players 5 to 8's slots too: the bus misses the second bank) */
 		}
 	}
 	if (boss_defeated != 0u)
@@ -17694,7 +17694,7 @@ void enemy_shredder_think(uint32_t object, uint32_t second_slot)
 				closest_slot = second_slot;
 				object_loop_leftover = closest_slot;
 				second_slot = t1;
-				if (enemies <= mem_read8(second_slot + 4u))
+				if (enemies <= PLAYER_SLOT(second_slot)->enemies)        /* (MOD: players 5 to 8's slots too) */
 				{
 					second_slot = least_crowded_slot;
 					if (enemies <= PLAYER_SLOT(second_slot)->enemies)
@@ -17711,7 +17711,7 @@ void enemy_shredder_think(uint32_t object, uint32_t second_slot)
 			}
 			OBJECT(object)->enemy_shredder.target = second_slot;
 			slot = second_slot;
-			mem_write8(second_slot + 4u, mem_read8(second_slot + 4u) + 1u);
+			PLAYER_SLOT(second_slot)->enemies++;    /* (MOD: players 5 to 8's slots too: the bus misses the second bank) */
 		}
 	}
 	turtle = PLAYER_SLOT(slot)->turtle;

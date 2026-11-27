@@ -505,23 +505,31 @@ void check_attacks(void)
 						y_distance = t9;
 						if ((int16_t)t9 >= 0)
 							y_distance = (uint16_t)(0u - y_distance);
-						if ((int16_t)(y_distance + ATTACK_FRAME(attack)->attack_depth + OBJECT(turtle_2)->depth) >= 0)
+						/* MOD: an extra character's own box there (objects/mod_moves.c): its depth, place, width and height */
+						body_box_t body;
+
+						box = body_boxes_ADDRESS + (int16_t)ANIMATION_FRAME(OBJECT(turtle_2)->frame)->body_box;
+						body.depth = (int16_t)OBJECT(turtle_2)->depth;
+						body.x = 0;
+						body.half_width = (int16_t)BODY_BOX(box)->half_width;
+						body.height = BODY_BOX(box)->height;
+						mod_body_box(turtle_2, &body);
+						if ((int16_t)(y_distance + ATTACK_FRAME(attack)->attack_depth + body.depth) >= 0)
 						{
-							box = body_boxes_ADDRESS + (int16_t)ANIMATION_FRAME(OBJECT(turtle_2)->frame)->body_box;
 							attack_x = (uint16_t)ATTACK_FRAME(attack)->attack_x;
 							if ((OBJECT(object)->flags & 0x40u) != 0u)
 								attack_x = (uint16_t)(0u - attack_x);
-							t10 = attack_x + OBJECT(object)->screen_x - OBJECT(turtle_2)->screen_x;
+							t10 = attack_x + OBJECT(object)->screen_x - OBJECT(turtle_2)->screen_x - (uint16_t)body.x;
 							x_distance = t10;
 							if ((int16_t)t10 >= 0)
 								x_distance = (uint16_t)(0u - x_distance);
-							if ((int16_t)(x_distance + ATTACK_FRAME(attack)->attack_width + BODY_BOX(box)->half_width) >= 0)
+							if ((int16_t)(x_distance + ATTACK_FRAME(attack)->attack_width + body.half_width) >= 0)
 							{
 								t11 = OBJECT(object)->height_whole + ATTACK_FRAME(attack)->attack_y - OBJECT(turtle_2)->height_whole;
 								height_distance = t11;
 								if ((int16_t)t11 >= 0)
 								{
-									if ((int16_t)(0u - height_distance + ATTACK_FRAME(attack)->attack_height + BODY_BOX(box)->height) >= 0)
+									if ((int16_t)(0u - height_distance + ATTACK_FRAME(attack)->attack_height + body.height) >= 0)
 									{
 										OBJECT(turtle_2)->flags &= ~2u;
 										OBJECT(turtle_2)->hit_routine = (((uint32_t)OBJECT(turtle_2)->routine << 8u) | OBJECT(turtle_2)->state);
@@ -532,7 +540,7 @@ void check_attacks(void)
 										OBJECT(object)->hit_object = turtle_2;
 										OBJECT(turtle_2)->hit = OBJECT(object)->attack;
 										health_bars = (((uint32_t)OBJECT(turtle_2)->health_bars << 8u) | OBJECT(turtle_2)->health);
-										damage_2 = (uint16_t)mod_enemy_blow(object, OBJECT(object)->damage);        /* MOD: on the other game's stages its blow there */
+										damage_2 = (uint16_t)mod_enemy_blow(object, OBJECT(object)->damage, turtle_2);        /* MOD: on the other game's stages its blow there */
 										t12 = (uint8_t)damage_2;
 										t13 = (uint8_t)health_bars;
 										health_bars = (uint16_t)((health_bars & ~0xFFu) | (uint8_t)(t13 - t12));
@@ -560,7 +568,7 @@ void check_attacks(void)
 									OBJECT(object)->hit_object = turtle_2;
 									OBJECT(turtle_2)->hit = OBJECT(object)->attack;
 									health_bars = (((uint32_t)OBJECT(turtle_2)->health_bars << 8u) | OBJECT(turtle_2)->health);
-									damage_2 = (uint16_t)mod_enemy_blow(object, OBJECT(object)->damage);        /* MOD: on the other game's stages its blow there */
+									damage_2 = (uint16_t)mod_enemy_blow(object, OBJECT(object)->damage, turtle_2);        /* MOD: on the other game's stages its blow there */
 									t12 = (uint8_t)damage_2;
 									t13 = (uint8_t)health_bars;
 									health_bars = (uint16_t)((health_bars & ~0xFFu) | (uint8_t)(t13 - t12));
@@ -2293,7 +2301,7 @@ uint32_t set_animation(uint32_t kept_bits, uint32_t object, uint32_t animation)
 {
 	/* MOD: a player's turtle shows its character's animation */
 	if (is_seat_object(object))     /* (the eight seats: players 5 to 8's in the second bank) */
-		animation = mod_animation(seat_of(object), animation);
+		animation = mod_animation(seat_of(object), animation, (uint32_t)OBJECT(object)->routine << 8 | OBJECT(object)->state);
 	kept_bits = (kept_bits & ~0xFFu) | ANIMATION_FRAME(animation)->time;
 	kept_bits = (kept_bits & ~0xFFu) | (uint8_t)(kept_bits + OBJECT(object)->animation_delay);
 	OBJECT(object)->frame_time = kept_bits;

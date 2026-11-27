@@ -508,7 +508,11 @@ bool mod_team_turtle(uint32_t object, uint32_t inputs, uint32_t presses)
 		OBJECT(hidden)->height = OBJECT(object)->height;
 		OBJECT(hidden)->health_bars = (uint8_t)(left >> 8);
 		OBJECT(hidden)->health = (uint8_t)left;
-		OBJECT(hidden)->flags = (uint8_t)((OBJECT(hidden)->flags & ~0x0Eu) | 0x80u);
+		/* (the same blow, from the same side: its own reaction to it as the leader's, objects/mod_moves.c) */
+		OBJECT(hidden)->flags = (uint8_t)((OBJECT(hidden)->flags & ~0x4Eu) | (OBJECT(object)->flags & 0x40u) | 0x80u);
+		OBJECT(hidden)->hit = OBJECT(object)->hit;
+		OBJECT(hidden)->hit_routine = OBJECT(object)->hit_routine;
+		OBJECT(hidden)->turtle.hit_by = OBJECT(object)->turtle.hit_by;
 		turtle_set_state((uint16_t)(0x400u | OBJECT(object)->state), hidden, &ignored, &ignored_2, &ignored_3);
 		untie(seat);
 		untie(other);

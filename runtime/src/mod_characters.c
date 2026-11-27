@@ -45,6 +45,12 @@ static int held_by_goon(uint32_t player)
 	return said != 0u && tmnt_board.frame + 1u - said <= 2u;
 }
 
+/* whether one of the other game's enemies holds the player now (objects/mod_moves.c: its hold as there) */
+int mod_held_by_goon(uint32_t player)
+{
+	return held_by_goon(player);
+}
+
 static uint32_t read32(uint32_t address)
 {
 	const uint8_t *data = assets_data_at(address);
@@ -114,6 +120,52 @@ static uint32_t weapon_block(void)
 static uint32_t nes_block(void)
 {
 	return mod_characters_available() ? read32(PROFILES + 4u + 8u * 8u + 8u + 4u * MOD_GOON_TYPES + 12u) : 0u;
+}
+
+/* the extra characters' own animations as their game shows them: its address after the NES look's (mod/tools/
+   build_simpsons.py, own_moves_block); 0 without */
+static uint32_t own_block(void)
+{
+	return mod_characters_available() ? read32(PROFILES + 4u + 8u * 8u + 8u + 4u * MOD_GOON_TYPES + 16u) : 0u;
+}
+
+#define OWN_ANIMATIONS 96u      /* (a set's table: the other game's animation numbers 0 to 95) */
+#define OWN_SETS (1u + MOD_HELD_KINDS)
+
+/* an extra character's table of its own animations for one of its sets: 0 its set, 1 + a thing in hand less 6 (the
+   mop, the hammer, the slingshot, an animal, a thing) its set with that in hand; 0 without */
+static uint32_t own_set_table(unsigned character, unsigned set)
+{
+	const uint32_t block = own_block();
+
+	if (block == 0u || character < 4u || character >= 8u || set >= OWN_SETS)
+		return 0u;
+	return read32(block + 4u * (OWN_SETS * (character - 4u) + set));
+}
+
+/* the character's own animation the turtle's code shows in place of 'animation' (the turtle's, in a slot of its set)
+   in a set of the character's, the slot (its routine and state) 'routine_state' first; 0 if none */
+static uint32_t own_in_place(unsigned character, unsigned set, uint32_t animation, uint32_t routine_state)
+{
+	const uint32_t table = own_set_table(character, set);
+	uint32_t pairs, count, found = 0u;
+
+	if (table == 0u)
+		return 0u;
+	pairs = table + 4u * OWN_ANIMATIONS;
+	count = read32(pairs);
+	for (uint32_t index = 0; index < count && index < 64u; index++)
+	{
+		const uint32_t at = pairs + 4u + 12u * index;
+
+		if (read32(at + 4u) != animation)
+			continue;
+		if ((read32(at) >> 16) == (routine_state & 0xFFFFu))
+			return read32(at + 8u);
+		if (found == 0u)
+			found = read32(at + 8u);
+	}
+	return found;
 }
 
 static bool g_nes[8];   /* the seats whose turtle has its NES look (the choice: START held on it) */
@@ -217,11 +269,13 @@ uint32_t mod_turtle_of(uint32_t player)
 	return mod_player_character[player & 7u] & 3u;
 }
 
-/* The animation a player's character shows where its turtle would show 'animation' */
-uint32_t mod_animation(uint32_t player, uint32_t animation)
+/* The animation a player's character shows where its turtle would show 'animation', in its slot 'routine_state' (the
+   object's routine and state) */
+uint32_t mod_animation(uint32_t player, uint32_t animation, uint32_t routine_state)
 {
 	const unsigned character = mod_player_character[player & 7u];
-	uint32_t record, copy, start, end, armed;
+	uint32_t record, copy, start, end, armed, own;
+	unsigned set_number = 0u;
 
 	/* a turtle with its NES look: its own set's copy with the NES game's pictures (mod/tools/build_simpsons.py,
 	   nes_turtle_block), whatever it holds; held by one of the goons, its flinch, (4, 0), with nothing else drawn */
@@ -291,12 +345,54 @@ uint32_t mod_animation(uint32_t player, uint32_t animation)
 		if (!g_weapon_using[player & 7u] && g_weapon[player & 7u] == 8u && g_weapon_uses[player & 7u] == 0u)
 			g_weapon[player & 7u] = 0u;
 		else
+		{
 			copy = read32(set);
+			set_number = 1u + (g_weapon[player & 7u] - 6u);
+		}
 		g_weapon_using[player & 7u] = 0u;
 	}
+	/* (its own animation, as its game shows it, where it has one for the slot: standing, walking, its attacks) */
+	if ((own = own_in_place(character, set_number, animation, routine_state)) != 0u)
+		return own;
 	start = read32(record + 4u);
 	end = read32(record + 8u);
 	return animation >= start && animation < end ? animation - start + copy : animation;
+}
+
+/* An extra character's own animation 'number' (the other game's animation number: mod/tools/mapping.py, OWN_MOVES and
+   OWN_ARMED), with the thing in its hand where it has its own with it; 0 for a turtle or one not made */
+uint32_t mod_own_animation(uint32_t player, unsigned number)
+{
+	const unsigned character = mod_player_character[player & 7u];
+	const unsigned held = g_weapon[player & 7u];
+	uint32_t table, at = 0u;
+
+	if (character < 4u || number >= OWN_ANIMATIONS)
+		return 0u;
+	if (held >= 6u && held <= MOD_HELD_OBSTACLE && (table = own_set_table(character, 1u + (held - 6u))) != 0u)
+		at = read32(table + 4u * number);
+	if (at == 0u && (table = own_set_table(character, 0u)) != 0u)
+		at = read32(table + 4u * number);
+	return at;
+}
+
+/* An extra character's own animation of the turtle's slot 'routine_state' (an attack: 0300 and its move), with the
+   thing in its hand; 0 for a turtle or none */
+uint32_t mod_own_slot_animation(uint32_t player, uint32_t routine_state)
+{
+	const unsigned character = mod_player_character[player & 7u];
+	const unsigned held = g_weapon[player & 7u];
+	const uint32_t table = own_set_table(character, held >= 6u && held <= MOD_HELD_OBSTACLE ? 1u + (held - 6u) : 0u);
+	uint32_t pairs, count;
+
+	if (character < 4u || table == 0u)
+		return 0u;
+	pairs = table + 4u * OWN_ANIMATIONS;
+	count = read32(pairs);
+	for (uint32_t index = 0; index < count && index < 64u; index++)
+		if ((read32(pairs + 4u + 12u * index) >> 16) == (routine_state & 0xFFFFu))
+			return read32(pairs + 4u + 12u * index + 8u);
+	return 0u;
 }
 
 /* An extra character's portrait: its sprite list (entries as the game's, from the middle of the picture's bottom
@@ -367,11 +463,14 @@ int mod_own_moves(uint32_t player)
 	return mod_player_character[player & 7u] >= 4u && mod_characters_available();
 }
 
-/* How fast a jump's speed changes a frame in an attack in the air: the turtles' 0x40, an extra character's jump
-   kick's 0x60 (the turtle game's move 8) */
+/* How fast a jump's speed changes a frame in an attack in the air: the turtles' 0x40, an extra character's as there:
+   the jump kick's 0x60 (the turtle game's move 8), the attack from high 0x40 and from low 0x30
+   (player_jump_attack_settings) */
 uint32_t mod_air_gravity(uint32_t player, uint32_t move)
 {
-	return mod_own_moves(player) && move == 8u ? 0x60u : 0x40u;
+	if (!mod_own_moves(player))
+		return 0x40u;
+	return move == 8u ? 0x60u : move == 0xBu ? 0x30u : 0x40u;
 }
 
 /* The quick presses of the stick: every frame, with whether the player pressed a direction on it. A press within

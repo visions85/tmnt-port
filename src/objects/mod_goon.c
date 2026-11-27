@@ -3060,24 +3060,110 @@ static unsigned enemy_blow_there(uint32_t enemy, const goon *g)
 
 /* The damage an enemy's blow does to a player as the engine takes it (src/engine/sprites.c): its own; but on the other
    game's stages, where a player's 10 bars are that game's life of 40, a bar each 4 of it, the other game's enemies'
-   blows take what they take there, on every hit (low byte 3: the engine takes the bars at once). Its hat's 2, half a
-   bar, is a bar every other hit (low byte 2). Before, they took a Foot soldier's blow (0201: two bars every third
-   hit, two thirds of an ordinary blow there and a third or less of the others) */
-uint32_t mod_enemy_blow(uint32_t enemy, uint32_t damage)
+   blows take what they take there, on every hit: those bars are taken here, at once, and the engine's count of hits
+   takes one, as of a Foot soldier's blow, so that the third ordinary blow knocks a turtle down there as that game's
+   third does (an extra character's reaction is its own: objects/mod_moves.c). The hat's 2, half a bar, is a bar every
+   other hit. The stages' things (KT_HAT) and Springfield's doors take what they take there in bars, on every hit,
+   their count as it was (theirs knock down every other hit) */
+uint32_t mod_enemy_blow(uint32_t enemy, uint32_t damage, uint32_t player)
 {
-	unsigned there;
+	static uint8_t halves[SEATS];   /* (half bars a player has lost) */
+	unsigned there, bars, count = 1u;
 
-	if (!mod_springfield() || enemy < OBJECT_ADDRESS(0) || (OBJECT(enemy)->kind & 0x7Fu) != GOON_KIND)
+	if (!mod_springfield() || enemy < OBJECT_ADDRESS(0) || (OBJECT(enemy)->kind & 0x7Fu) != GOON_KIND
+		|| !is_seat_object(player))
 		return damage;
 	if ((goon_of(enemy)->hat == 14u || goon_of(enemy)->hat == 11u) && (damage & 0xFFu) == 2u && (damage & 0xFF00u) != 0u)
-		return (damage & ~0xFFu) | 3u;  /* (the stages' things, KT_HAT, and Springfield's doors, door_strikes: their
-		                                   blows that game's in bars already, now on every hit) */
-	there = enemy_blow_there(enemy, goon_of(enemy));
-	if (there == 0u)
+	{
+		bars = (damage >> 8) & 0xFFu;           /* (the stages' things, KT_HAT, and Springfield's doors, door_strikes) */
+		count = 2u;
+	}
+	else if ((there = enemy_blow_there(enemy, goon_of(enemy))) == 0u)
 		return damage;
-	if (there < 4u)
-		return (damage & ~0xFFFFu) | 0x102u;
-	return (damage & ~0xFFFFu) | (there / 4u) << 8 | 3u;
+	else if (there < 4u)
+	{
+		bars = ++halves[seat_of(player) & 7u] >= 2u ? 1u : 0u;
+		if (bars != 0u)
+			halves[seat_of(player) & 7u] = 0u;
+	}
+	else
+		bars = there / 4u;
+	OBJECT(player)->health_bars = (uint8_t)(OBJECT(player)->health_bars > bars ? OBJECT(player)->health_bars - bars : 0u);
+	return (damage & ~0xFFFFu) | count;
+}
+
+/* The kind of a blow of the other game's enemies there (its hit box record's: objects.txt's records, the same ones
+   enemy_blow_there takes the damage of), for the reaction an extra character has to it as in its own game
+   (objects/mod_moves.c): 1 an ordinary blow (a reel; from above a stomp), 2 a heavy one, 4 shocking and 5 dazing (the
+   stuns), 6 knocking away, 7 squashing, 9 knocking down, 0x0A knocking up. The goons' strikes 1 (goon_strike_hit_box
+   0401 and the like), their jump attack coming down 1 (0801), their strike on the run 0A (goon_strike_and_run 080A);
+   the umbrella's push 0A (umbrella_goon_long 080A), its other blows 1; the fat goons' blows 1 (0801), their heavy strike
+   after a wind-up 7 (0C07), their bump 0A (fat_goon_bump_move 080A); the zombies' swipe 1, their leap 9 (0C09); the
+   lumberjack's axe 9 (0809); the gorilla's and the rabbit's 1; the ninjas' 1; the donut's roll 7 (0807); the clown on
+   his ball 0A (040A); the robot's punch 9 (0809); the mallet 7; the men in suits, the hose and the ghost 1. What they
+   throw: the hat 2 (0402), the bomb 5 (0C05), the star 1, the devil's bolt and the robot's spark 4 (0804), the
+   saxophone's note 7 (0807), the donut's small one, the hose's puff and the robot's part 1. Springfield's doors 2
+   (door_kind_12 0402), Krustyland's things 0A (charging_scenery and the boulders: 080A). 0 for an object of none of
+   these */
+unsigned mod_enemy_kind(uint32_t enemy)
+{
+	const goon *g;
+	bool last;
+	unsigned block;
+
+	if (enemy < OBJECT_ADDRESS(0) || (OBJECT(enemy)->kind & 0x7Fu) != GOON_KIND)
+		return 0u;
+	g = goon_of(enemy);
+	block = g->block ? g->block : g->type;
+	last = block < MOD_GOON_TYPES && mod_goon_block_of(block) != 0u
+		&& g->animation == DATA32(mod_goon_block_of(block)) - 1u;      /* (its set's last: a leap's, a run's box) */
+	switch (g->hat)
+	{
+	case 0u:
+		break;
+	case 1u:
+		return 2u;              /* (its hat) */
+	case 2u:
+		return 5u;              /* (a bomb's burst) */
+	case 3u:
+		return 1u;              /* (a ninja's star) */
+	case 4u:                        /* (a thing of its own: by its thrower) */
+		return g->type == 19u || g->type == 36u ? 4u : 1u;
+	case 5u:
+		return 7u;              /* (the saxophone's note) */
+	case 9u:
+		return 1u;              /* (the robot's part) */
+	case 11u:
+		return 2u;              /* (Springfield's doors and things) */
+	case 14u:
+		return 0x0Au;           /* (Krustyland's things: KT_HAT) */
+	default:
+		return 0u;
+	}
+	switch (g->type)
+	{
+	case 0u: case 1u: case 3u: case 4u: case 32u: case 33u: case 34u: case 35u:     /* (the goons) */
+		return last && g->animation != A_LEAP ? 0x0Au : 1u;
+	case 2u:                        /* (the one with an umbrella) */
+		return g->animation == A_ARMED_CLOSE ? 0x0Au : 1u;
+	case 5u: case 6u: case 7u: case 8u:     /* (the fat goons) */
+		return g->animation == A_FAT_STRIKE ? 7u : g->animation == A_FAT_BUMP ? 0x0Au : 1u;
+	case 29u:
+		return 7u;              /* (the mallet) */
+	case 9u: case 18u:              /* (the zombies) */
+		return last ? 9u : 1u;
+	case 10u: case 36u:             /* (the lumberjack, the robot) */
+		return 9u;
+	case 17u:                       /* (the donut) */
+		return g->animation == D_ROLL ? 7u : 1u;
+	case 27u:
+		return 0x0Au;           /* (the clown on his ball) */
+	case 11u: case 12u: case 13u: case 14u: case 15u: case 19u: case 20u:
+	case 21u: case 22u: case 23u: case 24u: case 25u: case 26u: case 28u: case 30u: case 31u:
+		return 1u;
+	default:
+		return 0u;
+	}
 }
 
 static void hit(uint32_t object, goon *g)
@@ -10226,7 +10312,8 @@ static void hurry_up_frame(void)
 	if (g_hu.object != 0u && (OBJECT(g_hu.object)->flags == 0u || goon_of(g_hu.object)->hat != KT_HAT
 		|| goon_of(g_hu.object)->type != HU_TYPE))
 		g_hu.object = 0u;       /* (cleared with the stage's objects) */
-	if (g_hu.object != 0u || getenv("TMNT_NO_HURRY_UP"))
+	if (g_hu.object != 0u || getenv("TMNT_NO_HURRY_UP") || mod_springfield_opening_left())    /* (none in Springfield's
+		                                                                                         opening) */
 	{
 		g_hu.frames = 0u;
 		return;
@@ -12394,7 +12481,8 @@ static void foot_arrivals(void)
 	int x_step, screen_x;
 	bool right;
 
-	if (!mod_foot_wanted() || getenv("TMNT_STAGE_EMPTY"))    /* (none: OPTIONS > MOD, TMNT_NO_FOOT; or a stage played empty) */
+	if (!mod_foot_wanted() || getenv("TMNT_STAGE_EMPTY")    /* (none: OPTIONS > MOD, TMNT_NO_FOOT; or a stage played empty) */
+		|| mod_springfield_opening_left())                 /* (... nor in Springfield's opening) */
 		return;
 	if (mod_power_plant())          /* (nor on the power plant: its scenes and its two bosses alone, as there) */
 		return;
@@ -23307,6 +23395,237 @@ static void butte_music_parts(void)
 	}
 }
 
+/* ---- Springfield's opening ----
+   As there (its stage_1_opening: stage_1_events runs the actor at 5640 on story script 38, which puts the others on
+   39 to 3E), 161 frames from the stage's start, before its play, the camera still: the whole family stands outside
+   the jewellers, startled, Homer sitting dazed where Smithers knocked him down; Smithers stands with Maggie, a man in
+   a suit at each side of him; Grampa, Patty and Selma stand about. Patty walks off to the left from 56, Selma from
+   64. At 81 one of the players calls "MAGGIE!" (the line over him 30 frames, his voice: 3F08 and his set), Marge
+   stands and Homer lies flat; at 95 the family stands, at 96 Smithers and the men run off to the right, 3 a frame, at
+   97 those of the family nobody plays walk off to the left, 4 a frame, and at 128 Grampa goes, 1 a frame. At 161
+   what is left of them is gone and the players have their characters again where the family stood (a turtle in the
+   place of the family member of its seat, as kf_who has them; seats 5 to 8 a little behind those of 1 to 4).
+   Meanwhile the players are out of sight, and the stage's enemies wait (mod_simpsons_spawns: those due come once it
+   is over), as do the Foot soldiers and the HURRY UP. Its places are that game's (its camera at 0, 10), its looks
+   the mod's type 112 (mod/tools/mapping.py) and Channel 6's closing scenes' and the power plant's.
+   TMNT_NO_OPENING=1 leaves it out. */
+#define SO_TYPE         112u
+enum { SO_STARTLED, SO_DAZED = 4, SO_SMITHERS, SO_SUIT, SO_SUIT_RUN, SO_PATTY, SO_PATTY_WALK, SO_SELMA, SO_SELMA_WALK,
+	SO_GRAMPA_STAND, SO_GRAMPA_WALK };
+enum { SO_FRAMES = 161, SO_CALL = 81, SO_STAND = 95, SO_RUN = 96, SO_LEAVE = 97, SO_LINE_GONE = SO_CALL + 30, SO_GRAMPA = 128 };
+/* (that game's places there, by the set: Marge, Homer, Bart, Lisa) */
+static const int16_t k_so_family[4][2] = { { 0xB0, 0xB0 }, { 0x90, 0xB8 }, { 0xC0, 0xC8 }, { 0xA0, 0xD0 } };
+static struct
+{
+	bool on, done;
+	unsigned f;
+	bc_actor family[4];             /* (by the set) */
+	bc_actor smithers, suit[2], grampa, twin[2], line;
+} g_so;
+
+static bool springfield_stage(void)
+{
+	return mod_stage_chosen() == 1u && area == 0u;
+}
+
+/* the frames left of it (0: not on), for the stage's enemies to wait so long (system/mod_simpsons_stage.c) */
+unsigned mod_springfield_opening_left(void)
+{
+	return g_so.on && g_so.f < SO_FRAMES ? SO_FRAMES - g_so.f : 0u;
+}
+
+static void so_put(bc_actor *a, unsigned type, unsigned look, int x, int y, int z)
+{
+	pp_put(a, type, look, c7_across(x), c7_depth(y - 0x10), z);
+	if (a->on)
+		goon_of(a->object)->front = 0u;
+}
+
+static void so_log(const char *what)
+{
+	if (getenv("TMNT_GOONS_LOG"))
+		fprintf(stderr, "frame %llu: Springfield's opening: %s\n", (unsigned long long)tmnt_board.frame, what);
+}
+
+/* (a player's place: its family member's in it, those of seats 5 to 8 a little behind) */
+static void so_player_place(unsigned seat, int *x, int *depth)
+{
+	const unsigned set = k_c7_set[kf_who(seat)];
+	const bc_actor *a = &g_so.family[set];
+
+	*x = a->on ? (int16_t)OBJECT(a->object)->screen_x : c7_across(k_so_family[set][0]);
+	*depth = a->on ? (int16_t)OBJECT(a->object)->screen_y : c7_depth(k_so_family[set][1] - 0x10);
+	if (seat >= 4u)
+	{
+		*x -= 10 * (int)(1u + (seat & 1u));
+		*depth += 8;
+	}
+}
+
+static void so_start(void)
+{
+	static const int16_t k_suits[2][2] = { { 0xE0, 0xD8 }, { 0xF0, 0xA0 } };
+
+	memset(&g_so, 0, sizeof(g_so));
+	g_so.on = true;
+	for (unsigned set = 0; set < 4u; set++)
+		so_put(&g_so.family[set], SO_TYPE, set == 1u ? SO_DAZED : SO_STARTLED + set, k_so_family[set][0], k_so_family[set][1], 0);
+	so_put(&g_so.smithers, SO_TYPE, SO_SMITHERS, 0x100, 0xC0, 0);
+	for (unsigned suit = 0; suit < 2u; suit++)
+		so_put(&g_so.suit[suit], SO_TYPE, SO_SUIT, k_suits[suit][0], k_suits[suit][1], 0);
+	so_put(&g_so.grampa, SO_TYPE, SO_GRAMPA_STAND, 0x60, 0xC0, 0);
+	so_put(&g_so.twin[0], SO_TYPE, SO_PATTY, 0x80, 0xF0, 0);
+	so_put(&g_so.twin[1], SO_TYPE, SO_SELMA, 0xA8, 0xF0, 0);
+	mod_simpsons_camera_drive(true, 0, 0);
+	so_log("starts");
+}
+
+static void so_end(void)
+{
+	for (unsigned set = 0; set < 4u; set++)
+		bc_end(&g_so.family[set]);
+	bc_end(&g_so.smithers);
+	bc_end(&g_so.suit[0]);
+	bc_end(&g_so.suit[1]);
+	bc_end(&g_so.grampa);
+	bc_end(&g_so.twin[0]);
+	bc_end(&g_so.twin[1]);
+	bc_end(&g_so.line);
+	mod_simpsons_camera_drive(false, 0, 0);
+	g_so.on = false;
+	g_so.done = true;
+	so_log("over");
+}
+
+/* (the players out of sight: the turtle game's coming in before it, which shows before the stage's own frames run,
+   and in it; their markers with them, out of sight too, kept for its end; the turtle game's first cry, over the first
+   player, after it) */
+static void so_hide_players(void)
+{
+	for (unsigned seat = 0; seat < SEATS; seat++)
+		if (in_play(seat))
+		{
+			OBJECT(SEAT_OBJECT(seat))->screen_y = (uint16_t)-0x100;
+			OBJECT(SEAT_OBJECT(seat))->y = (uint32_t)(-0x100 << 8);
+			if (marker_times((seat >= 4u ? SEAT_BANK : 0u) + (seat & 3u)) != 0u)
+				marker_times((seat >= 4u ? SEAT_BANK : 0u) + (seat & 3u)) = 0x80u;
+		}
+	time_since_balloon = 0u;
+}
+
+/* once a frame (objects/mod_pickups.c), from the stage's start: the players out of sight until it is over */
+void mod_springfield_opening_before(void)
+{
+	static bool started;            /* (the stage's camera on last frame: a stage that starts again has it again) */
+
+	if (mod_simpsons_stage_started() && !started)       /* (a stage starts: its own again) */
+		memset(&g_so, 0, sizeof(g_so));
+	started = mod_simpsons_stage_started();
+	if (mod_springfield() && springfield_stage() && !g_so.done && mod_simpsons_stage_started() && game_on != 0u
+		&& !getenv("TMNT_NO_OPENING"))
+		so_hide_players();
+}
+
+/* its frame: before the stage's list (mod_springfield_spawns) */
+static void springfield_opening(void)
+{
+	const int absent = family_absent();
+
+	if (!springfield_stage() || g_so.done || getenv("TMNT_NO_OPENING"))
+		return;
+	if (!g_so.on)
+	{
+		if (!mod_simpsons_stage_started())
+			return;
+		so_start();
+	}
+	so_hide_players();
+	switch (g_so.f)
+	{
+	case 56:        /* (Patty walks off; Selma after her) */
+		pp_look(&g_so.twin[0], SO_TYPE, SO_PATTY_WALK);
+		g_so.twin[0].xs = -0x160;
+		break;
+	case 64:
+		pp_look(&g_so.twin[1], SO_TYPE, SO_SELMA_WALK);
+		g_so.twin[1].xs = -0x140;
+		break;
+	case SO_CALL:   /* ("MAGGIE!", by one of the players, at random; with none, by Marge) */
+	{
+		unsigned sets[4], count = 0, set = 0;
+
+		for (unsigned each = 0; each < 4u; each++)
+			if (!(absent & (1 << each)))
+				sets[count++] = each;
+		if (count)
+			set = sets[random_below((uint16_t)count, OBJECT_ADDRESS(0)) % count];
+		pp_look(&g_so.family[0], C7_TYPE, C7_LOOKS_EACH * 0u + C7_STAND);
+		pp_look(&g_so.family[1], PP_TYPE, PP_LOOKS_EACH * 1u + PP_TURN);
+		so_put(&g_so.line, C7_TYPE, C7_LINE, k_so_family[set][0], k_so_family[set][1] - 2, 0x42);
+		effect(0x3F08u + set, 0u);
+		so_log("MAGGIE!");
+		break;
+	}
+	case SO_LINE_GONE:
+		bc_end(&g_so.line);
+		break;
+	case SO_STAND:
+		for (unsigned set = 0; set < 4u; set++)
+			pp_look(&g_so.family[set], C7_TYPE, C7_LOOKS_EACH * set + C7_STAND);
+		break;
+	case SO_RUN:    /* (Smithers off with Maggie, the men after him) */
+		pp_look(&g_so.smithers, C7_TYPE, C7_SMITHERS);
+		g_so.smithers.xs = 0x300;
+		for (unsigned suit = 0; suit < 2u; suit++)
+		{
+			pp_look(&g_so.suit[suit], SO_TYPE, SO_SUIT_RUN);
+			g_so.suit[suit].xs = 0x300;
+		}
+		break;
+	case SO_LEAVE:  /* (those of the family nobody plays go) */
+		for (unsigned set = 0; set < 4u; set++)
+			if (absent & (1 << set))
+			{
+				pp_look(&g_so.family[set], C7_TYPE, C7_LOOKS_EACH * set + C7_WALK);
+				bc_face(&g_so.family[set], -1);
+				g_so.family[set].xs = -0x400;
+			}
+		break;
+	case SO_GRAMPA:
+		pp_look(&g_so.grampa, SO_TYPE, SO_GRAMPA_WALK);
+		g_so.grampa.xs = -0x100;
+		break;
+	default:
+		break;
+	}
+	bc_move(&g_so.smithers);
+	bc_move(&g_so.suit[0]);
+	bc_move(&g_so.suit[1]);
+	bc_move(&g_so.grampa);
+	bc_move(&g_so.twin[0]);
+	bc_move(&g_so.twin[1]);
+	for (unsigned set = 0; set < 4u; set++)
+		bc_move(&g_so.family[set]);
+	if (++g_so.f < SO_FRAMES)
+		return;
+	for (unsigned seat = 0; seat < SEATS; seat++)    /* (the players where the family stands) */
+	{
+		const uint32_t player = SEAT_OBJECT(seat);
+		int x, depth;
+
+		if (!in_play(seat))
+			continue;
+		so_player_place(seat, &x, &depth);
+		OBJECT(player)->x = (uint32_t)(x << 8);
+		OBJECT(player)->y = (uint32_t)(depth << 8);
+		OBJECT(player)->screen_x = (uint16_t)x;
+		OBJECT(player)->screen_y = (uint16_t)depth;
+		OBJECT(player)->height = 0u;
+		OBJECT(player)->flags &= (uint8_t)~0x40u;
+	}
+	so_end();
+}
+
 /* each frame of the stage (objects/spawns.c): its start (its tune), its floor, its list (the stage engine's), its
    boss once the screen is at its end, and its closing scene */
 /* A pause of more than 60 frames in the stage's frames is its start (a new game's, the next stage's), but for a
@@ -23365,6 +23684,7 @@ void mod_springfield_spawns(void)
 	channel6_closing();
 	channel6_end();
 	power_plant_frame();
+	springfield_opening();
 	mod_bonus_frame();
 	mod_simpsons_spawns();
 	hurry_up_frame();

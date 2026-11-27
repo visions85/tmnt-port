@@ -775,6 +775,7 @@ void mod_stage_view_frame(void)
 	if (done == tmnt_board.frame)
 		return;
 	done = tmnt_board.frame;
+	mod_springfield_opening_before();    /* (Springfield's opening: the players out of sight until it is over) */
 	for (unsigned seat = 0; seat < SEATS; seat++)
 		playing = playing || in_play(seat);
 	/* (before its camera starts, where it will: the layer is where the last stage, or the last game, left it) */

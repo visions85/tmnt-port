@@ -203,6 +203,17 @@ void mod_voice(unsigned player, unsigned voice)
 		mod_sound_play((character - 4u) * MOD_VOICES + voice);
 }
 
+/* A voice of a player's character by that game's own word for it (command 3F's argument less the character's number
+   there: 10 its line when it stands about, 28 shocked), on the other game's sound board only; nothing for a turtle */
+void mod_voice_word(unsigned player, unsigned word)
+{
+	static const uint8_t k_there[4] = { 3, 2, 0, 1 };       /* (the extra characters are Lisa, Bart, Marge, Homer) */
+	const unsigned character = mod_player_character[player & 7u];
+
+	if (character >= 4u)
+		(void)mod_sound_command(0x3F00u | ((word + k_there[(character - 4u) & 3u]) & 0xFFu));
+}
+
 /* The samples playing, for the mix's next sample at 'rate' */
 float mod_sound_next(uint32_t rate)
 {

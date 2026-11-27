@@ -502,7 +502,6 @@ static bool shoots(uint32_t move)
 	return move == enemy_shoot_gun_ADDRESS || move == enemy_throw_shuriken_ADDRESS || move == enemy_throw_knife_ADDRESS;
 }
 
-#define OWN_BLOW_DEPTH  4           /* (a turtle's blows' depth: its frames' attack_depth) */
 
 /* whether an object is one of the turtle game's Foot soldiers, whose thinking (enemy_think) starts its attacks by
    its attack records */
@@ -543,10 +542,28 @@ static bool in_reach_of(uint32_t object, uint32_t self, int margin)
    and the way out of it (in depth or across, the quicker) and the frames that takes */
 static bool g_jump_clears;    /* (blow_coming: whether a jump begun now clears the soonest blow) */
 
-/* a jump's height 'frames' after it begins (0x500 up, 0x50 less a frame: the turtle game's) */
-static int jump_height(int frames)
+/* a jump's height 'frames' after it begins (0x500 up, 0x50 less a frame: the turtle game's; with 'theirs', the other
+   game's, jump held: 0x780 up, 0x40 less a frame, as an extra character jumps everywhere and every player on that
+   game's stages: objects/mod_moves.c) */
+static int jump_height(int frames, bool theirs)
 {
-	return frames <= 0 ? 0 : (5 * frames * 256 - 0x50 * frames * frames / 2) / 256;
+	if (frames <= 0)
+		return 0;
+	if (theirs)
+		return (0x780 * frames - 0x40 * frames * (frames - 1) / 2) / 256;
+	return (5 * frames * 256 - 0x50 * frames * frames / 2) / 256;
+}
+
+/* whether a player jumps the other game's jump (held, it rises for 30 frames: the CPU holds it so long) */
+static bool their_jump(uint32_t self)
+{
+	return mod_own_moves(OBJECT(self)->kind & 7u) || mod_springfield();
+}
+
+/* how deep a player's blow on the floor reaches (its frames' attack_depth): a turtle's 4, an extra character's 6 */
+static int own_blow_depth(uint32_t self)
+{
+	return mod_own_moves(OBJECT(self)->kind & 7u) ? 6 : 4;
 }
 
 static int blow_coming(uint32_t self, int horizon, uint32_t *by, uint8_t *way, int *need)
@@ -595,7 +612,7 @@ static int blow_coming(uint32_t self, int horizon, uint32_t *by, uint8_t *way, i
 		*by = object;
 		g_jump_clears = hit_at >= 2;
 		for (int ahead = hit_at; ahead <= hit_at + lasts + 2 && g_jump_clears; ahead++)
-			if (blow_reaches_lifted(object, blow, self, ahead, 3, jump_height(ahead)))
+			if (blow_reaches_lifted(object, blow, self, ahead, 3, jump_height(ahead, their_jump(self))))
 				g_jump_clears = false;
 		{
 			/* (out of its depth: past the blow's depth and its own, either side; or across, past its width) */
@@ -773,7 +790,7 @@ static uint8_t play(unsigned seat, cpu_seat *c)
 			c->air = 0;    /* (landed, or no jump began) */
 		else
 		{
-			if (c->air < 12u)
+			if (c->air < (their_jump(self) ? 30u : 12u))     /* (the other game's jump: held to its top) */
 				out |= CPU_JUMP;
 			if (!c->air_struck && c->air >= AIR_BLOW)
 			{
@@ -795,7 +812,7 @@ static uint8_t play(unsigned seat, cpu_seat *c)
 				const int dx = sx(object) - sx(self);
 
 				if (weapon < MOD_HELD_ANIMAL && abs(dx) <= half_width(object) + 30 && (dx < 0) == ((OBJECT(self)->flags & 0x40u) != 0u)
-					&& abs(sy(object) - sy(self)) <= OWN_BLOW_DEPTH + OBJECT(object)->depth)
+					&& abs(sy(object) - sy(self)) <= own_blow_depth(self) + OBJECT(object)->depth)
 				{
 					c->strike_in = (uint8_t)(l->strike + roll(c, l->strike / 3u + 1u));
 					return CPU_ATTACK;
@@ -917,7 +934,7 @@ static uint8_t play(unsigned seat, cpu_seat *c)
 			const int off = ranged ? 72 : half_width(enemy) + 16;
 			const int side = sx(self) < sx(enemy) ? -1 : 1;
 
-			if (l->spacing && !ranged && foot_soldier(enemy) && foot_reach_y(enemy) + 2 <= OWN_BLOW_DEPTH + OBJECT(enemy)->depth)
+			if (l->spacing && !ranged && foot_soldier(enemy) && foot_reach_y(enemy) + 2 <= own_blow_depth(self) + OBJECT(enemy)->depth)
 			{
 				const int above = sy(self) >= sy(enemy) ? 1 : -1;
 
@@ -986,7 +1003,7 @@ static uint8_t play(unsigned seat, cpu_seat *c)
 				continue;
 			dx = sx(object) - sx(self);
 			dy = sy(object) - sy(self);
-			if (abs(dy) > (ranged ? 6 : l->spacing ? OWN_BLOW_DEPTH + mod_blow_depth(object) : l->depth) || abs(dx) > (ranged ? 200 : half_width(object) + 30))
+			if (abs(dy) > (ranged ? 6 : l->spacing ? own_blow_depth(self) + mod_blow_depth(object) : l->depth) || abs(dx) > (ranged ? 200 : half_width(object) + 30))
 				continue;
 			score = abs(dx) - ((OBJECT(object)->flags & 4u) ? 24 : 0) + (mod_cpu_target(object) == 2 ? 200 : 0);
 			if (score < best_score)

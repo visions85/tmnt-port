@@ -2219,6 +2219,7 @@ void CONSOLE_ORIGINAL(turtle_start_jump)(uint32_t object, uint32_t inputs, uint3
 	uint16_t routine_state = 0;
 	uint32_t held = 0, ignored = 0, ignored_2 = 0;
 
+	mod_own_jump_start(object, inputs, presses);    /* MOD: (its frames; an extra character's own jump's speeds) */
 	if ((PLAYER_INPUT(presses)->bits & 0x20u) != 0u)
 	{
 		OBJECT(object)->flags &= ~8u;
@@ -2234,7 +2235,7 @@ void CONSOLE_ORIGINAL(turtle_start_jump)(uint32_t object, uint32_t inputs, uint3
 		move = 8u;
 		OBJECT(object)->turtle.jump_speed = 0x900u;
 		if (mod_own_moves(OBJECT(object)->kind))
-			OBJECT(object)->turtle.jump_speed = 0x780u;    /* MOD: the jump kick's own rise */
+			OBJECT(object)->turtle.jump_speed = 0x600u;    /* MOD: the jump kick's own rise (player_stand) */
 		OBJECT(object)->turtle.falling = 0u;
 		OBJECT(object)->turtle.move_timer = 0u;
 		turtle_start_attack(move, object);
@@ -2247,9 +2248,11 @@ void CONSOLE_ORIGINAL(turtle_start_jump)(uint32_t object, uint32_t inputs, uint3
 	OBJECT(object)->turtle.falling = 0u;
 	OBJECT(object)->turtle.move_timer = 0x10u;
 	OBJECT(object)->turtle.jump_flip = 0u;
-	if (mod_springfield())          /* MOD: on the other game's stages its jump (player_stand: up at 7.5 a frame, however
-	                                   long the button is held, under a gravity of 0.25: 112 high), which reaches its
-	                                   raised floors */
+	if (mod_springfield() || mod_own_moves(OBJECT(object)->kind))
+	                                /* MOD: on the other game's stages its jump (player_stand: up at 7.5 a frame under a
+	                                   gravity of 0.25, three times that once the button is let go after its fourth frame:
+	                                   109 high at most), which reaches its raised floors; an extra character's own
+	                                   everywhere (objects/mod_moves.c) */
 	{
 		OBJECT(object)->turtle.jump_speed = 0x780u;
 		OBJECT(object)->turtle.move_timer = 0u;
@@ -2287,17 +2290,10 @@ void CONSOLE_ORIGINAL(turtle_start_combo)(uint32_t object, uint32_t inputs)
 		turtle_set_state(routine_state, object, &ignored, &ignored_2, &ignored_3);
 		return;
 	}
-	/* MOD: after four quick presses of the stick an extra character's attack goes straight to its third move */
-	{
-		const uint32_t flurry = mod_flurry_move(OBJECT(object)->kind);
-
-		if (flurry != 0u)
-		{
-			OBJECT(object)->turtle.combo = 0u;
-			turtle_start_attack((uint8_t)flurry, object);
-			return;
-		}
-	}
+	/* MOD: an extra character's move as in its own game: its look round, its combo, its plain swings, and after four
+	   quick presses of the stick its third move (objects/mod_moves.c) */
+	if (mod_own_attack(object, t1))
+		return;
 	range = 4u;
 	range = random_below((uint16_t)range, object);
 	range = range & 3u;
@@ -2379,6 +2375,9 @@ void turtle_set_state(uint16_t routine_state, uint32_t object, uint32_t *p_playe
 		}
 	}
 	OBJECT(object)->turtle.idle_time = 0u;
+	if ((routine_state >> 8u) == 4u && OBJECT(object)->state == 0u)     /* MOD: TMNT_MOVES_LOG, a reaction */
+		mod_moves_log(object, "reaction %u (state %02X), hit %02X, health %u, bars %u", OBJECT(object)->turtle.hit_reaction,
+			routine_state & 0xFFu, OBJECT(object)->hit, OBJECT(object)->health, OBJECT(object)->health_bars);
 	/* MOD: an attack uses the weapon the character has picked up (but its throw of an enemy) */
 	if ((routine_state >> 8u) == 3u && (routine_state & 0xFFu) != 5u)
 		mod_attack_started(object);
@@ -2410,6 +2409,8 @@ void turtle_stand(uint8_t held, uint8_t pressed, uint32_t object, uint32_t input
 	uint8_t t1 = 0, t2 = 0;
 
 	OBJECT(object)->flags &= ~0xCu;
+	if (mod_own_stand(object, held, pressed))       /* MOD: an extra character: its move after looking round, its */
+		return;                                 /* animation of standing about */
 	buttons_pressed = (uint8_t)pressed;
 	if (area_beaten == 0u)
 	{
@@ -2518,7 +2519,7 @@ void CONSOLE_ORIGINAL(turtle_jump)(uint8_t held, uint32_t object, uint32_t input
 
 	turtles_busy--;
 	OBJECT(object)->flags &= ~0xCu;
-	if ((PLAYER_INPUT(presses)->bits & 0x20u) != 0u)
+	if ((PLAYER_INPUT(presses)->bits & 0x20u) != 0u && mod_own_air_attack_allowed(object))
 	{
 		attack_height = 0x38u;
 		if (TURTLE_KIND(object) == 3u)
@@ -2543,6 +2544,7 @@ void CONSOLE_ORIGINAL(turtle_jump)(uint8_t held, uint32_t object, uint32_t input
 				move = 0xBu;
 			}
 			turtle_start_attack(move, object);
+			mod_own_air_attack(object, PLAYER_INPUT(inputs)->bits);       /* (the plain swing's or the second's) */
 			return;
 		}
 		OBJECT(object)->turtle.falling = 0u;
@@ -2563,6 +2565,8 @@ void CONSOLE_ORIGINAL(turtle_jump)(uint8_t held, uint32_t object, uint32_t input
 		turtle_start_attack(move, object);
 		return;
 	}
+	if (mod_own_jump(object, inputs))               /* MOD: an extra character's own jump */
+		return;
 	switch (OBJECT(object)->state)
 	{
 	case 0:
@@ -2589,7 +2593,7 @@ void turtle_jump_rise(uint32_t object, uint32_t inputs)
 	uint8_t move_timer = 0;
 
 	if (OBJECT(object)->turtle.move_timer == 0u)
-		OBJECT(object)->turtle.jump_speed -= MOD_JUMP_GRAVITY;
+		OBJECT(object)->turtle.jump_speed -= mod_jump_gravity(object, inputs, MOD_JUMP_GRAVITY);  /* MOD: (its release) */
 	else
 	{
 		move_timer = OBJECT(object)->turtle.move_timer;
@@ -2867,6 +2871,7 @@ void CONSOLE_ORIGINAL(turtle_attack)(uint8_t held, uint8_t pressed, uint32_t obj
 		/* MOD: how fast the jump's speed changes (an extra character's jump kick has its own) */
 		const uint32_t gravity = mod_air_gravity(OBJECT(object)->kind, OBJECT(object)->state);
 
+		mod_own_air_frame(object, inputs);      /* MOD: when an extra character's blow in the air strikes, as there */
 		PLAYER_INPUT(inputs)->bits &= 0x10u;
 		x_step = 0x400u;
 		if (OBJECT(object)->state != 9u)
@@ -2899,7 +2904,7 @@ void CONSOLE_ORIGINAL(turtle_attack)(uint8_t held, uint8_t pressed, uint32_t obj
 				return;
 			}
 			OBJECT(object)->turtle.jump_speed += gravity;
-			if (OBJECT(object)->turtle.jump_speed >= 0x500u)
+			if (OBJECT(object)->turtle.jump_speed >= 0x500u && !mod_own_moves(OBJECT(object)->kind))  /* MOD: (none there) */
 				OBJECT(object)->turtle.jump_speed = 0x500u;
 			jump_speed = OBJECT(object)->turtle.jump_speed;
 			height = OBJECT(object)->height;
@@ -2955,6 +2960,8 @@ void CONSOLE_ORIGINAL(turtle_attack)(uint8_t held, uint8_t pressed, uint32_t obj
 		turtle_attack_over(held, pressed, object, inputs, presses);
 		return;
 	}
+	if (mod_own_attack_frame(object, inputs))       /* MOD: an extra character's creep, as there */
+		return;
 	if (OBJECT(object)->state == 3u)
 	{
 		PLAYER_INPUT(inputs)->bits &= 0xCu;
@@ -3029,6 +3036,8 @@ void CONSOLE_ORIGINAL(turtle_attack_over)(uint8_t held, uint8_t pressed, uint32_
 		}
 		queue_job(job);
 	}
+	if (mod_own_attack_over(object, held, pressed, inputs, presses))       /* MOD: an extra character: no combo's chain */
+		return;
 	if (OBJECT(object)->turtle.attack_press_time < 0xDu)
 	{
 		if (area_beaten != 0u)
@@ -3115,6 +3124,7 @@ void CONSOLE_ORIGINAL(turtle_attack_over)(uint8_t held, uint8_t pressed, uint32_
 				throw_counter = TABLE32(turtle_throw_counters, kind_offset);
 				if (THROW_TIMER(throw_counter)->frames >= 0x100u)
 				{
+					mod_moves_log(object, "throws an enemy");      /* MOD: (TMNT_MOVES_LOG) */
 					THROW_TIMER(throw_counter)->frames = 0u;
 					OBJECT(object)->turtle.idle_time = 0u;
 					PLAYER_INPUT(inputs)->bits = 0u;
@@ -3271,6 +3281,8 @@ void CONSOLE_ORIGINAL(turtle_hit)(uint32_t object, uint32_t inputs, uint32_t pre
 	uint32_t hit_by = 0, ignored = 0, ignored_2 = 0, ignored_3 = 0, target = 0, x = 0, x_2 = 0;
 	uint8_t health_bars = 0;
 
+	if (mod_own_reaction(object, inputs, presses))  /* MOD: an extra character's reaction as in its own game */
+		return;
 	PLAYER_INPUT(inputs)->bits = 0u;
 	OBJECT(object)->flags &= ~0xEu;
 	if (OBJECT(object)->state == 0u)
@@ -4500,6 +4512,10 @@ void turtle_held_struggle(uint32_t object, uint32_t presses)
 	uint16_t prompt_y = 0, routine_state = 0, screen_x = 0;
 	uint32_t holder = 0, ignored = 0, ignored_2 = 0, ignored_3 = 0, job = 0;
 
+	/* MOD: held by one of the other game's enemies (objects/mod_goon.c), as there: twelve presses free it, and on its
+	   stages the hold takes a bar every 60 frames (objects/mod_moves.c, mod_hold_presses and mod_hold_drains) */
+	const unsigned needed = mod_hold_presses(object);
+
 	screen_x = OBJECT(object)->screen_x;
 	prompt_y = (uint16_t)(OBJECT(object)->screen_y + OBJECT(object)->height_whole);
 	turtle_show_prompt(screen_x, prompt_y, object);
@@ -4521,7 +4537,7 @@ void turtle_held_struggle(uint32_t object, uint32_t presses)
 		turtle_start_attack(move, object);
 		return;
 	}
-	if (OBJECT(object)->turtle.escape_presses >= 8u)
+	if (OBJECT(object)->turtle.escape_presses >= needed)
 	{
 		turtle_erase_prompt(object);
 		OBJECT(object)->turtle.escape_presses = 0u;
@@ -4534,7 +4550,7 @@ void turtle_held_struggle(uint32_t object, uint32_t presses)
 		turtle_held_dies(object);
 		return;
 	}
-	if ((frame_count & 0x7Fu) == 0u)
+	if (mod_hold_drains(object))
 	{
 		OBJECT(object)->health_bars--;
 		job = offset_high_word & ~0xFFFFu;
@@ -4549,7 +4565,7 @@ void turtle_held_struggle(uint32_t object, uint32_t presses)
 	if (PLAYER_INPUT(presses)->bits == 0u)
 		return;
 	OBJECT(object)->turtle.escape_presses++;
-	if (OBJECT(object)->turtle.escape_presses < 8u)
+	if (OBJECT(object)->turtle.escape_presses < needed)
 		return;
 	if (OBJECT(object)->health_bars == 0u)
 	{
@@ -4563,6 +4579,12 @@ void turtle_held_struggle(uint32_t object, uint32_t presses)
 	OBJECT(object)->flags &= ~2u;
 	OBJECT(object)->turtle.escape_presses = 0u;
 	OBJECT(object)->turtle.combo_step = 2u;
+	if (mod_own_moves(OBJECT(object)->kind))        /* MOD: an extra character freed stands, as there: no kick */
+	{
+		mod_moves_log(object, "breaks free");
+		turtle_set_state(0u, object, &ignored, &ignored_2, &ignored_3);
+		return;
+	}
 	move = 6u;
 	turtle_start_attack(move, object);
 }

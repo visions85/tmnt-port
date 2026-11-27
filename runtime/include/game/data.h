@@ -69,7 +69,10 @@ void mod_set_player_nes(unsigned player, int on);
 int mod_player_nes(unsigned player);
 int mod_nes_available(void);
 uint32_t mod_turtle_of(uint32_t player);
-uint32_t mod_animation(uint32_t player, uint32_t animation);
+uint32_t mod_animation(uint32_t player, uint32_t animation, uint32_t routine_state);
+uint32_t mod_own_animation(uint32_t player, unsigned number);     /* (an extra character's own animations: 0 none) */
+uint32_t mod_own_slot_animation(uint32_t player, uint32_t routine_state);
+int mod_held_by_goon(uint32_t player);
 uint32_t mod_portrait(unsigned character, unsigned *count);
 uint32_t mod_icon(unsigned character, unsigned *row);
 uint32_t mod_head(unsigned character, unsigned *count);
@@ -91,7 +94,7 @@ uint32_t mod_seat_marker(unsigned seat);    /* (players 5 to 8's markers' animat
 uint32_t mod_profile_count(void);
 uint32_t mod_profile(uint32_t number, uint32_t what);
 uint32_t mod_profile_forced(uint32_t number);
-#define MOD_GOON_TYPES 112u      /* (the types of the other game's enemies: mod_goon_block_of) */
+#define MOD_GOON_TYPES 113u      /* (the types of the other game's enemies: mod_goon_block_of) */
 uint32_t mod_goon_block(void);
 uint32_t mod_goon_block_of(unsigned type);      /* (0 the goon, 1 the goon with a hat, 2 an umbrella, 3 a shovel, 4 bombs, 5 to 8 the fat goons, 9 the zombie,
                                                    10 the lumberjack, 11 the gorilla, 12 the rabbit, 13 to 15 the ninjas, 16 the zombie that
@@ -397,6 +400,7 @@ bool mod_team_turtle(uint32_t object, uint32_t inputs, uint32_t presses);
 unsigned mod_team_blow(uint32_t object);
 bool mod_team_on(unsigned seat);
 void mod_voice_skip(unsigned player);
+void mod_voice_word(unsigned player, unsigned word);
 /* their voices (runtime/src/mod_sound.c): MOD_VOICES a character */
 enum { MOD_VOICE_ATTACK, MOD_VOICE_HURT, MOD_VOICE_DEFEATED, MOD_VOICE_SCREAM, MOD_VOICE_STUNNED, MOD_VOICE_EATING,
 	MOD_VOICES };

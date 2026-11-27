@@ -140,7 +140,7 @@ void turtle_start_jump(uint32_t object, uint32_t inputs, uint32_t presses)
 	uint16_t routine_state = 0;
 	uint32_t held = 0, ignored = 0, ignored_2 = 0;
 
-	if (console_same_turtle < 0)
+	if (console_same_turtle < 0 || mod_own_moves(OBJECT(object)->kind))     /* (MOD: an extra character: the game's) */
 	{
 		original_turtle_start_jump(object, inputs, presses);
 		return;
@@ -186,7 +186,7 @@ void turtle_start_combo(uint32_t object, uint32_t inputs)
 	uint32_t combo_table = 0, ignored = 0, ignored_2 = 0, ignored_3 = 0, range = 0;
 	uint8_t t1 = 0;
 
-	if (console_same_turtle < 0)
+	if (console_same_turtle < 0 || mod_own_moves(OBJECT(object)->kind))     /* (MOD: an extra character: the game's) */
 	{
 		original_turtle_start_combo(object, inputs);
 		return;
@@ -236,7 +236,7 @@ void turtle_set_attack(uint16_t move, uint16_t attack, uint32_t object)
 	uint8_t sound = 0;
 	uint32_t ignored = 0, ignored_2 = 0, ignored_3 = 0;
 
-	if (console_same_turtle < 0)
+	if (console_same_turtle < 0 || mod_own_moves(OBJECT(object)->kind))     /* (MOD: an extra character: the game's) */
 	{
 		original_turtle_set_attack(move, attack, object);
 		return;
@@ -279,7 +279,7 @@ void turtle_jump(uint8_t held, uint32_t object, uint32_t inputs, uint32_t presse
 {
 	uint8_t attack_height = 0, height_above_floor = 0, move = 0;
 
-	if (console_same_turtle < 0)
+	if (console_same_turtle < 0 || mod_own_moves(OBJECT(object)->kind))     /* (MOD: an extra character: the game's) */
 	{
 		original_turtle_jump(held, object, inputs, presses);
 		return;
@@ -339,7 +339,7 @@ void turtle_attack(uint8_t held, uint8_t pressed, uint32_t object, uint32_t inpu
 	uint8_t move_timer = 0, t1 = 0;
 	uint16_t height = 0, jump_speed_2 = 0;
 
-	if (console_same_turtle < 0)
+	if (console_same_turtle < 0 || mod_own_moves(OBJECT(object)->kind))     /* (MOD: an extra character: the game's) */
 	{
 		original_turtle_attack(held, pressed, object, inputs, presses);
 		return;
@@ -477,7 +477,7 @@ void turtle_attack_over(uint8_t held, uint8_t pressed, uint32_t object, uint32_t
 	uint32_t animation_entry = 0, attack = 0, combo_table = 0, ignored = 0, ignored_2 = 0, ignored_3 = 0, target = 0, throw_counter = 0, thrown_enemy = 0;
 	uint8_t t1 = 0, t2 = 0, t3 = 0;
 
-	if (console_same_turtle < 0)
+	if (console_same_turtle < 0 || mod_own_moves(OBJECT(object)->kind))     /* (MOD: an extra character: the game's) */
 	{
 		original_turtle_attack_over(held, pressed, object, inputs, presses);
 		return;
@@ -746,7 +746,7 @@ void turtle_hit(uint32_t object, uint32_t inputs, uint32_t presses)
 	uint32_t hit_by = 0, ignored = 0, ignored_2 = 0, ignored_3 = 0, target = 0, x = 0, x_2 = 0;
 	uint8_t health_bars = 0;
 
-	if (console_same_turtle < 0)
+	if (console_same_turtle < 0 || mod_own_moves(OBJECT(object)->kind))     /* (MOD: an extra character: the game's) */
 	{
 		original_turtle_hit(object, inputs, presses);
 		return;

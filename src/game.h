@@ -2926,9 +2926,28 @@ uint32_t mod_goon_run(uint32_t object);    /* MOD: objects/mod_goon.c */
 uint32_t mod_object_zoom(uint32_t object);
 uint32_t mod_object_zoom_y(uint32_t object);
 uint32_t mod_player_damage(uint32_t player, uint32_t enemy, uint32_t damage);
-uint32_t mod_enemy_blow(uint32_t enemy, uint32_t damage);       /* (what an enemy's blow takes of a player: objects/mod_goon.c) */
+uint32_t mod_enemy_blow(uint32_t enemy, uint32_t damage, uint32_t player);       /* (what an enemy's blow takes of a player: objects/mod_goon.c) */
 int mod_object_in_front(uint32_t object);
 int mod_blow_depth(uint32_t object);
+/* MOD: objects/mod_moves.c, the extra characters' own moves */
+void mod_moves_log(uint32_t object, const char *format, ...);
+typedef struct { int16_t depth, x, half_width, height; } body_box_t;     /* (a player's box for the blows on it) */
+void mod_body_box(uint32_t player, body_box_t *body);
+bool mod_own_attack(uint32_t object, uint8_t stick);
+bool mod_own_attack_over(uint32_t object, uint8_t held, uint8_t pressed, uint32_t inputs, uint32_t presses);
+bool mod_own_attack_frame(uint32_t object, uint32_t inputs);
+bool mod_own_air_attack_allowed(uint32_t object);
+void mod_own_air_attack(uint32_t object, uint8_t stick);
+bool mod_own_air_frame(uint32_t object, uint32_t inputs);
+void mod_own_jump_start(uint32_t object, uint32_t inputs, uint32_t presses);
+uint32_t mod_jump_gravity(uint32_t object, uint32_t inputs, uint32_t gravity);
+bool mod_own_jump(uint32_t object, uint32_t inputs);
+bool mod_own_stand(uint32_t object, uint8_t held, uint8_t pressed);
+unsigned mod_still_frames(unsigned seat);
+bool mod_own_reaction(uint32_t object, uint32_t inputs, uint32_t presses);
+unsigned mod_enemy_kind(uint32_t enemy);       /* (objects/mod_goon.c: the kind there of an enemy's blow) */
+unsigned mod_hold_presses(uint32_t object);
+bool mod_hold_drains(uint32_t object);
 /* MOD: system/mod_nes.c, the turtles' NES look's sounds */
 void mod_turtle_sound(uint32_t object, uint8_t sound, unsigned voice);
 void mod_nes_blow(uint32_t turtle, bool beaten);
@@ -2965,7 +2984,9 @@ void mod_simpsons_floor_before(uint32_t object);
 void mod_springfield_bases(unsigned height);
 void mod_simpsons_spawns(void);
 bool mod_simpsons_full(void);
-bool mod_simpsons_camera_idle(void);     /* (the HURRY UP's count goes on: src/system/mod_simpsons_stage.c) */
+bool mod_simpsons_camera_idle(void);
+unsigned mod_springfield_opening_left(void);    /* MOD: (objects/mod_goon.c: Springfield's opening's frames left) */
+void mod_springfield_opening_before(void);     /* MOD: (... and the players out of sight until it is over) */     /* (the HURRY UP's count goes on: src/system/mod_simpsons_stage.c) */
 uint32_t mod_simpsons_held(void);
 void mod_simpsons_stage_won(void);
 void mod_simpsons_stage_closed(void);

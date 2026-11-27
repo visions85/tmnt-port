@@ -810,6 +810,7 @@ void mod_simpsons_spawns(void)
 	const uint8_t *camera = camera_block();
 	const unsigned players = players_counted();
 	unsigned level, limit;
+	const unsigned opening = mod_springfield_opening_left();    /* (Springfield's opening: its enemies wait for its end) */
 	const int scroll = mod_cemetery() ? mod_simpsons_ride() : mod_simpsons_camera_x();     /* (the cemetery's: due by its ride) */
 
 	if (!g_cam.on || !view || !camera || getenv("TMNT_STAGE_EMPTY"))       /* (for tests: none of its list) */
@@ -857,7 +858,12 @@ void mod_simpsons_spawns(void)
 					(unsigned long long)tmnt_board.frame, number, list);
 			continue;
 		}
-		if (record[12] != 0u && g_list.waiting < PENDING)
+		if (opening && list == 0u && g_list.waiting < PENDING)
+		{
+			g_list.pending[g_list.waiting].record = (uint16_t)number;
+			g_list.pending[g_list.waiting++].frames = (uint16_t)(opening + 4u * record[12]);
+		}
+		else if (record[12] != 0u && g_list.waiting < PENDING)
 		{
 			g_list.pending[g_list.waiting].record = (uint16_t)number;
 			g_list.pending[g_list.waiting++].frames = (uint16_t)(4u * record[12]);
