@@ -1,0 +1,449 @@
+/**
+ *    Name:        simpsons.c
+ *    Description: MOD: The Simpsons played as itself, from the console's menus
+ *
+ *    The other game is its own decompiled program, beside this one's (runtime/src/mod_simpsons_game.c, through
+ *    runtime/src/mod_attract.c): on the menu with its title (LEFT and RIGHT), ARCADE plays it, the players having
+ *    picked Marge, Homer, Bart or Lisa on the choice, which picks their place at its cabinet (its seats 1 to 4: Marge,
+ *    Homer, Bart, Lisa). This file is the console's side of it, on its own page (PAGE_SIMPSONS), while this game's
+ *    program goes on in its attract underneath, unseen and unheard, its controls idle:
+ *    - its power-on, where it is not in its attract (the first time, or after a game left in the middle): run unseen,
+ *      SPEED of its frames in each of this game's, until its attract has held a few frames (its boot's RAM test
+ *      leaves anything in the bytes it is read by);
+ *    - each player brought in as at its cabinet, at their seat: a coin in that seat's slot, then START once it shows
+ *      a credit, until the seat plays (as its own game has it: players_join); a while apart, seat by seat. Later, a
+ *      START brings in a player who is not in (on the first seat nobody has), or one whose character is out (its
+ *      continue);
+ *    - their controls on their seats, as its board has them (attack and jump the other way round from this game's);
+ *      START is the console's: the pause, or a coming in;
+ *    - its game over (its attract again, after a game): back to the menu, on ARCADE. It stays in its attract, held,
+ *      for the next game;
+ *    - SIMPSONS SETTINGS (OPTIONS > MOD): its own test mode, as its cabinet's switch opens it, the player who opened it
+ *      at its first seat; leaving it (its own EXIT, which powers it on again) back to OPTIONS > MOD. Its settings are
+ *      its EEPROM's, which the port keeps (simpsons.eeprom beside tmnt.ini).
+ *    The pause's QUIT GAME ends it where it is (its next session powers it on again), RESTART powers it on again with
+ *    the same players. Its picture is shown whole, its 320 columns; its sound as it makes it, in stereo where the port
+ *    plays it so (ports/sdl/main.c).
+ */
+#include "console_internal.h"
+
+#include "game.h"
+#include "game/data.h"
+#include "tmnt/machine.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define TITLE_MUSIC_STOP 0x7Eu  /* this game's sound program's commands: the title music stopped, silence */
+#define SOUND_SILENCE    0xFFu
+
+#define SPEED           16      /* its frames in one of this game's while it powers on, unseen */
+#define STEADY          8       /* this game's frames its attract must hold, to be its attract */
+#define COIN_FRAMES     4       /* a coin's pulse, in its slot */
+#define START_FRAMES    4       /* START's press */
+#define WAIT_FRAMES     90      /* the longest wait for a credit, or for the seat to play */
+#define TRIES           3
+#define SEAT_APART      10      /* the frames between two seats' coming in */
+#define SERVICE_FRAMES  10      /* its test mode's switch held */
+#define OVER_FRAMES     8       /* its attract again for this long after a game: the game is over */
+
+enum { MODE_TEST = 0, MODE_ATTRACT = 1, MODE_GAME = 2 };    /* (its game_mode, 4800; 3 and 4 its test mode's) */
+enum { STEP_POWER, STEP_PLAY, STEP_SERVICE, STEP_TEST };
+enum { JOIN_IDLE, JOIN_COIN, JOIN_CREDIT, JOIN_START, JOIN_PLAYS };
+
+typedef struct
+{
+	int step;               /* JOIN_*: where its coming in is */
+	int frames;             /* (in that step) */
+	int tries;
+	int delay;              /* (frames before it begins: the seats a while apart) */
+} join_state;
+
+static struct
+{
+	bool on;
+	int kind;               /* SIMPSONS_SESSION_GAME, SIMPSONS_SESSION_SETTINGS */
+	int step;               /* STEP_* */
+	int frames;             /* (in that step) */
+	int steady;
+	int seat_of[CONSOLE_PLAYERS];    /* each player's seat there, -1 none */
+	int opener;             /* the player who opened it */
+	join_state join[MOD_SIMPSONS_SEATS];
+	bool seen_game, seen_test;
+	int over;
+	uint8_t starts_last;
+} g_s;
+
+static bool g_eeprom_known;    /* (its EEPROM as last kept: g_eeprom_kept) */
+static uint8_t g_eeprom_kept[MOD_SIMPSONS_EEPROM_SIZE];
+
+bool simpsons_available(void)
+{
+	return mod_simpsons_available() != 0;
+}
+
+bool console_simpsons_on(void)
+{
+	return g_s.on;
+}
+
+/* its seat for one of the mod's characters (4 Lisa, 5 Bart, 6 Marge, 7 Homer), -1 for a turtle */
+int simpsons_seat_of_character(int character)
+{
+	static const int k_seats[4] = { 3, 2, 0, 1 };
+
+	return character >= 4 && character < 8 ? k_seats[character - 4] : -1;
+}
+
+static void begin_join(int seat, int delay)
+{
+	join_state *join = &g_s.join[seat];
+
+	join->step = JOIN_COIN;
+	join->frames = 0;
+	join->delay = delay;
+	join->tries++;
+}
+
+static int seat_owner(int seat)
+{
+	for (int player = 0; player < CONSOLE_PLAYERS; player++)
+		if (g_s.seat_of[player] == seat)
+			return player;
+	return -1;
+}
+
+/* a session: its power-on first where it is not in its attract (none yet, or a game left in the middle) */
+void simpsons_open(int kind, const int seat_of_player[CONSOLE_PLAYERS], int opener)
+{
+	mod_simpsons_status status;
+
+	memset(&g_s, 0, sizeof(g_s));
+	g_s.on = true;
+	g_s.kind = kind;
+	g_s.opener = opener;
+	for (int player = 0; player < CONSOLE_PLAYERS; player++)
+		g_s.seat_of[player] = seat_of_player ? seat_of_player[player] : -1;
+	if (kind == SIMPSONS_SESSION_SETTINGS)
+		g_s.seat_of[opener >= 0 && opener < CONSOLE_PLAYERS ? opener : 0] = 0;
+	mod_simpsons_open();    /* (its start, the first time: its power-on) */
+	if (!g_eeprom_known && simpsons_available())
+	{
+		mod_simpsons_eeprom(g_eeprom_kept);    /* (its EEPROM as it powers on: what a change is a change from) */
+		g_eeprom_known = true;
+	}
+	mod_simpsons_get_status(&status);
+	if (status.frame == 0u || status.game_mode != MODE_ATTRACT || !status.in_attract)
+		mod_simpsons_restart();     /* (none yet: its start is its power-on) */
+	g_s.step = STEP_POWER;
+	for (int slot = 0; slot < CONSOLE_PLAYERS; slot++)
+		tmnt_board.players[slot] = 0xFFu;    /* (this game's controls and coins idle under it: its attract, no credit) */
+	tmnt_board.coins = 0xFFu;
+	tmnt_board.coins_2 = 0xFFu;
+	queue_sound_command(TITLE_MUSIC_STOP);    /* (this game's own quiet under it) */
+	queue_sound_command(SOUND_SILENCE);
+	mod_music(0u);
+	console.page = PAGE_SIMPSONS;
+	console.page_frames = 0;
+	if (getenv("TMNT_STAGE_LOG"))
+		fprintf(stderr, "frame %llu: the other game itself: %s\n", (unsigned long long)tmnt_board.frame,
+			kind == SIMPSONS_SESSION_SETTINGS ? "its settings" : "a game");
+}
+
+/* the session over: its own place again (held in its attract), and the console's menu or OPTIONS > MOD */
+static void close_session(void)
+{
+	const int kind = g_s.kind;
+
+	mod_simpsons_undrive();
+	g_s.on = false;
+	if (getenv("TMNT_STAGE_LOG"))
+		fprintf(stderr, "frame %llu: the other game itself: over\n", (unsigned long long)tmnt_board.frame);
+	menu_session_over(kind == SIMPSONS_SESSION_SETTINGS);
+}
+
+/* a player's controls as its board has them: attack and jump the other way round from this game's; START never
+   (the console's) */
+static uint8_t its_controls(uint8_t pressed)
+{
+	return (uint8_t)((pressed & (TMNT_LEFT | TMNT_RIGHT | TMNT_UP | TMNT_DOWN))
+		| ((pressed & TMNT_ATTACK) ? MOD_SIMPSONS_ATTACK : 0u) | ((pressed & TMNT_JUMP) ? MOD_SIMPSONS_JUMP : 0u));
+}
+
+/* a seat's coming in, a frame of it: its coin, its credit waited for, its START, the seat playing */
+static void join_frame(int seat, const mod_simpsons_status *status, mod_simpsons_controls *controls)
+{
+	join_state *join = &g_s.join[seat];
+	const bool plays = (status->players_playing & (1u << seat)) != 0u;
+
+	if (join->step == JOIN_IDLE || join->step == JOIN_PLAYS)
+		return;
+	if (join->delay > 0)
+	{
+		join->delay--;
+		return;
+	}
+	join->frames++;
+	switch (join->step)
+	{
+		case JOIN_COIN:
+			controls->coins |= (uint8_t)(1u << seat);
+			if (join->frames >= COIN_FRAMES)
+			{
+				join->step = JOIN_CREDIT;
+				join->frames = 0;
+			}
+			break;
+		case JOIN_CREDIT:
+			if (status->credits > 0u || status->game_mode == MODE_GAME || join->frames >= WAIT_FRAMES)
+			{
+				join->step = JOIN_START;
+				join->frames = 0;
+			}
+			break;
+		case JOIN_START:
+			if (join->frames <= START_FRAMES)
+				controls->players[seat] |= MOD_SIMPSONS_START;
+			if (plays)
+				join->step = JOIN_PLAYS;
+			else if (join->frames >= START_FRAMES + WAIT_FRAMES)
+			{
+				if (join->tries < TRIES)
+					begin_join(seat, 0);
+				else
+					join->step = JOIN_IDLE;    /* (it would not: given up) */
+			}
+			break;
+		default:
+			break;
+	}
+}
+
+/* START of a player during its game: one with no seat comes in on the first free one; one whose character is out
+   comes back (its continue) */
+static void start_pressed(int player, const mod_simpsons_status *status)
+{
+	int seat = g_s.seat_of[player];
+
+	if (seat < 0)
+	{
+		for (int free_seat = 0; free_seat < MOD_SIMPSONS_SEATS && seat < 0; free_seat++)
+			if (seat_owner(free_seat) < 0)
+				seat = free_seat;
+		if (seat < 0)
+			return;    /* (all four taken) */
+		g_s.seat_of[player] = seat;
+	}
+	if ((status->players_playing & (1u << seat)) == 0u
+		&& (g_s.join[seat].step == JOIN_IDLE || g_s.join[seat].step == JOIN_PLAYS))
+	{
+		g_s.join[seat].tries = 0;
+		begin_join(seat, 0);
+	}
+}
+
+/* Each frame, before this game's next one (console_controls): where it is after its last frame, and what it gets
+   for its next ones */
+void simpsons_controls(const uint8_t pressed[CONSOLE_PLAYERS], uint8_t starts)
+{
+	mod_simpsons_status status;
+	mod_simpsons_controls controls;
+	unsigned frames = 1u;
+	int shown = 1;
+	const uint8_t fresh_starts = (uint8_t)(starts & ~g_s.starts_last);
+
+	if (!g_s.on)
+		return;
+	g_s.starts_last = starts;
+	memset(&controls, 0, sizeof(controls));
+	mod_simpsons_get_status(&status);
+	g_s.frames++;
+	switch (g_s.step)
+	{
+		case STEP_POWER:    /* (to its attract, unseen) */
+			frames = SPEED;
+			shown = 0;
+			g_s.steady = status.frame > 0u && status.game_mode == MODE_ATTRACT && status.in_attract ? g_s.steady + 1 : 0;
+			if (g_s.steady >= STEADY)
+			{
+				g_s.frames = 0;
+				if (g_s.kind == SIMPSONS_SESSION_SETTINGS)
+					g_s.step = STEP_SERVICE;
+				else
+				{
+					int order = 0;
+
+					g_s.step = STEP_PLAY;
+					for (int seat = 0; seat < MOD_SIMPSONS_SEATS; seat++)
+						if (seat_owner(seat) >= 0)
+							begin_join(seat, SEAT_APART * order++);
+				}
+			}
+			break;
+		case STEP_PLAY:
+			for (int player = 0; player < CONSOLE_PLAYERS; player++)
+			{
+				const int seat = g_s.seat_of[player];
+
+				if (fresh_starts & (1u << player))
+					start_pressed(player, &status);
+				if (seat >= 0 && g_s.join[seat].step == JOIN_PLAYS)
+					controls.players[seat] |= its_controls(pressed[player]);
+			}
+			for (int seat = 0; seat < MOD_SIMPSONS_SEATS; seat++)
+			{
+				join_frame(seat, &status, &controls);
+				if (g_s.join[seat].step == JOIN_PLAYS && (status.players_playing & (1u << seat)) == 0u
+					&& status.game_mode == MODE_GAME)
+					g_s.join[seat].step = JOIN_IDLE;    /* (its character out: a START brings it back) */
+			}
+			if (status.game_mode == MODE_GAME)
+				g_s.seen_game = true;
+			g_s.over = g_s.seen_game && status.game_mode == MODE_ATTRACT ? g_s.over + 1 : 0;
+			{
+				bool joining = false;
+
+				for (int seat = 0; seat < MOD_SIMPSONS_SEATS; seat++)
+					joining |= g_s.join[seat].step != JOIN_IDLE && g_s.join[seat].step != JOIN_PLAYS;
+				if (g_s.over >= OVER_FRAMES || (!g_s.seen_game && !joining && g_s.frames > SEAT_APART * 4))
+				{
+					close_session();    /* (its game over; or nobody came in) */
+					return;
+				}
+			}
+			break;
+		case STEP_SERVICE:  /* (its test mode's switch, held a while) */
+			controls.service = g_s.frames <= SERVICE_FRAMES;
+			if (status.game_mode != MODE_ATTRACT)
+				g_s.seen_test = true;
+			if (g_s.frames > SERVICE_FRAMES)
+			{
+				g_s.step = STEP_TEST;
+				g_s.frames = 0;
+			}
+			break;
+		case STEP_TEST:     /* (its test mode, by the player who opened it, at its first seat; START its START) */
+			controls.players[0] = (uint8_t)(its_controls(pressed[g_s.opener]) | ((starts & (1u << g_s.opener))
+				? MOD_SIMPSONS_START : 0u));
+			if (status.game_mode != MODE_ATTRACT)
+			{
+				g_s.seen_test = true;
+				g_s.steady = 0;
+			}
+			else if (g_s.seen_test && ++g_s.steady >= STEADY)
+			{
+				close_session();    /* (left by its own EXIT: its power-on, its attract again) */
+				return;
+			}
+			break;
+		default:
+			break;
+	}
+	mod_simpsons_drive(&controls, frames, shown);
+}
+
+/* whether it shows now (its picture whole, its sound its own): the ports */
+bool console_simpsons_shown(void)
+{
+	return g_s.on && mod_simpsons_shown();
+}
+
+/* its last frame's sound, stereo (NULL when it does not show) */
+const int16_t *console_simpsons_sound(size_t *count, uint32_t *rate)
+{
+	if (!console_simpsons_shown())
+	{
+		*count = 0u;
+		*rate = 0u;
+		return NULL;
+	}
+	return mod_simpsons_sound(count, rate);
+}
+
+bool simpsons_can_pause(void)
+{
+	return g_s.on && (g_s.step == STEP_PLAY || g_s.step == STEP_TEST);
+}
+
+/* START of a player whose seat plays: the pause (one who does not play comes in: simpsons_controls) */
+bool simpsons_start_pauses(int player)
+{
+	mod_simpsons_status status;
+	const int seat = player >= 0 && player < CONSOLE_PLAYERS ? g_s.seat_of[player] : -1;
+
+	if (!g_s.on || g_s.step != STEP_PLAY || seat < 0)
+		return false;
+	mod_simpsons_get_status(&status);
+	return (status.players_playing & (1u << seat)) != 0u;
+}
+
+/* the pause's QUIT GAME: left where it is (its next session powers it on again) */
+void simpsons_quit(void)
+{
+	if (g_s.on)
+		close_session();
+}
+
+/* the pause's RESTART: its power-on, the same players at the same seats */
+void simpsons_restart(void)
+{
+	int seats[CONSOLE_PLAYERS];
+
+	if (!g_s.on)
+		return;
+	memcpy(seats, g_s.seat_of, sizeof(seats));
+	simpsons_open(g_s.kind, seats, g_s.opener);
+	mod_simpsons_restart();     /* (its power-on, whatever it said of its attract) */
+}
+
+/* the state line's part of it (console_describe) */
+void simpsons_describe(char *text, size_t size)
+{
+	mod_simpsons_status status;
+
+	mod_simpsons_get_status(&status);
+	if (!g_s.on)
+	{
+		snprintf(text, size, "%s", status.frame ? ", simpsons held" : "");    /* (nothing while it has not started) */
+		return;
+	}
+	snprintf(text, size, ", simpsons %s %s, its frame %llu, mode %u, attract %u, players %02X, credits %u, seats %d %d %d %d,"
+		" joins %d%d%d%d", g_s.kind == SIMPSONS_SESSION_SETTINGS ? "settings" : "game",
+		g_s.step == STEP_POWER ? "powering on" : g_s.step == STEP_PLAY ? "playing" : "test mode",
+		(unsigned long long)status.frame, status.game_mode, status.in_attract, status.players_playing, status.credits,
+		seat_owner(0), seat_owner(1), seat_owner(2), seat_owner(3), g_s.join[0].step, g_s.join[1].step, g_s.join[2].step,
+		g_s.join[3].step);
+}
+
+/* ---- its EEPROM, which the port keeps ---- */
+
+/* the EEPROM kept (the port's file), for its power-on */
+void console_simpsons_set_eeprom(const uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE])
+{
+	mod_simpsons_set_eeprom(eeprom);
+	memcpy(g_eeprom_kept, eeprom, sizeof(g_eeprom_kept));
+	g_eeprom_known = true;
+}
+
+/* its EEPROM when it is not the one kept (its test mode wrote it): to keep; false while it is the same, or it has
+   not started */
+bool console_simpsons_eeprom_changed(uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE])
+{
+	mod_simpsons_status status;
+
+	mod_simpsons_get_status(&status);
+	if (status.frame == 0u)
+		return false;
+	mod_simpsons_eeprom(eeprom);
+	if (!g_eeprom_known)
+	{
+		memcpy(g_eeprom_kept, eeprom, sizeof(g_eeprom_kept));    /* (the factory's, as it started: nothing to keep) */
+		g_eeprom_known = true;
+		return false;
+	}
+	if (memcmp(eeprom, g_eeprom_kept, sizeof(g_eeprom_kept)) == 0)
+		return false;
+	memcpy(g_eeprom_kept, eeprom, sizeof(g_eeprom_kept));
+	return true;
+}

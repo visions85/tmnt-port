@@ -683,6 +683,8 @@ static void upload_picture(const console_picture *shown_picture)
 			content.w = view;
 		}
 	}
+	else if (console_simpsons_shown())
+		content = (SDL_Rect){ 0, 0, TMNT_VIDEO_WIDTH, TMNT_VIDEO_HEIGHT };    /* (MOD: The Simpsons' picture, whole) */
 	else
 		content = (SDL_Rect){ SHOWN_LEFT, 0, SHOWN_WIDTH, TMNT_VIDEO_HEIGHT };
 }
@@ -783,16 +785,44 @@ static void queue_sound(void)
 {
 	size_t count;
 	const int16_t *samples = game_sound_samples(&count);
+	size_t values;          /* (the samples' values: as many as the samples in mono, twice as many in stereo) */
 
+#ifdef TMNT_CONSOLE
+	{
+		/* MOD: The Simpsons' own sound while it shows (console/simpsons.c), stereo as it makes it: the stream in its
+		   format meanwhile, back to the game's mono after */
+		static int channels = 1;
+		size_t its_count;
+		uint32_t its_rate;
+		const int16_t *its = console_simpsons_sound(&its_count, &its_rate);
+		const int wanted = its ? 2 : 1;
+
+		if (audio && wanted != channels)
+		{
+			const SDL_AudioSpec spec = { SDL_AUDIO_S16, wanted, its ? (int)its_rate : (int)game_sound_rate() };
+
+			SDL_SetAudioStreamFormat(audio, &spec, NULL);
+			channels = wanted;
+		}
+		if (its)
+		{
+			samples = its;
+			count = its_count;
+		}
+		values = (size_t)channels * count;
+	}
+#else
+	values = count;
+#endif
 	if (!audio || !count || fast)
 		return;
-	if ((size_t)SDL_GetAudioStreamQueued(audio) > QUEUE_FRAMES_MAX * count * sizeof(int16_t))
+	if ((size_t)SDL_GetAudioStreamQueued(audio) > QUEUE_FRAMES_MAX * values * sizeof(int16_t))
 		return;
 #ifdef TMNT_CONSOLE
 	if (console_settings.volume != 5)
 	{
-		static int16_t loud[8192];
-		const size_t taken = count < sizeof(loud) / sizeof(loud[0]) ? count : sizeof(loud) / sizeof(loud[0]);
+		static int16_t loud[16384];
+		const size_t taken = values < sizeof(loud) / sizeof(loud[0]) ? values : sizeof(loud) / sizeof(loud[0]);
 
 		for (size_t index = 0; index < taken; index++)
 		{
@@ -804,7 +834,7 @@ static void queue_sound(void)
 		return;
 	}
 #endif
-	SDL_PutAudioStreamData(audio, samples, (int)(count * sizeof(int16_t)));
+	SDL_PutAudioStreamData(audio, samples, (int)(values * sizeof(int16_t)));
 }
 
 /* ---- the controls ---- */
@@ -1551,6 +1581,36 @@ static void save_settings(void)
 	fclose(output);
 }
 
+/* MOD: The Simpsons' EEPROM (its settings, as its test mode writes them: console/simpsons.c), beside tmnt.ini as
+   simpsons.eeprom, its 128 bytes: given to it before it starts, kept again whenever it changes */
+static char simpsons_eeprom_path[1100];
+
+static void load_simpsons_eeprom(void)
+{
+	uint8_t eeprom[128];
+	FILE *input = simpsons_eeprom_path[0] ? fopen(simpsons_eeprom_path, "rb") : NULL;
+
+	if (!input)
+		return;
+	if (fread(eeprom, 1, sizeof(eeprom), input) == sizeof(eeprom))
+		console_simpsons_set_eeprom(eeprom);
+	fclose(input);
+}
+
+static void save_simpsons_eeprom(void)
+{
+	uint8_t eeprom[128];
+	FILE *output;
+
+	if (script || !simpsons_eeprom_path[0] || console_lan_playing() || !console_simpsons_eeprom_changed(eeprom))
+		return;
+	if ((output = fopen(simpsons_eeprom_path, "wb")) != NULL)
+	{
+		fwrite(eeprom, 1, sizeof(eeprom), output);
+		fclose(output);
+	}
+}
+
 static void load_settings(void)
 {
 	console_settings_t *settings = &console_settings;
@@ -1793,6 +1853,7 @@ static void on_frame_done(void)
 		apply_settings();
 		save_settings();
 	}
+	save_simpsons_eeprom();    /* (MOD: when its test mode changed it) */
 	if (console_quit_requested())
 	{
 		program_stop();
@@ -2232,8 +2293,10 @@ int main(int argc, char **argv)
 
 		snprintf(settings_path, sizeof(settings_path), "%s" SETTINGS_FILE, saves ? saves : "");
 		snprintf(controls_path, sizeof(controls_path), "%s" CONTROLS_FILE, saves ? saves : "");
+		snprintf(simpsons_eeprom_path, sizeof(simpsons_eeprom_path), "%s" "simpsons.eeprom", saves ? saves : "");    /* MOD */
 		SDL_free(saves);
 		load_settings();
+		load_simpsons_eeprom();
 		controls_open(controls_path);
 		scale = console_settings.window_scale;
 #ifdef TMNT_HANDHELD

@@ -48,8 +48,22 @@ enum
 	PAGE_LAN_ROOM,         /* the room hosted or joined: its devices, the host's START */
 	PAGE_CHOICE,           /* the coin's screen: the turtle chosen */
 	PAGE_STARTING,         /* the chosen turtle's coin and attack going in */
-	PAGE_GAME              /* the game's own, from its start to the attract mode */
+	PAGE_GAME,             /* the game's own, from its start to the attract mode */
+	PAGE_SIMPSONS          /* MOD: The Simpsons played as itself (simpsons.c), this game's attract underneath */
 };
+
+/* MOD: The Simpsons played as itself (simpsons.c): a game, or its own settings (its test mode) */
+enum { SIMPSONS_SESSION_GAME, SIMPSONS_SESSION_SETTINGS };
+bool simpsons_available(void);
+int simpsons_seat_of_character(int character);
+void simpsons_open(int kind, const int seat_of_player[], int opener);
+void simpsons_controls(const uint8_t pressed[], uint8_t starts);
+bool simpsons_can_pause(void);
+bool simpsons_start_pauses(int player);
+void simpsons_quit(void);
+void simpsons_restart(void);
+void simpsons_describe(char *text, size_t size);
+void menu_session_over(bool settings);    /* (menu.c: back to the menu on ARCADE, or to OPTIONS > MOD) */
 
 /* OPTIONS and its pages, over the same picture */
 #define OPTIONS_PAGE(page) ((page) >= PAGE_OPTIONS && (page) <= PAGE_LAN_ROOM)    /* (and LAN's, over it too) */

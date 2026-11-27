@@ -62,6 +62,13 @@ void console_controls(const uint8_t pressed[CONSOLE_PLAYERS], uint8_t starts);
 /* MOD: each player's START held this frame (bit n: player n's), from the port before console_controls: a START held
    on a turtle on the choice picks its NES look */
 void console_starts_held(uint8_t held);
+/* MOD: The Simpsons played as itself (console/simpsons.c): whether its picture shows (whole, its 320 columns), its
+   sound (stereo, NULL when it does not show), and its EEPROM, which the port keeps (given before its start; read
+   back when its test mode changed it) */
+bool console_simpsons_shown(void);
+const int16_t *console_simpsons_sound(size_t *count, uint32_t *rate);
+void console_simpsons_set_eeprom(const uint8_t eeprom[128]);
+bool console_simpsons_eeprom_changed(uint8_t eeprom[128]);
 
 /* The picture the console draws over: the frame the video drew, with WIDE's columns more at its sides ('left' and
    'right': tmnt_video_wide_frame's, 0 without WIDE), its rows 'stride' pixels apart, the board's column 0 of each at

@@ -92,8 +92,8 @@ int mod_attract_shown(void)
 	return g_shown;
 }
 
-/* that game started, the first time it is wanted: 0 when it cannot be */
-static int started(void)
+/* that game started, the first time it is wanted (for its attract, or played as itself): 0 when it cannot be */
+static int started(int for_attract)
 {
 	if (g_state < 0 || !g_folder[0])
 		return 0;
@@ -101,8 +101,8 @@ static int started(void)
 	{
 		g_state = mod_simpsons_game_start(g_folder) ? 1 : -1;
 		if (getenv("TMNT_STAGE_LOG"))
-			fprintf(stderr, "frame %llu: the other game %s\n", (unsigned long long)tmnt_board.frame,
-				g_state > 0 ? "starts" : "cannot start");
+			fprintf(stderr, "frame %llu: the other game%s %s\n", (unsigned long long)tmnt_board.frame,
+				for_attract ? "'s attract" : " itself", g_state > 0 ? "starts" : "cannot start");
 	}
 	return g_state > 0;
 }
@@ -117,7 +117,7 @@ void mod_attract_frame(void)
 	const unsigned steps = g_test ? 1u : g_driven ? g_drive_frames : g_wanted ? 1u : 0u;
 	const int shown = g_test || (g_driven ? g_drive_shown : g_wanted);
 
-	if (steps == 0u || !started())
+	if (steps == 0u || !started(!g_driven && !g_test))
 	{
 		g_shown = g_driven && g_drive_shown && g_state > 0;     /* (held: its last picture) */
 		return;
@@ -190,10 +190,34 @@ float mod_attract_sound_next(uint32_t rate)
 
 /* ---- that game played as itself (console/simpsons.c) ---- */
 
-/* whether it can be played: built with its library, and its assets there */
+/* whether it can be played: built with its library, its assets there (not started for it: that is its attract's or
+   its play's) */
 int mod_simpsons_available(void)
 {
-	return started();
+#ifdef MOD_SIMPSONS_GAME
+	static int known = -1;
+	char path[1100];
+	FILE *probe;
+
+	if (g_state != 0 || !g_folder[0])
+		return g_state > 0;
+	if (known < 0)
+	{
+		snprintf(path, sizeof(path), "%s/eeprom.txt", g_folder);
+		known = (probe = fopen(path, "r")) != NULL;
+		if (probe)
+			fclose(probe);
+	}
+	return known;
+#else
+	return 0;
+#endif
+}
+
+/* it started, for its play (console/simpsons.c): 0 when it cannot be */
+int mod_simpsons_open(void)
+{
+	return started(0);
 }
 
 /* for this game's next frames: that game's controls, how many of its frames in each (0: held), and whether it shows

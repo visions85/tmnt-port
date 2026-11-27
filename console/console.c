@@ -351,6 +351,15 @@ void console_controls(const uint8_t pressed[CONSOLE_PLAYERS], uint8_t starts)
 	level_select_frame();
 	cheats_frame();    /* (MOD) */
 	ronin_frame();
+	if (console.page == PAGE_SIMPSONS)
+	{
+		/* (MOD: The Simpsons played as itself: the players its; this game's controls and coins left idle under it, as
+		   simpsons_open left them) */
+		simpsons_controls(pressed, starts);
+		for (int slot = 0; slot < CONSOLE_PLAYERS; slot++)
+			controls_last[slot] = pressed[slot];
+		return;
+	}
 	if (arcade_test)
 	{
 		/* (the board's inputs as the script left them: its coins, and each player's buttons on his own slot) */
@@ -851,7 +860,14 @@ void console_overlay(console_picture *frame)
 	   (tmnt.cpp: -90 and -96), and there they show the end of their maps, which the game never draws for that
 	   place; the cabinet's monitor hid them under its bezel (the arcade build keeps them, as MAME draws them). The
 	   window leaves them out; WIDE's picture shows them, with what lies past them (wide.c) */
-	if (!frame->left && !frame->right)
+	if (console.page == PAGE_SIMPSONS)
+	{
+		/* (MOD: The Simpsons' picture, whole; black while it powers on) */
+		if (!console_simpsons_shown())
+			draw_fill(frame, PICTURE_FIRST(frame), 0, PICTURE_END(frame) - PICTURE_FIRST(frame), TMNT_VIDEO_HEIGHT,
+				0x000000u);
+	}
+	else if (!frame->left && !frame->right)
 		draw_fill(frame, 0, 0, LEFT_STRIPE, TMNT_VIDEO_HEIGHT, 0x000000u);
 	else
 	{
@@ -871,6 +887,8 @@ bool console_quit_requested(void)
 
 bool console_can_pause(void)
 {
+	if (console.page == PAGE_SIMPSONS)
+		return simpsons_can_pause();    /* (MOD) */
 	return console.page == PAGE_GAME && game_state == GAME_STATE_GAME && !console_lan_playing();    /* (a LAN game's
 		pause would hold every device: Escape leaves it) */
 }
@@ -881,6 +899,8 @@ bool console_start_pauses(int player)
 {
 	const int slot = player >= 0 && player < CONSOLE_PLAYERS ? console_slot_of[player] : -1;
 
+	if (console.page == PAGE_SIMPSONS)
+		return simpsons_start_pauses(player);    /* (MOD) */
 	return slot >= 0 && console_can_pause()
 		&& ((players_in_play & (1u << slot)) != 0u || (players_joining & (1u << slot)) != 0u);
 }
@@ -889,6 +909,11 @@ bool console_start_pauses(int player)
    cleared, the sound silenced; the console's menu (or RESTART's turtle choice) at the attract mode's next frame */
 void console_quit_game(void)
 {
+	if (console.page == PAGE_SIMPSONS)
+	{
+		simpsons_quit();    /* (MOD: The Simpsons left where it is, the menu) */
+		return;
+	}
 	clear_play();
 	clear_layers();
 	clear_player_1();
@@ -906,6 +931,11 @@ void console_quit_game(void)
 /* RESTART: the same game again, every player on the turtle he plays (those who came in during the game too) */
 void console_restart_game(void)
 {
+	if (console.page == PAGE_SIMPSONS)
+	{
+		simpsons_restart();    /* (MOD: its power-on, the same players) */
+		return;
+	}
 	for (int player = 0; player < CONSOLE_PLAYERS; player++)
 	{
 		/* (MOD: the character he plays) */
@@ -932,8 +962,8 @@ void console_describe(char *text, size_t size)
 {
 	static const char *const pages[] = { "presentation", "attract", "menu", "splinter way", "level select", "options",
 		"video", "mod", "cheats", "sound test", "controls", "lan", "lan name", "lan rooms", "lan room", "choice", "starting",
-		"game" };    /* (MOD: by the pages' order, console_internal.h: CHEATS after MOD) */
-	_Static_assert(sizeof(pages) / sizeof(pages[0]) == PAGE_GAME + 1, "a name for each page, in its order");
+		"game", "simpsons" };    /* (MOD: by the pages' order, console_internal.h: CHEATS after MOD, THE SIMPSONS last) */
+	_Static_assert(sizeof(pages) / sizeof(pages[0]) == PAGE_SIMPSONS + 1, "a name for each page, in its order");
 
 	size_t length;
 
@@ -957,5 +987,8 @@ void console_describe(char *text, size_t size)
 			mod_goons_wanted() ? "on" : mod_foot_wanted() ? "foot only" : "off", nes,
 			console_settings.cheat_lives ? " lives" : "", console_settings.cheat_health ? " health" : "",
 			console_settings.cheat_one_hit ? " one-hit" : console_settings.cheat_lives || console_settings.cheat_health ? "" : " none");
+		length = strlen(text);
+		if (length < size)
+			simpsons_describe(text + length, size - length);
 	}
 }

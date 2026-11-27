@@ -41,6 +41,8 @@
  *    hashes as simpsons-decomp's simpsons_game_headless writes them (--hashes, --video-hashes, --sound-hashes), so
  *    the two compare line by line: the same game in this one as there. --simpsons-frames N ends the run at its
  *    frame N; --simpsons-restart-at N powers it on again at its frame N (its lines then start again from 1).
+ *    --simpsons-eeprom FILE (the console's build) gives it that EEPROM, if the file is there, and writes its own into
+ *    it at the end when its test mode changed it, as the port keeps simpsons.eeprom.
  */
 #include "game/assets.h"
 #include "game/game.h"
@@ -77,6 +79,7 @@ static FILE *hashes;
 static FILE *video_hashes;
 static FILE *sound_hashes;
 static FILE *simpsons_hashes, *simpsons_video_hashes, *simpsons_sound_hashes;    /* (MOD: --simpsons-*) */
+static const char *simpsons_eeprom_path;
 static bool simpsons_test, simpsons_restarted;
 static uint64_t simpsons_last = UINT64_MAX, simpsons_frames, simpsons_restart_at;
 static tmnt_script *script;
@@ -348,7 +351,7 @@ static void dump_video(void)
 #ifdef TMNT_CONSOLE
 			{
 				console_picture picture = { pixels, TMNT_VIDEO_MAX_WIDTH, left, width - TMNT_VIDEO_WIDTH - left };
-				char text[256];
+				char text[640];
 
 				console_overlay(&picture);
 				if (pause_shown)
@@ -526,6 +529,8 @@ int main(int argc, char **argv)
 			simpsons_frames = strtoull(argv[++index], NULL, 10);
 		else if (strcmp(argv[index], "--simpsons-restart-at") == 0 && index + 1 < argc)
 			simpsons_restart_at = strtoull(argv[++index], NULL, 10);
+		else if (strcmp(argv[index], "--simpsons-eeprom") == 0 && index + 1 < argc)
+			simpsons_eeprom_path = argv[++index];
 		else if (strcmp(argv[index], "--hashes") == 0 && index + 1 < argc)
 			hashes_path = argv[++index];
 		else if (strcmp(argv[index], "--video-hashes") == 0 && index + 1 < argc)
@@ -684,6 +689,20 @@ int main(int argc, char **argv)
 	if (sound_hashes_path)
 		sound_hashes = open_output(sound_hashes_path);
 
+#ifdef TMNT_CONSOLE
+	if (simpsons_eeprom_path)    /* (MOD: the other game's EEPROM, kept as the port keeps it) */
+	{
+		uint8_t eeprom[128];
+		FILE *input = fopen(simpsons_eeprom_path, "rb");
+
+		if (input)
+		{
+			if (fread(eeprom, 1, sizeof(eeprom), input) == sizeof(eeprom))
+				console_simpsons_set_eeprom(eeprom);
+			fclose(input);
+		}
+	}
+#endif
 	if (simpsons_script_path)    /* (MOD: the other game on its own script, from its start) */
 	{
 		char error[256];
@@ -721,6 +740,17 @@ int main(int argc, char **argv)
 		fclose(lan_hashes);
 	if (wide_hashes)
 		fclose(wide_hashes);
+	if (simpsons_eeprom_path)    /* (MOD: the other game's EEPROM, when its test mode changed it) */
+	{
+		uint8_t eeprom[128];
+		FILE *output;
+
+		if (console_simpsons_eeprom_changed(eeprom) && (output = fopen(simpsons_eeprom_path, "wb")) != NULL)
+		{
+			fwrite(eeprom, 1, sizeof(eeprom), output);
+			fclose(output);
+		}
+	}
 #endif
 
 	if (hashes)

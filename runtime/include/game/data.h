@@ -213,6 +213,7 @@ float mod_attract_sound_next(uint32_t rate);
 /* ... and that game played as itself (runtime/src/mod_attract.c, through its library: console/simpsons.c) */
 #include "game/mod_simpsons_api.h"
 int mod_simpsons_available(void);
+int mod_simpsons_open(void);
 void mod_simpsons_drive(const mod_simpsons_controls *controls, unsigned frames, int shown);
 void mod_simpsons_undrive(void);
 int mod_simpsons_shown(void);

@@ -123,7 +123,8 @@ enum { VIDEO_WINDOW, VIDEO_FULL_SCREEN, VIDEO_PIXELS, VIDEO_INTEGER_SCALE, VIDEO
 	VIDEO_PRESS_START, VIDEO_BACK, VIDEO_ITEMS };
 #endif
 enum { SOUND_MUSIC, SOUND_EFFECT, SOUND_VOICE, SOUND_STOP, SOUND_BACK, SOUND_ITEMS };
-enum { MOD_GAME, MOD_CROSS_ENEMIES, MOD_COLOURS, MOD_HUD, MOD_BACK, MOD_ITEMS };    /* (MOD: OPTIONS > MOD) */
+enum { MOD_GAME, MOD_CROSS_ENEMIES, MOD_COLOURS, MOD_HUD, MOD_SIMPSONS_SETTINGS, MOD_BACK, MOD_ITEMS };    /* (MOD: OPTIONS > MOD) */
+enum { MENU_CROSSOVER = 200 };    /* (MOD: on the other game's own title, the mod's game of its stages: menu_lines) */
 enum { CHEAT_LIVES, CHEAT_HEALTH, CHEAT_ONE_HIT, CHEAT_BACK, CHEAT_ITEMS };      /* (MOD: OPTIONS > CHEATS) */
 
 #ifdef TMNT_SYSTEM_EXIT
@@ -338,15 +339,55 @@ static bool picked(uint32_t pressed)
 
 #define NES_HOLD    40    /* MOD: the frames START is held on a turtle on the choice for its NES look */
 
-/* MOD: whether the choice can have CPU players (src/system/mod_cpu.c): not RONIN's one player, not a LAN game */
+/* MOD: the choice for The Simpsons itself (simpsons.c: its ARCADE, on its own title): its four characters alone,
+   each its seat at its cabinet, no CPU players; the next choice's (g_simpsons_next) taken by choose_turtle */
+static bool g_simpsons_choice, g_simpsons_next;
+
+/* MOD: whether the choice can have CPU players (src/system/mod_cpu.c): not RONIN's one player, not a LAN game, not
+   The Simpsons itself */
 static bool cpu_players_allowed(void)
 {
-	return !console.ronin && !console_lan_playing() && !console_lan_in_room();
+	return !console.ronin && !console_lan_playing() && !console_lan_in_room() && !g_simpsons_choice;
+}
+
+/* MOD: a character the choice offers (The Simpsons itself: its four, 4 to 7) */
+static bool character_offered(int character)
+{
+	return !g_simpsons_choice || (character >= 4 && character < 8);
+}
+
+/* MOD: the menu's lines. With the other game's own title (LEFT and RIGHT) and that game itself here (its library and
+   its assets), its ARCADE is that game itself (simpsons.c), and CROSSOVER after it the turtle game's ARCADE on its
+   stages, the mod's game; the other lines as ever */
+static bool menu_crossover(void)
+{
+	return console_settings.mod_game == 1 && mod_stage_choices() > 1u && mod_title() != NULL && simpsons_available();
+}
+
+static int menu_lines(void)
+{
+	return MENU_ITEMS + (menu_crossover() ? 1 : 0);
+}
+
+static int menu_item_at(int line)
+{
+	if (!menu_crossover() || line == 0)
+		return line;
+	return line == 1 ? MENU_CROSSOVER : line - 1;
+}
+
+static int menu_line_of(int item)
+{
+	if (!menu_crossover())
+		return item;
+	return item == MENU_CROSSOVER ? 1 : item == MENU_ARCADE ? 0 : item + 1;
 }
 
 /* The turtle choice opened by the player who picked the mode: Leonardo his first; the others come in with START */
 static void choose_turtle(int mode)
 {
+	g_simpsons_choice = g_simpsons_next;    /* (MOD) */
+	g_simpsons_next = false;
 	console.mode = mode;
 	console.turtle = 0;
 	console.chooser = console.last_presser;
@@ -388,12 +429,14 @@ static void menu_page(uint32_t pressed)
 	}
 	if (!picked(pressed))
 		return;
-	switch (console.choice)
+	switch (menu_item_at(console.choice))
 	{
 		case MENU_ARCADE:
+		case MENU_CROSSOVER:
 			console.level_select = false;
 			console.ronin = false;
 			console.boss_rush = false;
+			g_simpsons_next = menu_item_at(console.choice) == MENU_ARCADE && menu_crossover();    /* (MOD) */
 			choose_turtle(MODE_ARCADE);
 			break;
 		case MENU_SPLINTER_WAY:
@@ -415,7 +458,7 @@ static void way_page(uint32_t pressed)
 {
 	if (pressed & ACTION_BIT(ACTION_BACK))
 	{
-		open_page(PAGE_MENU, MENU_SPLINTER_WAY);
+		open_page(PAGE_MENU, menu_line_of(MENU_SPLINTER_WAY));
 		return;
 	}
 	if (!picked(pressed))
@@ -430,7 +473,7 @@ static void way_page(uint32_t pressed)
 		choose_turtle(MODE_SPLINTER_WAY);
 	}
 	else if (console.choice == WAY_BACK)
-		open_page(PAGE_MENU, MENU_SPLINTER_WAY);
+		open_page(PAGE_MENU, menu_line_of(MENU_SPLINTER_WAY));
 }
 
 /* ---- LAN (guideline 20: lan.c) ---- */
@@ -488,7 +531,7 @@ static void lan_page(uint32_t pressed)
 	if ((pressed & ACTION_BIT(ACTION_BACK)) || (picked(pressed) && console.choice == LAN_BACK))
 	{
 		console_lan_leave();
-		open_page(PAGE_MENU, MENU_LAN);
+		open_page(PAGE_MENU, menu_line_of(MENU_LAN));
 		return;
 	}
 	if (!picked(pressed))
@@ -727,7 +770,7 @@ static void options_page(uint32_t pressed)
 			console_apply_dip_switches();
 		settings_touched = false;
 		settings->changed = true;    /* (the port keeps them) */
-		open_page(PAGE_MENU, MENU_OPTIONS);
+		open_page(PAGE_MENU, menu_line_of(MENU_OPTIONS));
 		return;
 	}
 	if (picked(pressed))
@@ -839,7 +882,8 @@ static void video_page(uint32_t pressed)
    data is there: all of them, then the turtles'), the cross-game enemies, and eight players' boxes in WIDE (FULL: one
    row across the window, each box with its character's icon; MINIMAL: the compact row of eight, as in 4:3 always);
    onto the game at once (console_mod_settings, console_wide_frame), kept by the port */
-static const char *const mod_items[MOD_ITEMS] = { "GAME", "CROSS-GAME ENEMIES", "COLORS", "HUD", "BACK" };
+static const char *const mod_items[MOD_ITEMS] = { "GAME", "CROSS-GAME ENEMIES", "COLORS", "HUD", "SIMPSONS SETTINGS",
+	"BACK" };
 static const char *const mod_games[2] = { "TURTLES", "SIMPSONS" };
 /* (the other game's name in its own font: mod_overlay) */
 static const char *const mod_game_titles[2] = { NULL, "SIMPSONS" };
@@ -852,6 +896,12 @@ static void mod_page(uint32_t pressed)
 	if ((pressed & ACTION_BIT(ACTION_BACK)) || (picked(pressed) && console.choice == MOD_BACK))
 	{
 		open_page(PAGE_OPTIONS, OPTION_MOD);
+		return;
+	}
+	if (picked(pressed) && console.choice == MOD_SIMPSONS_SETTINGS)
+	{
+		if (simpsons_available())    /* (its own test mode: simpsons.c) */
+			simpsons_open(SIMPSONS_SESSION_SETTINGS, NULL, console.last_presser);
 		return;
 	}
 	if (!by)
@@ -1120,7 +1170,7 @@ static void draw_pictures(void)
 			shown |= 1u << console.choice_turtle[player];
 	if (eight_characters())
 	{
-		mod_choice_pictures(console.page == PAGE_CHOICE ? 0xFFu : shown, EIGHT_LEFT + EIGHT_WIDTH / 2, EIGHT_STEP,
+		mod_choice_pictures(console.page == PAGE_CHOICE ? (g_simpsons_choice ? 0xF0u : 0xFFu) : shown, EIGHT_LEFT + EIGHT_WIDTH / 2, EIGHT_STEP,
 			EIGHT_TOP + EIGHT_HEIGHT / 2);    /* MOD */
 		return;
 	}
@@ -1138,7 +1188,7 @@ static int free_turtle(int player, int turtle, int by)
 	turtle = ((turtle % count) + count) % count;
 	for (int tries = 0; tries < count; tries++, turtle = (turtle + by + count) % count)
 	{
-		bool taken = false;
+		bool taken = !character_offered(turtle);    /* (MOD) */
 
 		for (int other = 0; other < CONSOLE_PLAYERS; other++)
 			taken = taken || (other != player && console.choice_picked[other] && console.choice_turtle[other] == turtle);
@@ -1152,6 +1202,18 @@ static int free_turtle(int player, int turtle, int by)
    own seat, the mod's, with the character he picked) */
 static void start_chosen_game(void)
 {
+	if (g_simpsons_choice)
+	{
+		/* (MOD: The Simpsons itself, each player at the seat of the character he picked: simpsons.c) */
+		int seats[CONSOLE_PLAYERS];
+
+		for (int player = 0; player < CONSOLE_PLAYERS; player++)
+			seats[player] = console.choice_turtle[player] >= 0 && console.choice_picked[player]
+				? simpsons_seat_of_character(console.choice_turtle[player]) : -1;
+		console.restarting = false;
+		simpsons_open(SIMPSONS_SESSION_GAME, seats, console.chooser);
+		return;
+	}
 	console.restarting = false;
 	console_set_mode_lives(console.mode);
 	console_mod_settings();    /* MOD */
@@ -1386,7 +1448,7 @@ static void choice_page(const uint32_t player_pressed[CONSOLE_PLAYERS])
 				else if (console.mode == MODE_SPLINTER_WAY)
 					open_page(PAGE_SPLINTER_WAY, WAY_NORMAL);
 				else
-					open_page(PAGE_MENU, MENU_ARCADE);
+					open_page(PAGE_MENU, menu_line_of(MENU_ARCADE));
 				return;
 			}
 			continue;
@@ -1518,7 +1580,7 @@ void menu_frame(uint32_t pressed, const uint32_t player_pressed[CONSOLE_PLAYERS]
 	}
 	switch (page)
 	{
-		case PAGE_MENU: lines = MENU_ITEMS; break;
+		case PAGE_MENU: lines = menu_lines(); break;
 		case PAGE_SPLINTER_WAY: lines = WAY_ITEMS; break;
 		case PAGE_LEVEL_SELECT: lines = LEVEL_ITEMS; break;
 		case PAGE_OPTIONS: lines = OPTION_ITEMS; break;
@@ -1625,6 +1687,9 @@ void menu_frame(uint32_t pressed, const uint32_t player_pressed[CONSOLE_PLAYERS]
 			free_play = 1u;    /* (the coin's screen without credits, as with the switch's free play) */
 			show_step(ATTRACT_COIN_SCREEN);
 			break;
+		case PAGE_SIMPSONS:
+			show_step(ATTRACT_BEST_PLAYERS);    /* (MOD: this game's attract held, unseen, under The Simpsons) */
+			break;
 		default:
 			break;
 	}
@@ -1663,8 +1728,8 @@ void menu_frame(uint32_t pressed, const uint32_t player_pressed[CONSOLE_PLAYERS]
 		}
 		song = COIN_SCREEN_SONG;
 	}
-	else if (console.page == PAGE_STARTING)
-		song = 0u;
+	else if (console.page == PAGE_STARTING || console.page == PAGE_SIMPSONS)
+		song = 0u;    /* (MOD: none under The Simpsons) */
 	else if (song != MENU_SONG || (++song_frames > SONG_START_FRAMES && !music_playing()))
 	{
 		song = MENU_SONG;
@@ -1782,6 +1847,7 @@ static void mod_overlay(void)
 	option_line(mod_items, MOD_CROSS_ENEMIES, console_settings.cross_enemies ? "ON" : "OFF");
 	option_line(mod_items, MOD_COLOURS, console_settings.show_colours ? "IMPROVED" : "ORIGINAL");
 	option_line(mod_items, MOD_HUD, console_settings.minimal_hud ? "MINIMAL" : "FULL");
+	option_line(mod_items, MOD_SIMPSONS_SETTINGS, simpsons_available() ? NULL : "OFF");
 	option_line(mod_items, MOD_BACK, NULL);
 }
 
@@ -2041,9 +2107,11 @@ static void choice_overlay(void)
 				PICTURE_DIMMED);
 	draw_game_letters_centred(target, CHOICE_HEADING_Y, 1, GAME_LETTERS_OWN, heading);
 	if (eight)
-		for (int turtle = 0; turtle < characters(); turtle++)    /* (MOD: every one's short name, a row lower by turns) */
-			draw_game_letters(target, character_x(turtle) + (EIGHT_WIDTH - draw_game_letters_width(short_names[turtle], 1)) / 2,
-				EIGHT_NAME_Y + (turtle & 1) * 10, 1, on[turtle] ? CHOSEN_COLOUR : GAME_LETTERS_OWN, short_names[turtle]);
+		for (int turtle = 0; turtle < characters(); turtle++)    /* (MOD: every one's short name, a row lower by turns;
+			                                                         The Simpsons itself: its four's alone) */
+			if (character_offered(turtle))
+				draw_game_letters(target, character_x(turtle) + (EIGHT_WIDTH - draw_game_letters_width(short_names[turtle], 1)) / 2,
+					EIGHT_NAME_Y + (turtle & 1) * 10, 1, on[turtle] ? CHOSEN_COLOUR : GAME_LETTERS_OWN, short_names[turtle]);
 	for (int player = 0; player < CONSOLE_PLAYERS; player++)
 	{
 		const int turtle = console.choice_turtle[player];
@@ -2167,7 +2235,14 @@ void menu_overlay(console_picture *frame)
 			if (!logo_in())
 				return;
 			if (console.page == PAGE_MENU)
-				list(menu_items, MENU_ITEMS, MENU_Y);
+			{
+				const char *names[MENU_ITEMS + 1];    /* (MOD: CROSSOVER among them, on the other game's title) */
+				const int count = menu_lines();
+
+				for (int line = 0; line < count; line++)
+					names[line] = menu_item_at(line) == MENU_CROSSOVER ? "CROSSOVER" : menu_items[menu_item_at(line)];
+				list(names, count, MENU_Y);
+			}
 			else
 				list(way_items, WAY_ITEMS, MENU_Y);
 			draw_small_letters_centred(frame, SIGNATURE_Y, SIGNATURE);
@@ -2239,4 +2314,14 @@ void menu_power_on(bool lan_game)
 		return;
 	console.last_presser = 0;
 	choose_turtle(MODE_SPLINTER_WAY);
+}
+
+/* MOD: The Simpsons' session over (simpsons.c): back to the menu on ARCADE, or to OPTIONS > MOD from its settings */
+void menu_session_over(bool settings)
+{
+	g_simpsons_choice = false;
+	if (settings)
+		open_page(PAGE_MOD, MOD_SIMPSONS_SETTINGS);
+	else
+		open_page(PAGE_MENU, menu_line_of(MENU_ARCADE));
 }
