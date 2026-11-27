@@ -22,6 +22,12 @@
  *
  *    Its assets are the player's own, made from their ROM set by that decompilation's tools: mod/build.sh copies
  *    them to assets/simpsons/game.
+ *
+ *    The same file is built with the Japanese set's decompilation (MAME's simpsons2pj, 2 Players Japan: SIMPSONS_JAPAN)
+ *    into a library of its own beside it (CMakeLists.txt: mod_simpsonsj_game), its names this game sees
+ *    mod_simpsonsj_game_* there (EXPORTED_NAME); its assets in assets/simpsons/game_japan. That set seats two players,
+ *    each of whom picks a character on its own choice: its status says which seats are in (its 4853, where the World
+ *    set's seat is its character, 4850) and which are choosing.
  */
 #include "game/game.h"
 #include "simpsons/machine.h"
@@ -37,6 +43,18 @@
 #include <string.h>
 
 #define EXPORTED __attribute__((visibility("default")))
+#ifdef SIMPSONS_JAPAN
+#define EXPORTED_NAME(name) mod_simpsonsj_game_##name    /* (the Japanese set's library: CMakeLists.txt) */
+#define SEATS_IN      0x4853u           /* (its seats_playing, bit n seat n: set as a seat's player is picked on its
+	                                   PLAYER SELECT, player_select at 07B30E) */
+#define PLAY_STATUS   0x49F0u           /* (each seat's: 1 on its PLAYER SELECT, 2 playing; its decompilation keeps the
+	                                   World set's names, marge_play_status...: there a seat is its character) */
+#define SEATS         2u
+#else
+#define EXPORTED_NAME(name) mod_simpsons_game_##name
+#define SEATS_IN      0x4850u           /* (its players_playing: a seat is its character) */
+#define SEATS         4u
+#endif
 #define STACK    (64u << 20)            /* (its calls nest as its program's do: simpsons-decomp's simpsons_game_stack) */
 #define AUDIO    4096                   /* (a frame's samples at most, stereo) */
 
@@ -157,7 +175,7 @@ static void *run(void *unused)
 }
 
 /* its assets loaded and its board reset, its thread waiting for its first frame: 0 when it cannot be */
-EXPORTED int mod_simpsons_game_start(const char *folder)
+EXPORTED int EXPORTED_NAME(start)(const char *folder)
 {
 	pthread_attr_t attributes;
 	const char *problem;
@@ -189,7 +207,7 @@ EXPORTED int mod_simpsons_game_start(const char *folder)
 }
 
 /* its next frame, waited for */
-EXPORTED void mod_simpsons_game_step(void)
+EXPORTED void EXPORTED_NAME(step)(void)
 {
 	if (!g_started)
 		return;
@@ -203,7 +221,7 @@ EXPORTED void mod_simpsons_game_step(void)
 }
 
 /* its last frame's picture (SIMPSONS_VIDEO_WIDTH by SIMPSONS_VIDEO_HEIGHT, 0x00RRGGBB) and how many it has made */
-EXPORTED const uint32_t *mod_simpsons_game_pixels(uint64_t *frames)
+EXPORTED const uint32_t *EXPORTED_NAME(pixels)(uint64_t *frames)
 {
 	if (frames)
 		*frames = g_frames;
@@ -211,7 +229,7 @@ EXPORTED const uint32_t *mod_simpsons_game_pixels(uint64_t *frames)
 }
 
 /* its last frame's sound: 'count' stereo samples at 'rate' a second */
-EXPORTED const int16_t *mod_simpsons_game_audio(size_t *count, uint32_t *rate)
+EXPORTED const int16_t *EXPORTED_NAME(audio)(size_t *count, uint32_t *rate)
 {
 	*count = g_started ? g_audio_count : 0u;
 	*rate = game_audio_rate();
@@ -219,7 +237,7 @@ EXPORTED const int16_t *mod_simpsons_game_audio(size_t *count, uint32_t *rate)
 }
 
 /* its cabinet's controls for its next frames (NULL: nobody at it) */
-EXPORTED void mod_simpsons_game_controls(const mod_simpsons_controls *controls)
+EXPORTED void EXPORTED_NAME(controls)(const mod_simpsons_controls *controls)
 {
 	pthread_mutex_lock(&g_lock);
 	if (controls)
@@ -230,22 +248,29 @@ EXPORTED void mod_simpsons_game_controls(const mod_simpsons_controls *controls)
 }
 
 /* where it is, after its last frame */
-EXPORTED void mod_simpsons_game_status(mod_simpsons_status *status)
+EXPORTED void EXPORTED_NAME(status)(mod_simpsons_status *status)
 {
 	memset(status, 0, sizeof(*status));
 	if (!g_started)
 		return;
 	pthread_mutex_lock(&g_lock);
 	status->frame = simpsons_board.frame;
+	status->seats = SEATS;
 	status->game_mode = *simpsons_work_ram_byte(0x4800u);
 	status->in_attract = *simpsons_work_ram_byte(0x4811u);
-	status->players_playing = *simpsons_work_ram_byte(0x4850u);
+	status->players_playing = *simpsons_work_ram_byte(SEATS_IN);
+	status->characters = *simpsons_work_ram_byte(0x4850u);
+#ifdef PLAY_STATUS
+	for (unsigned seat = 0; seat < SEATS; seat++)
+		if (*simpsons_work_ram_byte((uint16_t)(PLAY_STATUS + seat)) == 1u)
+			status->choosing |= (uint8_t)(1u << seat);
+#endif
 	status->credits = *(const uint16_t *)simpsons_work_ram_at(0x4837u, 2u);
 	pthread_mutex_unlock(&g_lock);
 }
 
 /* its power-on, at its next frame: its program from its reset, its EEPROM kept (or the one given) */
-EXPORTED void mod_simpsons_game_restart(void)
+EXPORTED void EXPORTED_NAME(restart)(void)
 {
 	pthread_mutex_lock(&g_lock);
 	g_restart = 1;
@@ -253,7 +278,7 @@ EXPORTED void mod_simpsons_game_restart(void)
 }
 
 /* the EEPROM it powers on with next (at its start, or at its next restart) */
-EXPORTED void mod_simpsons_game_set_eeprom(const uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE])
+EXPORTED void EXPORTED_NAME(set_eeprom)(const uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE])
 {
 	pthread_mutex_lock(&g_lock);
 	memcpy(g_eeprom, eeprom, sizeof(g_eeprom));
@@ -262,7 +287,7 @@ EXPORTED void mod_simpsons_game_set_eeprom(const uint8_t eeprom[MOD_SIMPSONS_EEP
 }
 
 /* its EEPROM as it is (its settings and their sum: written by its test mode) */
-EXPORTED void mod_simpsons_game_eeprom(uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE])
+EXPORTED void EXPORTED_NAME(eeprom)(uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE])
 {
 	pthread_mutex_lock(&g_lock);
 	memcpy(eeprom, simpsons_board.eeprom.data, MOD_SIMPSONS_EEPROM_SIZE);
@@ -271,7 +296,7 @@ EXPORTED void mod_simpsons_game_eeprom(uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE])
 
 /* For tests: one of its own control scripts (simpsons-decomp's tests/controls/*.txt), by its own frames from its
    power-on, in place of this game's controls; before its start (or a restart). 0 and 'error' when it cannot be read */
-EXPORTED int mod_simpsons_game_script(const char *path, char *error, size_t error_size)
+EXPORTED int EXPORTED_NAME(script)(const char *path, char *error, size_t error_size)
 {
 	simpsons_script *script = simpsons_script_load(path, error, error_size);
 
@@ -285,7 +310,7 @@ EXPORTED int mod_simpsons_game_script(const char *path, char *error, size_t erro
 
 /* For tests, with a script: its last frame's number and hashes, as simpsons_headless writes them (--hashes,
    --video-hashes, --sound-hashes) */
-EXPORTED void mod_simpsons_game_hashes(uint64_t *frame, uint64_t *state, uint64_t *video, uint64_t *samples,
+EXPORTED void EXPORTED_NAME(hashes)(uint64_t *frame, uint64_t *state, uint64_t *video, uint64_t *samples,
 	uint64_t *sound)
 {
 	pthread_mutex_lock(&g_lock);

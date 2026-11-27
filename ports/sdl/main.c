@@ -1564,8 +1564,9 @@ static void save_settings(void)
 		console_wide_names[settings->wide], settings->vsync, settings->volume, settings->fps,
 		console_press_start_names[settings->press_start], settings->region, settings->coins, settings->dsw[0],
 		settings->dsw[1], settings->dsw[2], settings->name);
-	fprintf(output, "mod_game=%d\ncross_game_enemies=%d\ncolors=%s\nmod_hud=%s\n", settings->mod_game, settings->cross_enemies,
-		settings->show_colours ? "improved" : "original", settings->minimal_hud ? "minimal" : "full");    /* MOD */
+	fprintf(output, "mod_game=%d\ncross_game_enemies=%d\ncolors=%s\nmod_hud=%s\nsimpsons_version=%s\n", settings->mod_game,
+		settings->cross_enemies, settings->show_colours ? "improved" : "original", settings->minimal_hud ? "minimal" : "full",
+		settings->simpsons_version == 1 ? "japan" : "world");    /* MOD */
 	fprintf(output, "cpu=");    /* MOD: the last choice's CPU players, seat:level:character (seats 1-8), and :nes for
 	                               a turtle with its NES look */
 	for (int seat = 0, first = 1; seat < 8; seat++)
@@ -1582,32 +1583,42 @@ static void save_settings(void)
 }
 
 /* MOD: The Simpsons' EEPROM (its settings, as its test mode writes them: console/simpsons.c), beside tmnt.ini as
-   simpsons.eeprom, its 128 bytes: given to it before it starts, kept again whenever it changes */
-static char simpsons_eeprom_path[1100];
+   simpsons.eeprom, its 128 bytes: given to it before it starts, kept again whenever it changes. Its Japanese set
+   (OPTIONS > MOD > SIMPSONS VERSION) keeps its own, simpsons2pj.eeprom */
+static const char *const simpsons_eeprom_names[2] = { "simpsons.eeprom", "simpsons2pj.eeprom" };
+static char simpsons_eeprom_paths[2][1100];
 
 static void load_simpsons_eeprom(void)
 {
-	uint8_t eeprom[128];
-	FILE *input = simpsons_eeprom_path[0] ? fopen(simpsons_eeprom_path, "rb") : NULL;
+	for (int set = 0; set < 2; set++)
+	{
+		uint8_t eeprom[128];
+		FILE *input = simpsons_eeprom_paths[set][0] ? fopen(simpsons_eeprom_paths[set], "rb") : NULL;
 
-	if (!input)
-		return;
-	if (fread(eeprom, 1, sizeof(eeprom), input) == sizeof(eeprom))
-		console_simpsons_set_eeprom(eeprom);
-	fclose(input);
+		if (!input)
+			continue;
+		if (fread(eeprom, 1, sizeof(eeprom), input) == sizeof(eeprom))
+			console_simpsons_set_eeprom(set, eeprom);
+		fclose(input);
+	}
 }
 
 static void save_simpsons_eeprom(void)
 {
-	uint8_t eeprom[128];
-	FILE *output;
-
-	if (script || !simpsons_eeprom_path[0] || console_lan_playing() || !console_simpsons_eeprom_changed(eeprom))
+	if (script || console_lan_playing())
 		return;
-	if ((output = fopen(simpsons_eeprom_path, "wb")) != NULL)
+	for (int set = 0; set < 2; set++)
 	{
-		fwrite(eeprom, 1, sizeof(eeprom), output);
-		fclose(output);
+		uint8_t eeprom[128];
+		FILE *output;
+
+		if (!simpsons_eeprom_paths[set][0] || !console_simpsons_eeprom_changed(set, eeprom))
+			continue;
+		if ((output = fopen(simpsons_eeprom_paths[set], "wb")) != NULL)
+		{
+			fwrite(eeprom, 1, sizeof(eeprom), output);
+			fclose(output);
+		}
 	}
 }
 
@@ -1648,6 +1659,8 @@ static void load_settings(void)
 			settings->show_colours = strcmp(text, "original") != 0;
 		else if (sscanf(line, "mod_hud=%31s", text) == 1)
 			settings->minimal_hud = strcmp(text, "minimal") == 0;
+		else if (sscanf(line, "simpsons_version=%31s", text) == 1)    /* MOD: OPTIONS > MOD > SIMPSONS VERSION */
+			settings->simpsons_version = strcmp(text, "japan") == 0 ? 1 : 0;
 		else if (strncmp(line, "cpu=", 4) == 0)    /* MOD */
 		{
 			const char *at = line + 4;
@@ -2293,7 +2306,9 @@ int main(int argc, char **argv)
 
 		snprintf(settings_path, sizeof(settings_path), "%s" SETTINGS_FILE, saves ? saves : "");
 		snprintf(controls_path, sizeof(controls_path), "%s" CONTROLS_FILE, saves ? saves : "");
-		snprintf(simpsons_eeprom_path, sizeof(simpsons_eeprom_path), "%s" "simpsons.eeprom", saves ? saves : "");    /* MOD */
+		for (int set = 0; set < 2; set++)    /* MOD */
+			snprintf(simpsons_eeprom_paths[set], sizeof(simpsons_eeprom_paths[set]), "%s%s", saves ? saves : "",
+				simpsons_eeprom_names[set]);
 		SDL_free(saves);
 		load_settings();
 		load_simpsons_eeprom();

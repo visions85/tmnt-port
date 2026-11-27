@@ -42,7 +42,9 @@
  *    the two compare line by line: the same game in this one as there. --simpsons-frames N ends the run at its
  *    frame N; --simpsons-restart-at N powers it on again at its frame N (its lines then start again from 1).
  *    --simpsons-eeprom FILE (the console's build) gives it that EEPROM, if the file is there, and writes its own into
- *    it at the end when its test mode changed it, as the port keeps simpsons.eeprom.
+ *    it at the end when its test mode changed it, as the port keeps simpsons.eeprom. --simpsons-version japan runs
+ *    its Japanese set (simpsons2pj, its own library: the simpsonsj-decomp's scripts and hashes) in place of its World
+ *    set, for all of these and (the console's build) as OPTIONS > MOD > SIMPSONS VERSION: JAPAN.
  */
 #include "game/assets.h"
 #include "game/game.h"
@@ -71,7 +73,8 @@ __declspec(dllimport) void __stdcall Sleep(unsigned long milliseconds);
 	" [--script FILE] [--service] [--assets FOLDER or PACK] [--dump FRAME --dump-dir DIR] [--write-pack FILE]" \
 	" [--video-dump FRAME ... --video-dir DIR] (tmnt_console_headless: [--actions FILE] [--wide 1|2|3]" \
 	" [--wide-hashes FILE] [--press-start blink|on|off]) [--simpsons-script FILE [--simpsons-hashes FILE]" \
-	" [--simpsons-video-hashes FILE] [--simpsons-sound-hashes FILE] [--simpsons-frames N] [--simpsons-restart-at N]]\n"
+	" [--simpsons-video-hashes FILE] [--simpsons-sound-hashes FILE] [--simpsons-frames N] [--simpsons-restart-at N]]" \
+	" [--simpsons-version world|japan]\n"
 #define MAX_VIDEO_DUMPS 64
 
 static uint64_t frames_wanted = 600;
@@ -80,6 +83,7 @@ static FILE *video_hashes;
 static FILE *sound_hashes;
 static FILE *simpsons_hashes, *simpsons_video_hashes, *simpsons_sound_hashes;    /* (MOD: --simpsons-*) */
 static const char *simpsons_eeprom_path;
+static int simpsons_version;    /* (MOD: --simpsons-version: MOD_SIMPSONS_WORLD, MOD_SIMPSONS_JAPAN) */
 static bool simpsons_test, simpsons_restarted;
 static uint64_t simpsons_last = UINT64_MAX, simpsons_frames, simpsons_restart_at;
 static tmnt_script *script;
@@ -531,6 +535,13 @@ int main(int argc, char **argv)
 			simpsons_restart_at = strtoull(argv[++index], NULL, 10);
 		else if (strcmp(argv[index], "--simpsons-eeprom") == 0 && index + 1 < argc)
 			simpsons_eeprom_path = argv[++index];
+		else if (strcmp(argv[index], "--simpsons-version") == 0 && index + 1 < argc)
+		{
+			simpsons_version = strcmp(argv[++index], "japan") == 0 ? MOD_SIMPSONS_JAPAN : MOD_SIMPSONS_WORLD;
+#ifdef TMNT_CONSOLE
+			console_settings.simpsons_version = simpsons_version;
+#endif
+		}
 		else if (strcmp(argv[index], "--hashes") == 0 && index + 1 < argc)
 			hashes_path = argv[++index];
 		else if (strcmp(argv[index], "--video-hashes") == 0 && index + 1 < argc)
@@ -698,11 +709,12 @@ int main(int argc, char **argv)
 		if (input)
 		{
 			if (fread(eeprom, 1, sizeof(eeprom), input) == sizeof(eeprom))
-				console_simpsons_set_eeprom(eeprom);
+				console_simpsons_set_eeprom(simpsons_version, eeprom);
 			fclose(input);
 		}
 	}
 #endif
+	mod_simpsons_choose(simpsons_version);    /* (MOD: its set, for a test and its EEPROM) */
 	if (simpsons_script_path)    /* (MOD: the other game on its own script, from its start) */
 	{
 		char error[256];
@@ -745,7 +757,7 @@ int main(int argc, char **argv)
 		uint8_t eeprom[128];
 		FILE *output;
 
-		if (console_simpsons_eeprom_changed(eeprom) && (output = fopen(simpsons_eeprom_path, "wb")) != NULL)
+		if (console_simpsons_eeprom_changed(simpsons_version, eeprom) && (output = fopen(simpsons_eeprom_path, "wb")) != NULL)
 		{
 			fwrite(eeprom, 1, sizeof(eeprom), output);
 			fclose(output);

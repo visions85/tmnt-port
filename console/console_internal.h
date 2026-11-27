@@ -55,6 +55,7 @@ enum
 /* MOD: The Simpsons played as itself (simpsons.c): a game, or its own settings (its test mode) */
 enum { SIMPSONS_SESSION_GAME, SIMPSONS_SESSION_SETTINGS };
 bool simpsons_available(void);
+int simpsons_version_of(int setting);    /* (OPTIONS > MOD > SIMPSONS VERSION's set, if it can be played) */
 int simpsons_seat_of_character(int character);
 void simpsons_open(int kind, const int seat_of_player[], int opener);
 void simpsons_controls(const uint8_t pressed[], uint8_t starts);

@@ -123,7 +123,8 @@ enum { VIDEO_WINDOW, VIDEO_FULL_SCREEN, VIDEO_PIXELS, VIDEO_INTEGER_SCALE, VIDEO
 	VIDEO_PRESS_START, VIDEO_BACK, VIDEO_ITEMS };
 #endif
 enum { SOUND_MUSIC, SOUND_EFFECT, SOUND_VOICE, SOUND_STOP, SOUND_BACK, SOUND_ITEMS };
-enum { MOD_GAME, MOD_CROSS_ENEMIES, MOD_COLOURS, MOD_HUD, MOD_SIMPSONS_SETTINGS, MOD_BACK, MOD_ITEMS };    /* (MOD: OPTIONS > MOD) */
+enum { MOD_GAME, MOD_CROSS_ENEMIES, MOD_COLOURS, MOD_HUD, MOD_SIMPSONS_SETTINGS, MOD_SIMPSONS_VERSION, MOD_BACK,
+	MOD_ITEMS };    /* (MOD: OPTIONS > MOD) */
 enum { MENU_CROSSOVER = 200 };    /* (MOD: on the other game's own title, the mod's game of its stages: menu_lines) */
 enum { CHEAT_LIVES, CHEAT_HEALTH, CHEAT_ONE_HIT, CHEAT_BACK, CHEAT_ITEMS };      /* (MOD: OPTIONS > CHEATS) */
 
@@ -437,6 +438,21 @@ static void menu_page(uint32_t pressed)
 			console.ronin = false;
 			console.boss_rush = false;
 			g_simpsons_next = menu_item_at(console.choice) == MENU_ARCADE && menu_crossover();    /* (MOD) */
+			if (g_simpsons_next && mod_simpsons_version() == MOD_SIMPSONS_JAPAN)
+			{
+				/* (MOD: The Simpsons' Japanese set: its own PLAYER SELECT, no choice before it; the player who chose
+				   ARCADE at its first seat, the others coming in with START: simpsons.c) */
+				int seats[CONSOLE_PLAYERS];
+
+				g_simpsons_next = false;
+				console.mode = MODE_ARCADE;
+				console.chooser = console.last_presser;
+				for (int player = 0; player < CONSOLE_PLAYERS; player++)
+					seats[player] = player == console.last_presser ? 0 : -1;
+				console.restarting = false;
+				simpsons_open(SIMPSONS_SESSION_GAME, seats, console.last_presser);
+				break;
+			}
 			choose_turtle(MODE_ARCADE);
 			break;
 		case MENU_SPLINTER_WAY:
@@ -883,7 +899,10 @@ static void video_page(uint32_t pressed)
    row across the window, each box with its character's icon; MINIMAL: the compact row of eight, as in 4:3 always);
    onto the game at once (console_mod_settings, console_wide_frame), kept by the port */
 static const char *const mod_items[MOD_ITEMS] = { "GAME", "CROSS-GAME ENEMIES", "COLORS", "HUD", "SIMPSONS SETTINGS",
-	"BACK" };
+	"SIMPSONS VERSION", "BACK" };
+/* (The Simpsons itself: its World set, MAME's simpsons, or its Japanese set, simpsons2pj, when its library and its
+   assets are there: simpsons.c. Its settings are the chosen set's) */
+static const char *const simpsons_versions[MOD_SIMPSONS_VERSIONS] = { "WORLD", "JAPAN" };
 static const char *const mod_games[2] = { "TURTLES", "SIMPSONS" };
 /* (the other game's name in its own font: mod_overlay) */
 static const char *const mod_game_titles[2] = { NULL, "SIMPSONS" };
@@ -919,6 +938,10 @@ static void mod_page(uint32_t pressed)
 			break;
 		case MOD_HUD:
 			settings->minimal_hud = !settings->minimal_hud;
+			break;
+		case MOD_SIMPSONS_VERSION:
+			settings->simpsons_version = settings->simpsons_version == MOD_SIMPSONS_JAPAN
+				|| !mod_simpsons_available_version(MOD_SIMPSONS_JAPAN) ? MOD_SIMPSONS_WORLD : MOD_SIMPSONS_JAPAN;
 			break;
 		default:
 			return;
@@ -1848,6 +1871,7 @@ static void mod_overlay(void)
 	option_line(mod_items, MOD_COLOURS, console_settings.show_colours ? "IMPROVED" : "ORIGINAL");
 	option_line(mod_items, MOD_HUD, console_settings.minimal_hud ? "MINIMAL" : "FULL");
 	option_line(mod_items, MOD_SIMPSONS_SETTINGS, simpsons_available() ? NULL : "OFF");
+	option_line(mod_items, MOD_SIMPSONS_VERSION, simpsons_versions[simpsons_version_of(console_settings.simpsons_version)]);
 	option_line(mod_items, MOD_BACK, NULL);
 }
 

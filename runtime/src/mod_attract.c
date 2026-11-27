@@ -16,6 +16,11 @@
  *    (mod_simpsons_restart) and keeps its EEPROM. For tests (mod_simpsons_test), it runs one of its own control
  *    scripts from its start, a frame of it in each of this game's whatever this game shows, and gives the hashes
  *    simpsons-decomp's own runner writes of each frame (mod_simpsons_hashes).
+ *
+ *    Its Japanese set (MAME's simpsons2pj, 2 Players Japan) is a library of its own beside it, from its own
+ *    decompilation and its own assets (assets/simpsons/game_japan): the one run is the one chosen
+ *    (mod_simpsons_choose: OPTIONS > MOD > SIMPSONS VERSION), the other held where it is, if it ever started. Each
+ *    starts only when it is first wanted, and keeps its own EEPROM.
  */
 #include "game/data.h"
 #include "tmnt/machine.h"
@@ -24,39 +29,58 @@
 #include <string.h>
 #include <math.h>
 
+/* (each set's library: its names, mod_simpsons_game_* the World set's, mod_simpsonsj_game_* the Japanese set's) */
+#define LIBRARY_NAMES(prefix) \
+	int prefix##_start(const char *folder); \
+	void prefix##_step(void); \
+	const uint32_t *prefix##_pixels(uint64_t *frames); \
+	const int16_t *prefix##_audio(size_t *count, uint32_t *rate); \
+	void prefix##_controls(const mod_simpsons_controls *controls); \
+	void prefix##_status(mod_simpsons_status *status); \
+	void prefix##_restart(void); \
+	void prefix##_set_eeprom(const uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE]); \
+	void prefix##_eeprom(uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE]); \
+	int prefix##_script(const char *path, char *error, size_t error_size); \
+	void prefix##_hashes(uint64_t *frame, uint64_t *state, uint64_t *video, uint64_t *samples, uint64_t *sound);
+#define LIBRARY(prefix) { prefix##_start, prefix##_step, prefix##_pixels, prefix##_audio, prefix##_controls, \
+	prefix##_status, prefix##_restart, prefix##_set_eeprom, prefix##_eeprom, prefix##_script, prefix##_hashes }
+
+typedef struct
+{
+	int (*start)(const char *folder);
+	void (*step)(void);
+	const uint32_t *(*pixels)(uint64_t *frames);
+	const int16_t *(*audio)(size_t *count, uint32_t *rate);
+	void (*controls)(const mod_simpsons_controls *controls);
+	void (*status)(mod_simpsons_status *status);
+	void (*restart)(void);
+	void (*set_eeprom)(const uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE]);
+	void (*eeprom)(uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE]);
+	int (*script)(const char *path, char *error, size_t error_size);
+	void (*hashes)(uint64_t *frame, uint64_t *state, uint64_t *video, uint64_t *samples, uint64_t *sound);
+} library;
+
 #ifdef MOD_SIMPSONS_GAME
-int mod_simpsons_game_start(const char *folder);
-void mod_simpsons_game_step(void);
-const uint32_t *mod_simpsons_game_pixels(uint64_t *frames);
-const int16_t *mod_simpsons_game_audio(size_t *count, uint32_t *rate);
-void mod_simpsons_game_controls(const mod_simpsons_controls *controls);
-void mod_simpsons_game_status(mod_simpsons_status *status);
-void mod_simpsons_game_restart(void);
-void mod_simpsons_game_set_eeprom(const uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE]);
-void mod_simpsons_game_eeprom(uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE]);
-int mod_simpsons_game_script(const char *path, char *error, size_t error_size);
-void mod_simpsons_game_hashes(uint64_t *frame, uint64_t *state, uint64_t *video, uint64_t *samples, uint64_t *sound);
-#else
-static int mod_simpsons_game_start(const char *folder) { (void)folder; return 0; }
-static void mod_simpsons_game_step(void) { }
-static const uint32_t *mod_simpsons_game_pixels(uint64_t *frames) { *frames = 0; return NULL; }
-static const int16_t *mod_simpsons_game_audio(size_t *count, uint32_t *rate) { *count = 0; *rate = 0; return NULL; }
-static void mod_simpsons_game_controls(const mod_simpsons_controls *controls) { (void)controls; }
-static void mod_simpsons_game_status(mod_simpsons_status *status) { memset(status, 0, sizeof(*status)); }
-static void mod_simpsons_game_restart(void) { }
-static void mod_simpsons_game_set_eeprom(const uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE]) { (void)eeprom; }
-static void mod_simpsons_game_eeprom(uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE]) { memset(eeprom, 0xFF, MOD_SIMPSONS_EEPROM_SIZE); }
-static int mod_simpsons_game_script(const char *path, char *error, size_t error_size)
-{
-	(void)path;
-	snprintf(error, error_size, "the game is built without the other game");
-	return 0;
-}
-static void mod_simpsons_game_hashes(uint64_t *frame, uint64_t *state, uint64_t *video, uint64_t *samples, uint64_t *sound)
-{
-	*frame = *state = *video = *samples = *sound = 0u;
-}
+LIBRARY_NAMES(mod_simpsons_game)
 #endif
+#ifdef MOD_SIMPSONSJ_GAME
+LIBRARY_NAMES(mod_simpsonsj_game)
+#endif
+
+/* (by MOD_SIMPSONS_WORLD, MOD_SIMPSONS_JAPAN: none where the game is built without it) */
+static const library k_libraries[MOD_SIMPSONS_VERSIONS] = {
+#ifdef MOD_SIMPSONS_GAME
+	LIBRARY(mod_simpsons_game),
+#else
+	{ NULL },
+#endif
+#ifdef MOD_SIMPSONSJ_GAME
+	LIBRARY(mod_simpsonsj_game),
+#else
+	{ NULL },
+#endif
+};
+static const char *const k_folders[MOD_SIMPSONS_VERSIONS] = { "game", "game_japan" };    /* (in assets/simpsons) */
 
 #define WIDTH       320         /* (that game's frame: simpsons-decomp's SIMPSONS_VIDEO_WIDTH by its HEIGHT, as this one's) */
 #define HEIGHT      224
@@ -64,8 +88,10 @@ static void mod_simpsons_game_hashes(uint64_t *frame, uint64_t *state, uint64_t 
 #define KEEP        8192        /* (no more than this waiting: what is over it, from a frame rate a little faster than
 	                           this game's, is left out) */
 
-static char g_folder[1024];
-static int g_state;             /* 0 not started, 1 running, -1 cannot be (no library, no assets) */
+static char g_folders[MOD_SIMPSONS_VERSIONS][1024];
+static int g_states[MOD_SIMPSONS_VERSIONS];    /* 0 not started, 1 running, -1 cannot be (no library, no assets) */
+static int g_version;           /* (the one run: MOD_SIMPSONS_WORLD, MOD_SIMPSONS_JAPAN) */
+#define LIB (&k_libraries[g_version])
 static int g_wanted, g_shown;
 static int g_driven, g_drive_shown, g_test;     /* (played as itself: console/simpsons.c; a test's script) */
 static unsigned g_drive_frames;
@@ -77,7 +103,27 @@ static double g_read;
 void mod_attract_load(const char *folder)
 {
 	if (folder)
-		snprintf(g_folder, sizeof(g_folder), "%s/simpsons/game", folder);
+		for (int version = 0; version < MOD_SIMPSONS_VERSIONS; version++)
+			snprintf(g_folders[version], sizeof(g_folders[version]), "%s/simpsons/%s", folder, k_folders[version]);
+}
+
+/* the set run from now on, its attract, its play and its tests (the other held where it is): never while it is
+   played (the console's menus choose it) */
+void mod_simpsons_choose(int version)
+{
+	if (version < 0 || version >= MOD_SIMPSONS_VERSIONS || version == g_version || g_driven || g_test)
+		return;
+	g_version = version;
+	g_shown = 0;
+	g_read = (double)g_written;    /* (the other's sound left unplayed) */
+	if (getenv("TMNT_STAGE_LOG"))
+		fprintf(stderr, "frame %llu: the other game's %s set chosen\n", (unsigned long long)tmnt_board.frame,
+			version == MOD_SIMPSONS_JAPAN ? "Japanese" : "World");
+}
+
+int mod_simpsons_version(void)
+{
+	return g_version;
 }
 
 /* whether the other game's attract is wanted in this one's this frame (TMNT Arcade's attract with that game chosen:
@@ -95,16 +141,17 @@ int mod_attract_shown(void)
 /* that game started, the first time it is wanted (for its attract, or played as itself): 0 when it cannot be */
 static int started(int for_attract)
 {
-	if (g_state < 0 || !g_folder[0])
+	if (g_states[g_version] < 0 || !g_folders[g_version][0])
 		return 0;
-	if (g_state == 0)
+	if (g_states[g_version] == 0)
 	{
-		g_state = mod_simpsons_game_start(g_folder) ? 1 : -1;
+		g_states[g_version] = LIB->start && LIB->start(g_folders[g_version]) ? 1 : -1;
 		if (getenv("TMNT_STAGE_LOG"))
-			fprintf(stderr, "frame %llu: the other game%s %s\n", (unsigned long long)tmnt_board.frame,
-				for_attract ? "'s attract" : " itself", g_state > 0 ? "starts" : "cannot start");
+			fprintf(stderr, "frame %llu: the other game%s %s%s\n", (unsigned long long)tmnt_board.frame,
+				for_attract ? "'s attract" : " itself", g_states[g_version] > 0 ? "starts" : "cannot start",
+				g_version == MOD_SIMPSONS_JAPAN ? " (its Japanese set)" : "");
 	}
-	return g_state > 0;
+	return g_states[g_version] > 0;
 }
 
 /* once a frame of this game's: a frame of that game's while its attract is wanted, or as many as the console asks
@@ -119,19 +166,19 @@ void mod_attract_frame(void)
 
 	if (steps == 0u || !started(!g_driven && !g_test))
 	{
-		g_shown = g_driven && g_drive_shown && g_state > 0;     /* (held: its last picture) */
+		g_shown = g_driven && g_drive_shown && g_states[g_version] > 0;     /* (held: its last picture) */
 		return;
 	}
 	if (!g_test)
-		mod_simpsons_game_controls(g_driven ? &g_drive_controls : NULL);
+		LIB->controls(g_driven ? &g_drive_controls : NULL);
 	for (unsigned step = 0; step < steps; step++)
-		mod_simpsons_game_step();
-	samples = mod_simpsons_game_audio(&count, &g_rate);
+		LIB->step();
+	samples = LIB->audio(&count, &g_rate);
 	for (size_t index = 0; shown && samples && index < count; index++)
 		g_ring[g_written++ & (RING - 1u)] = ((float)samples[2 * index] + (float)samples[2 * index + 1]) / 65536.0f;
 	if ((double)g_written - g_read > KEEP)
 		g_read = (double)g_written - KEEP / 2;
-	g_shown = shown && mod_simpsons_game_pixels(&frames) != NULL && frames > 0u;
+	g_shown = shown && LIB->pixels(&frames) != NULL && frames > 0u;
 	if (getenv("TMNT_STAGE_LOG"))   /* (for tests: where it is, and how loud its sound is, every 600 of its frames) */
 	{
 		static double level;
@@ -153,7 +200,7 @@ void mod_attract_line(uint32_t *colours, int y, int width, int left)
 	uint64_t frames;
 	const uint32_t *pixels;
 
-	if (!g_shown || y < 0 || y >= HEIGHT || !(pixels = mod_simpsons_game_pixels(&frames)))
+	if (!g_shown || y < 0 || y >= HEIGHT || g_states[g_version] <= 0 || !(pixels = LIB->pixels(&frames)))
 		return;
 	for (int x = 0; x < width; x++)
 	{
@@ -190,28 +237,32 @@ float mod_attract_sound_next(uint32_t rate)
 
 /* ---- that game played as itself (console/simpsons.c) ---- */
 
-/* whether it can be played: built with its library, its assets there (not started for it: that is its attract's or
-   its play's) */
-int mod_simpsons_available(void)
+/* whether a set of it can be played: built with its library, its assets there (not started for it: that is its
+   attract's or its play's) */
+int mod_simpsons_available_version(int version)
 {
-#ifdef MOD_SIMPSONS_GAME
-	static int known = -1;
+	static int known[MOD_SIMPSONS_VERSIONS] = { -1, -1 };
 	char path[1100];
 	FILE *probe;
 
-	if (g_state != 0 || !g_folder[0])
-		return g_state > 0;
-	if (known < 0)
+	if (version < 0 || version >= MOD_SIMPSONS_VERSIONS || !k_libraries[version].start)
+		return 0;
+	if (g_states[version] != 0 || !g_folders[version][0])
+		return g_states[version] > 0;
+	if (known[version] < 0)
 	{
-		snprintf(path, sizeof(path), "%s/eeprom.txt", g_folder);
-		known = (probe = fopen(path, "r")) != NULL;
+		snprintf(path, sizeof(path), "%s/eeprom.txt", g_folders[version]);
+		known[version] = (probe = fopen(path, "r")) != NULL;
 		if (probe)
 			fclose(probe);
 	}
-	return known;
-#else
-	return 0;
-#endif
+	return known[version];
+}
+
+/* ... the chosen one */
+int mod_simpsons_available(void)
+{
+	return mod_simpsons_available_version(g_version);
 }
 
 /* it started, for its play (console/simpsons.c): 0 when it cannot be */
@@ -247,28 +298,29 @@ int mod_simpsons_shown(void)
 
 void mod_simpsons_get_status(mod_simpsons_status *status)
 {
-	if (g_state > 0)
-		mod_simpsons_game_status(status);
+	if (g_states[g_version] > 0)
+		LIB->status(status);
 	else
 		memset(status, 0, sizeof(*status));
 }
 
 void mod_simpsons_restart(void)
 {
-	if (g_state > 0)
-		mod_simpsons_game_restart();
+	if (g_states[g_version] > 0)
+		LIB->restart();
 }
 
-/* the EEPROM it powers on with (given before its start, or at its next restart) */
-void mod_simpsons_set_eeprom(const uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE])
+/* the EEPROM a set of it powers on with (given before its start, or at its next restart) */
+void mod_simpsons_set_eeprom(int version, const uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE])
 {
-	mod_simpsons_game_set_eeprom(eeprom);
+	if (version >= 0 && version < MOD_SIMPSONS_VERSIONS && k_libraries[version].set_eeprom)
+		k_libraries[version].set_eeprom(eeprom);
 }
 
 void mod_simpsons_eeprom(uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE])
 {
-	if (g_state > 0)
-		mod_simpsons_game_eeprom(eeprom);
+	if (g_states[g_version] > 0)
+		LIB->eeprom(eeprom);
 	else
 		memset(eeprom, 0xFF, MOD_SIMPSONS_EEPROM_SIZE);
 }
@@ -282,14 +334,20 @@ const int16_t *mod_simpsons_sound(size_t *count, uint32_t *rate)
 		*rate = 0u;
 		return NULL;
 	}
-	return mod_simpsons_game_audio(count, rate);
+	return LIB->audio(count, rate);
 }
 
 /* For tests: one of its own control scripts from its start, a frame of it in each of this game's from now on;
    0 and 'error' when it cannot be */
 int mod_simpsons_test(const char *script, char *error, size_t error_size)
 {
-	if (!mod_simpsons_game_script(script, error, error_size))
+	if (!LIB->script)
+	{
+		snprintf(error, error_size, "the game is built without the other game%s",
+			g_version == MOD_SIMPSONS_JAPAN ? "'s Japanese set" : "");
+		return 0;
+	}
+	if (!LIB->script(script, error, error_size))
 		return 0;
 	g_test = 1;
 	return 1;
@@ -298,8 +356,8 @@ int mod_simpsons_test(const char *script, char *error, size_t error_size)
 /* ... and its last frame's number and hashes (0 when there is none yet) */
 int mod_simpsons_hashes(uint64_t *frame, uint64_t *state, uint64_t *video, uint64_t *samples, uint64_t *sound)
 {
-	if (g_state <= 0)
+	if (g_states[g_version] <= 0)
 		return 0;
-	mod_simpsons_game_hashes(frame, state, video, samples, sound);
+	LIB->hashes(frame, state, video, samples, sound);
 	return 1;
 }

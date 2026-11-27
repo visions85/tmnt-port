@@ -119,11 +119,12 @@ endif()
 # MOD: ... and the other game itself beside this one, for its attract (runtime/src/mod_simpsons_game.c): the whole
 # decompilation (its program, its board, its video and sound, read from its assets) in a library of its own, its
 # names inside it as the sound board's
+set(MOD_SIMPSONS_RUNTIME_FILES machine.c sound.c script.c game_data.c inflate.c video.c ym2151.c k053260.c assets.c png.c
+	music.c sound_cpu.c sound_board.c game_program.c konami_ops.c board_game.c game.c)
 if(EXISTS ${MOD_SIMPSONS_DECOMP}/runtime/src/game.c AND EXISTS ${MOD_SIMPSONS_DECOMP}/src/system AND NOT MSVC)
 	file(GLOB_RECURSE MOD_SIMPSONS_PROGRAM CONFIGURE_DEPENDS ${MOD_SIMPSONS_DECOMP}/src/*.c)
 	list(FILTER MOD_SIMPSONS_PROGRAM EXCLUDE REGEX "/sound/[^/]*\\.c$")
-	set(MOD_SIMPSONS_RUNTIME machine.c sound.c script.c game_data.c inflate.c video.c ym2151.c k053260.c assets.c png.c
-		music.c sound_cpu.c sound_board.c game_program.c konami_ops.c board_game.c game.c)
+	set(MOD_SIMPSONS_RUNTIME ${MOD_SIMPSONS_RUNTIME_FILES})
 	list(TRANSFORM MOD_SIMPSONS_RUNTIME PREPEND ${MOD_SIMPSONS_DECOMP}/runtime/src/)
 	add_library(mod_simpsons_game SHARED runtime/src/mod_simpsons_game.c ${MOD_SIMPSONS_RUNTIME} ${MOD_SIMPSONS_PROGRAM}
 		${MOD_SIMPSONS_SOUND_PROGRAM})
@@ -136,6 +137,35 @@ if(EXISTS ${MOD_SIMPSONS_DECOMP}/runtime/src/game.c AND EXISTS ${MOD_SIMPSONS_DE
 		LIBRARY_OUTPUT_DIRECTORY ${TMNT_BIN_DIR} BUILD_RPATH_USE_ORIGIN ON)
 	target_compile_definitions(tmnt_runtime PRIVATE MOD_SIMPSONS_GAME=1)
 	target_link_libraries(tmnt_runtime PUBLIC mod_simpsons_game)
+endif()
+
+# MOD: ... and its Japanese set beside it, MAME's simpsons2pj (2 Players Japan): its own decompilation, cheviman's carried
+# over to that set's programs (this repository's games/simpsonsj-decomp, or a clone of it given as MOD_SIMPSONSJ_DECOMP),
+# built as it is with SIMPSONS_JAPAN as its own build does (-DSIMPSONS_SET=simpsons2pj), in a library of its own as
+# the World set's: the same runtime/src/mod_simpsons_game.c, whose names this game sees are mod_simpsonsj_game_*
+# there. The two never run at once: the console runs the one OPTIONS > MOD > SIMPSONS VERSION chooses
+if(EXISTS ${CMAKE_SOURCE_DIR}/games/simpsonsj-decomp/src/system)
+	set(MOD_SIMPSONSJ_DECOMP_FOUND ${CMAKE_SOURCE_DIR}/games/simpsonsj-decomp)
+else()
+	set(MOD_SIMPSONSJ_DECOMP_FOUND "")
+endif()
+set(MOD_SIMPSONSJ_DECOMP ${MOD_SIMPSONSJ_DECOMP_FOUND} CACHE PATH "The Simpsons (2 Players Japan) decompilation, for that set of the game itself")
+if(MOD_SIMPSONSJ_DECOMP AND EXISTS ${MOD_SIMPSONSJ_DECOMP}/runtime/src/game.c AND EXISTS ${MOD_SIMPSONSJ_DECOMP}/src/system
+	AND NOT MSVC)
+	file(GLOB_RECURSE MOD_SIMPSONSJ_PROGRAM CONFIGURE_DEPENDS ${MOD_SIMPSONSJ_DECOMP}/src/*.c)
+	set(MOD_SIMPSONSJ_RUNTIME ${MOD_SIMPSONS_RUNTIME_FILES})
+	list(TRANSFORM MOD_SIMPSONSJ_RUNTIME PREPEND ${MOD_SIMPSONSJ_DECOMP}/runtime/src/)
+	add_library(mod_simpsonsj_game SHARED runtime/src/mod_simpsons_game.c ${MOD_SIMPSONSJ_RUNTIME} ${MOD_SIMPSONSJ_PROGRAM})
+	target_include_directories(mod_simpsonsj_game PRIVATE ${MOD_SIMPSONSJ_DECOMP}/runtime/include
+		${MOD_SIMPSONSJ_DECOMP}/runtime/src ${MOD_SIMPSONSJ_DECOMP}/src ${MOD_SIMPSONSJ_DECOMP}/src/sound)
+	target_compile_definitions(mod_simpsonsj_game PRIVATE SIMPSONS_JAPAN)
+	target_compile_options(mod_simpsonsj_game PRIVATE -fno-strict-aliasing -w)
+	find_package(Threads REQUIRED)
+	target_link_libraries(mod_simpsonsj_game PRIVATE Threads::Threads)
+	set_target_properties(mod_simpsonsj_game PROPERTIES C_VISIBILITY_PRESET hidden
+		LIBRARY_OUTPUT_DIRECTORY ${TMNT_BIN_DIR} BUILD_RPATH_USE_ORIGIN ON)
+	target_compile_definitions(tmnt_runtime PRIVATE MOD_SIMPSONSJ_GAME=1)
+	target_link_libraries(tmnt_runtime PUBLIC mod_simpsonsj_game)
 endif()
 
 # The reader of the player's ROM set: for the tools that run the original code, and for the game's first run,

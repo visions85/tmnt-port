@@ -21,6 +21,11 @@
  *    - SIMPSONS SETTINGS (OPTIONS > MOD): its own test mode, as its cabinet's switch opens it, the player who opened it
  *      at its first seat; leaving it (its own EXIT, which powers it on again) back to OPTIONS > MOD. Its settings are
  *      its EEPROM's, which the port keeps (simpsons.eeprom beside tmnt.ini).
+ *    The Japanese set (OPTIONS > MOD > SIMPSONS VERSION: JAPAN, MAME's simpsons2pj, its own decompilation and library)
+ *    has a cabinet of two seats, each player picking a character on its own PLAYER SELECT: ARCADE brings the player who
+ *    chose it in at its first seat (its coin, its START), with no choice of the console's before it, and their
+ *    controls go to it from their START on, its choice its own (a seat is in from then: choosing, or playing). Another
+ *    player's START brings them in on the second seat. Each set keeps its own EEPROM (simpsons2pj.eeprom).
  *    The pause's QUIT GAME ends it where it is (its next session powers it on again), RESTART powers it on again with
  *    the same players. Its picture is shown whole, its 320 columns; its sound as it makes it, in stereo where the port
  *    plays it so (ports/sdl/main.c).
@@ -44,6 +49,8 @@
 #define START_FRAMES    4       /* START's press */
 #define WAIT_FRAMES     90      /* the longest wait for a credit, or for the seat to play */
 #define TRIES           3
+#define TRIES_JAPAN     12      /* (the Japanese set's: its START is not taken while a stage's title or its story shows;
+	                           its credit stays, START again) */
 #define SEAT_APART      10      /* the frames between two seats' coming in */
 #define SERVICE_FRAMES  10      /* its test mode's switch held */
 #define OVER_FRAMES     8       /* its attract again for this long after a game: the game is over */
@@ -75,8 +82,20 @@ static struct
 	uint8_t starts_last;
 } g_s;
 
-static bool g_eeprom_known;    /* (its EEPROM as last kept: g_eeprom_kept) */
-static uint8_t g_eeprom_kept[MOD_SIMPSONS_EEPROM_SIZE];
+static bool g_eeprom_known[MOD_SIMPSONS_VERSIONS];    /* (each set's EEPROM as last kept: g_eeprom_kept) */
+static uint8_t g_eeprom_kept[MOD_SIMPSONS_VERSIONS][MOD_SIMPSONS_EEPROM_SIZE];
+
+/* its cabinet's seats: the World set's four, the Japanese set's two */
+static int seats(void)
+{
+	return mod_simpsons_version() == MOD_SIMPSONS_JAPAN ? 2 : MOD_SIMPSONS_SEATS;
+}
+
+/* whether a seat is in its game: playing, or (the Japanese set's) choosing its character */
+static bool seat_in(const mod_simpsons_status *status, int seat)
+{
+	return ((status->players_playing | status->choosing) & (1u << seat)) != 0u;
+}
 
 bool simpsons_available(void)
 {
@@ -128,10 +147,11 @@ void simpsons_open(int kind, const int seat_of_player[CONSOLE_PLAYERS], int open
 	if (kind == SIMPSONS_SESSION_SETTINGS)
 		g_s.seat_of[opener >= 0 && opener < CONSOLE_PLAYERS ? opener : 0] = 0;
 	mod_simpsons_open();    /* (its start, the first time: its power-on) */
-	if (!g_eeprom_known && simpsons_available())
+	if (!g_eeprom_known[mod_simpsons_version()] && simpsons_available())
 	{
-		mod_simpsons_eeprom(g_eeprom_kept);    /* (its EEPROM as it powers on: what a change is a change from) */
-		g_eeprom_known = true;
+		mod_simpsons_eeprom(g_eeprom_kept[mod_simpsons_version()]);    /* (its EEPROM as it powers on: what a change
+		                                                                   is a change from) */
+		g_eeprom_known[mod_simpsons_version()] = true;
 	}
 	mod_simpsons_get_status(&status);
 	if (status.frame == 0u || status.game_mode != MODE_ATTRACT || !status.in_attract)
@@ -175,7 +195,7 @@ static uint8_t its_controls(uint8_t pressed)
 static void join_frame(int seat, const mod_simpsons_status *status, mod_simpsons_controls *controls)
 {
 	join_state *join = &g_s.join[seat];
-	const bool plays = (status->players_playing & (1u << seat)) != 0u;
+	const bool plays = seat_in(status, seat);
 
 	if (join->step == JOIN_IDLE || join->step == JOIN_PLAYS)
 		return;
@@ -188,6 +208,12 @@ static void join_frame(int seat, const mod_simpsons_status *status, mod_simpsons
 	switch (join->step)
 	{
 		case JOIN_COIN:
+			if (seats() == 2 && status->credits > 0u)
+			{
+				join->step = JOIN_START;    /* (the Japanese set's one count of credits: one waits, no coin more) */
+				join->frames = 0;
+				break;
+			}
 			controls->coins |= (uint8_t)(1u << seat);
 			if (join->frames >= COIN_FRAMES)
 			{
@@ -209,7 +235,7 @@ static void join_frame(int seat, const mod_simpsons_status *status, mod_simpsons
 				join->step = JOIN_PLAYS;
 			else if (join->frames >= START_FRAMES + WAIT_FRAMES)
 			{
-				if (join->tries < TRIES)
+				if (join->tries < (seats() == 2 ? TRIES_JAPAN : TRIES))
 					begin_join(seat, 0);
 				else
 					join->step = JOIN_IDLE;    /* (it would not: given up) */
@@ -228,15 +254,14 @@ static void start_pressed(int player, const mod_simpsons_status *status)
 
 	if (seat < 0)
 	{
-		for (int free_seat = 0; free_seat < MOD_SIMPSONS_SEATS && seat < 0; free_seat++)
+		for (int free_seat = 0; free_seat < seats() && seat < 0; free_seat++)
 			if (seat_owner(free_seat) < 0)
 				seat = free_seat;
 		if (seat < 0)
-			return;    /* (all four taken) */
+			return;    /* (all of them taken) */
 		g_s.seat_of[player] = seat;
 	}
-	if ((status->players_playing & (1u << seat)) == 0u
-		&& (g_s.join[seat].step == JOIN_IDLE || g_s.join[seat].step == JOIN_PLAYS))
+	if (!seat_in(status, seat) && (g_s.join[seat].step == JOIN_IDLE || g_s.join[seat].step == JOIN_PLAYS))
 	{
 		g_s.join[seat].tries = 0;
 		begin_join(seat, 0);
@@ -275,7 +300,7 @@ void simpsons_controls(const uint8_t pressed[CONSOLE_PLAYERS], uint8_t starts)
 					int order = 0;
 
 					g_s.step = STEP_PLAY;
-					for (int seat = 0; seat < MOD_SIMPSONS_SEATS; seat++)
+					for (int seat = 0; seat < seats(); seat++)
 						if (seat_owner(seat) >= 0)
 							begin_join(seat, SEAT_APART * order++);
 				}
@@ -291,11 +316,10 @@ void simpsons_controls(const uint8_t pressed[CONSOLE_PLAYERS], uint8_t starts)
 				if (seat >= 0 && g_s.join[seat].step == JOIN_PLAYS)
 					controls.players[seat] |= its_controls(pressed[player]);
 			}
-			for (int seat = 0; seat < MOD_SIMPSONS_SEATS; seat++)
+			for (int seat = 0; seat < seats(); seat++)
 			{
 				join_frame(seat, &status, &controls);
-				if (g_s.join[seat].step == JOIN_PLAYS && (status.players_playing & (1u << seat)) == 0u
-					&& status.game_mode == MODE_GAME)
+				if (g_s.join[seat].step == JOIN_PLAYS && !seat_in(&status, seat) && status.game_mode == MODE_GAME)
 					g_s.join[seat].step = JOIN_IDLE;    /* (its character out: a START brings it back) */
 			}
 			if (status.game_mode == MODE_GAME)
@@ -304,7 +328,7 @@ void simpsons_controls(const uint8_t pressed[CONSOLE_PLAYERS], uint8_t starts)
 			{
 				bool joining = false;
 
-				for (int seat = 0; seat < MOD_SIMPSONS_SEATS; seat++)
+				for (int seat = 0; seat < seats(); seat++)
 					joining |= g_s.join[seat].step != JOIN_IDLE && g_s.join[seat].step != JOIN_PLAYS;
 				if (g_s.over >= OVER_FRAMES || (!g_s.seen_game && !joining && g_s.frames > SEAT_APART * 4))
 				{
@@ -375,7 +399,7 @@ bool simpsons_start_pauses(int player)
 	if (!g_s.on || g_s.step != STEP_PLAY || seat < 0)
 		return false;
 	mod_simpsons_get_status(&status);
-	return (status.players_playing & (1u << seat)) != 0u;
+	return seat_in(&status, seat);
 }
 
 /* the pause's QUIT GAME: left where it is (its next session powers it on again) */
@@ -414,36 +438,56 @@ void simpsons_describe(char *text, size_t size)
 		(unsigned long long)status.frame, status.game_mode, status.in_attract, status.players_playing, status.credits,
 		seat_owner(0), seat_owner(1), seat_owner(2), seat_owner(3), g_s.join[0].step, g_s.join[1].step, g_s.join[2].step,
 		g_s.join[3].step);
+	if (status.seats == 2u)    /* (the Japanese set's: its seats choosing, and the characters in the game) */
+	{
+		const size_t length = strlen(text);
+
+		snprintf(text + length, size - length, ", japanese set, choosing %02X, characters %02X", status.choosing,
+			status.characters);
+	}
 }
 
 /* ---- its EEPROM, which the port keeps ---- */
 
-/* the EEPROM kept (the port's file), for its power-on */
-void console_simpsons_set_eeprom(const uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE])
+/* a set's EEPROM kept (the port's file: simpsons.eeprom, simpsons2pj.eeprom), for its power-on */
+void console_simpsons_set_eeprom(int which_set, const uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE])
 {
-	mod_simpsons_set_eeprom(eeprom);
-	memcpy(g_eeprom_kept, eeprom, sizeof(g_eeprom_kept));
-	g_eeprom_known = true;
+	if (which_set < 0 || which_set >= MOD_SIMPSONS_VERSIONS)
+		return;
+	mod_simpsons_set_eeprom(which_set, eeprom);
+	memcpy(g_eeprom_kept[which_set], eeprom, sizeof(g_eeprom_kept[which_set]));
+	g_eeprom_known[which_set] = true;
 }
 
-/* its EEPROM when it is not the one kept (its test mode wrote it): to keep; false while it is the same, or it has
-   not started */
-bool console_simpsons_eeprom_changed(uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE])
+/* a set's EEPROM when it is not the one kept (its test mode wrote it): to keep; false while it is the same, or that
+   set is not the one running, or it has not started */
+bool console_simpsons_eeprom_changed(int which_set, uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE])
 {
 	mod_simpsons_status status;
 
+	if (which_set != mod_simpsons_version())
+		return false;
 	mod_simpsons_get_status(&status);
 	if (status.frame == 0u)
 		return false;
 	mod_simpsons_eeprom(eeprom);
-	if (!g_eeprom_known)
+	if (!g_eeprom_known[which_set])
 	{
-		memcpy(g_eeprom_kept, eeprom, sizeof(g_eeprom_kept));    /* (the factory's, as it started: nothing to keep) */
-		g_eeprom_known = true;
+		memcpy(g_eeprom_kept[which_set], eeprom, sizeof(g_eeprom_kept[which_set]));    /* (the factory's, as it started:
+		                                                                               nothing to keep) */
+		g_eeprom_known[which_set] = true;
 		return false;
 	}
-	if (memcmp(eeprom, g_eeprom_kept, sizeof(g_eeprom_kept)) == 0)
+	if (memcmp(eeprom, g_eeprom_kept[which_set], sizeof(g_eeprom_kept[which_set])) == 0)
 		return false;
-	memcpy(g_eeprom_kept, eeprom, sizeof(g_eeprom_kept));
+	memcpy(g_eeprom_kept[which_set], eeprom, sizeof(g_eeprom_kept[which_set]));
 	return true;
+}
+
+/* MOD: OPTIONS > MOD > SIMPSONS VERSION's set, when it can be played (its library and its assets), else the World
+   set's: the one the console runs (console.c) */
+int simpsons_version_of(int setting)
+{
+	return setting == MOD_SIMPSONS_JAPAN && mod_simpsons_available_version(MOD_SIMPSONS_JAPAN) ? MOD_SIMPSONS_JAPAN
+		: MOD_SIMPSONS_WORLD;
 }

@@ -689,7 +689,9 @@ void run_attract(void)
 			console_attract_open(true);
 	}
 	/* MOD: the other game's attract in the turtle game's place on the attract's page, with that game chosen
-	   (runtime/src/mod_attract.c) */
+	   (runtime/src/mod_attract.c), of the set OPTIONS > MOD > SIMPSONS VERSION chooses (never changed while it is
+	   played) */
+	mod_simpsons_choose(simpsons_version_of(console_settings.simpsons_version));
 	mod_attract_want(console.page == PAGE_ATTRACT && console_settings.mod_game == 1 && mod_stage_choices() > 1u);
 	if (console.page == PAGE_ATTRACT)
 	{

@@ -212,14 +212,17 @@ float mod_attract_gain(void);
 float mod_attract_sound_next(uint32_t rate);
 /* ... and that game played as itself (runtime/src/mod_attract.c, through its library: console/simpsons.c) */
 #include "game/mod_simpsons_api.h"
-int mod_simpsons_available(void);
+void mod_simpsons_choose(int version);     /* (its set run from now on: MOD_SIMPSONS_WORLD, MOD_SIMPSONS_JAPAN) */
+int mod_simpsons_version(void);
+int mod_simpsons_available_version(int version);
+int mod_simpsons_available(void);          /* (the chosen set's) */
 int mod_simpsons_open(void);
 void mod_simpsons_drive(const mod_simpsons_controls *controls, unsigned frames, int shown);
 void mod_simpsons_undrive(void);
 int mod_simpsons_shown(void);
 void mod_simpsons_get_status(mod_simpsons_status *status);
 void mod_simpsons_restart(void);
-void mod_simpsons_set_eeprom(const uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE]);
+void mod_simpsons_set_eeprom(int version, const uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE]);
 void mod_simpsons_eeprom(uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE]);
 const int16_t *mod_simpsons_sound(size_t *count, uint32_t *rate);
 int mod_simpsons_test(const char *script, char *error, size_t error_size);

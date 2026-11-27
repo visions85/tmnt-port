@@ -63,12 +63,13 @@ void console_controls(const uint8_t pressed[CONSOLE_PLAYERS], uint8_t starts);
    on a turtle on the choice picks its NES look */
 void console_starts_held(uint8_t held);
 /* MOD: The Simpsons played as itself (console/simpsons.c): whether its picture shows (whole, its 320 columns), its
-   sound (stereo, NULL when it does not show), and its EEPROM, which the port keeps (given before its start; read
-   back when its test mode changed it) */
+   sound (stereo, NULL when it does not show), and each set's EEPROM (version: 0 the World set's, simpsons.eeprom;
+   1 the Japanese set's, simpsons2pj.eeprom), which the port keeps (given before its start; read back when its test
+   mode changed it) */
 bool console_simpsons_shown(void);
 const int16_t *console_simpsons_sound(size_t *count, uint32_t *rate);
-void console_simpsons_set_eeprom(const uint8_t eeprom[128]);
-bool console_simpsons_eeprom_changed(uint8_t eeprom[128]);
+void console_simpsons_set_eeprom(int version, const uint8_t eeprom[128]);
+bool console_simpsons_eeprom_changed(int version, uint8_t eeprom[128]);
 
 /* The picture the console draws over: the frame the video drew, with WIDE's columns more at its sides ('left' and
    'right': tmnt_video_wide_frame's, 0 without WIDE), its rows 'stride' pixels apart, the board's column 0 of each at
@@ -233,6 +234,8 @@ typedef struct
 	                          them (ORIGINAL: in the other game's own) */
 	bool minimal_hud;      /* MOD: OPTIONS > MOD > HUD MINIMAL: eight players' boxes the compact row in WIDE too (FULL:
 	                          the compact row in 4:3 alone; in WIDE one row across the window, with their icons) */
+	int simpsons_version;  /* MOD: OPTIONS > MOD > SIMPSONS VERSION: 0 WORLD (MAME's simpsons), 1 JAPAN (simpsons2pj,
+	                          2 Players Japan, when its library and its assets are there): The Simpsons itself */
 	bool cheat_lives;      /* MOD: OPTIONS > CHEATS: LIVES INFINITE (every game: each player's lives kept up), */
 	bool cheat_health;     /* HEALTH INFINITE (its health kept full), */
 	bool cheat_one_hit;    /* ONE-HIT KILLS (a player's blow takes all an enemy's life: runtime/src/mod_cheats.c) */
