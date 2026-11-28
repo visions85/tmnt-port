@@ -2962,6 +2962,7 @@ unsigned mod_cpu_cool_left(unsigned seat);
 void mod_cpu_inputs(void);
 void mod_cpu_set_return(bool (*may_return)(unsigned seat));
 uint32_t mod_pickup_weapon_lying(uint32_t turtle, bool *in_reach);
+bool mod_pickup_food_reached(uint32_t turtle);
 int mod_team_partner(unsigned seat, bool *leads);
 unsigned mod_team_still(unsigned seat);
 /* MOD: objects/mod_pickups.c */
@@ -3204,6 +3205,10 @@ void set_text_colour(uint16_t colour_number);
 void set_spare_text_colour(uint16_t colour_number);
 uint32_t add_point(uint32_t kept_bits, uint16_t players);
 void add_point_to_score(uint32_t score_end);
+void mod_add_points(unsigned seat, unsigned points);
+void mod_goon_japanese_points(uint32_t enemy, unsigned seat);
+uint32_t mod_drop_thing(uint32_t at, unsigned what);
+void mod_japanese_things_frame(void);
 void draw_scores(uint8_t players);
 void draw_score_player_1(void);
 void draw_score_player_2(void);

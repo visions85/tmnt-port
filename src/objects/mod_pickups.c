@@ -29,6 +29,11 @@
  */
 #include "game.h"
 
+/* OPTIONS > MOD > JAPANESE FEATURES' switch on for the stage (runtime/src/mod_japanese.c): the Japanese set's way */
+#define JAPANESE(feature) mod_japanese(MOD_SIMPSONS_JAPANESE_##feature)
+/* (a swing's blow there to a bare-handed one's: twice, or three times with the Japanese set's harder weapons) */
+#define SWING_TIMES (JAPANESE(WEAPON_DAMAGE) ? 3u : 2u)
+
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -428,6 +433,25 @@ static void taken(uint32_t object, pickup *p, unsigned player)
 	OBJECT(object)->routine = TAKEN;
 }
 
+/* MOD: a thing thrown up out of what was broken at 'at' (the Japanese set's item boxes: JAPANESE ITEM BOXES), from its
+   height: up at 600, down to its floor, then lying, as that set's dropped pickup; 0 when there was no free object */
+uint32_t mod_drop_thing(uint32_t at, unsigned what)
+{
+	uint32_t object;
+
+	if (mod_pickups_block() == 0u || (object = start(at, what, FALLING)) == 0u)
+		return 0u;
+	if (OBJECT(at)->height > OBJECT(object)->height)
+		OBJECT(object)->height = OBJECT(at)->height;
+	OBJECT(object)->x_speed = 0;
+	OBJECT(object)->height_speed = 0x600;
+	pickup_of(object)->bounces = 1u;
+	if (logging())
+		fprintf(stderr, "pickup %u frame %llu: thing %02x thrown up out of object %u\n", (unsigned)((object - OBJECT_ADDRESS(0)) / 0x50u),
+			(unsigned long long)tmnt_board.frame, what, (unsigned)((at - OBJECT_ADDRESS(0)) / 0x50u));
+	return object;
+}
+
 /* MOD: a thing lying where 'at' is, as one of the other game's stages has it in its list (Moe's Tavern's food and
    slingshot: a food's number, or a weapon's, 64 to 66), 'up' above its floor; 0 when there was no free object */
 uint32_t mod_lay_thing(uint32_t at, unsigned what, unsigned up)
@@ -466,21 +490,29 @@ static bool reaches(uint32_t object, uint32_t turtle)
 	return abs(across) < 16 && abs(in_depth) < 8 && OBJECT(turtle)->height_whole <= OBJECT(object)->height_whole + 16u;
 }
 
-/* a player that touches it takes it: food at once; a weapon when it is an extra character with nothing in hand that
-   presses attack */
+/* a player that touches it takes it: food at once (with the Japanese set's FOOD BY BUTTON, as attack is pressed, its
+   own or its team partner's); a weapon when it is an extra character with nothing in hand that presses attack */
 static bool touched(uint32_t object, pickup *p)
 {
 	for (unsigned player = 0; player < SEATS; player++)
 	{
 		const uint32_t turtle = SEAT_OBJECT(player);
+		const uint8_t pressed = player_inputs(player) & (uint8_t)~player_inputs_last_frame(player);
 
 		if (!in_play(player) || OBJECT(turtle)->routine == 4u || !reaches(object, turtle))
 			continue;
 		if (p->what & WEAPON)
 		{
-			const uint8_t pressed = player_inputs(player) & (uint8_t)~player_inputs_last_frame(player);
-
 			if (mod_player_character[player] < 4u || mod_weapon(player) != 0u || (pressed & 0x20u) == 0u)
+				continue;
+		}
+		else if (JAPANESE(FOOD_BY_BUTTON))
+		{
+			const int partner = mod_team_partner(player, NULL);
+			const uint8_t partner_pressed = partner >= 0 ? (uint8_t)(player_inputs((unsigned)partner)
+				& (uint8_t)~player_inputs_last_frame((unsigned)partner)) : 0u;
+
+			if (((pressed | partner_pressed) & 0x20u) == 0u)
 				continue;
 		}
 		taken(object, p, player);
@@ -551,7 +583,7 @@ void mod_attack_started(uint32_t turtle)
 		else if (weapon == 6u)
 		{
 			if (mod_springfield())
-				OBJECT(turtle)->damage = (uint16_t)(2u * OBJECT(turtle)->damage);
+				OBJECT(turtle)->damage = (uint16_t)(SWING_TIMES * OBJECT(turtle)->damage);
 			if (!mod_sound_command(MOD_SOUND_MOP))
 				mod_sound_play(MOD_EFFECT_MOP);
 		}
@@ -573,12 +605,14 @@ void mod_attack_started(uint32_t turtle)
 		   takes what a turtle's does, which swings none; the mop's swing has its own sound as it starts, the
 		   hammer's at its hit frame) */
 		if (mod_springfield())
-			OBJECT(turtle)->damage = (uint16_t)(2u * OBJECT(turtle)->damage);
+			OBJECT(turtle)->damage = (uint16_t)(SWING_TIMES * OBJECT(turtle)->damage);
 		if (weapon == 6u)
 		{
 			if (!mod_sound_command(MOD_SOUND_MOP))  /* (that game's own sound board, or without it the sample) */
 				mod_sound_play(MOD_EFFECT_MOP);
 		}
+		else if (JAPANESE(WEAPONS_IN_AIR))
+			mod_sound_command(MOD_SOUND_HAMMER);    /* (the Japanese set's hammer sounds as its swing starts) */
 		else
 			g_strike_in[player] = (uint8_t)(1u + DATA32(set_of(player, weapon) + 4u));
 	}
@@ -695,7 +729,8 @@ static void shoot(unsigned player, unsigned weapon)
 	OBJECT(pellet)->height = (uint16_t)(OBJECT(turtle)->height + ((mod_player_character[player] < 4u
 		? (mod_turtle_weapon_pictures(8u) ? 44u : 32u)
 		: DATA32(mod_pickups_block() + MOD_PICKUPS_HEIGHTS + 4u * (mod_player_character[player] & 3u))) << 8));
-	OBJECT(pellet)->x_speed = (int16_t)((left ? -1 : 1) * (weapon ? 0x300 : 0xA00));
+	/* (a weapon let fly at 0300, twice that in the Japanese set: WEAPON DAMAGE; a shot at 0A00) */
+	OBJECT(pellet)->x_speed = (int16_t)((left ? -1 : 1) * (weapon ? (JAPANESE(WEAPON_DAMAGE) ? 0x600 : 0x300) : 0xA00));
 	OBJECT(pellet)->flags = (uint8_t)(0x80u | (left ? 0x40u : 0u));
 	pickup_of(pellet)->shooter = (uint8_t)player;
 	pickup_of(pellet)->timer = weapon ? 160u : 64u;
@@ -712,7 +747,8 @@ static bool pellet_hits(uint32_t object, pickup *p)
 {
 	const uint32_t turtle = SEAT_OBJECT(p->shooter & 7u);
 	const unsigned attack = turtle_attack_firsts[mod_turtle_of(p->shooter & 7u) & 3u];
-	const unsigned damage = turtle_attack_damages[attack] * (p->what & WEAPON ? 2u : 1u);   /* (a thrown weapon's is a swing's) */
+	/* (a thrown weapon's is a swing's; a shot's a bare-handed blow's, three times it in the Japanese set: 0C11) */
+	const unsigned damage = turtle_attack_damages[attack] * (p->what & WEAPON ? 2u : JAPANESE(WEAPON_DAMAGE) ? 3u : 1u);
 
 	for (uint32_t enemy = OBJECT_ADDRESS(4); enemy < OBJECT_ADDRESS(40); enemy += 0x50u)
 	{
@@ -745,6 +781,7 @@ static bool pellet_hits(uint32_t object, pickup *p)
 				queue_job((uint16_t)(0x400u | TABLE8(attack_hit_jobs, 3u - (p->shooter & 3u))));
 			else
 				add_point_to_score(SEAT_RECORD(p->shooter & 7u) + 6u);
+			mod_goon_japanese_points(enemy, p->shooter & 7u);     /* (JAPANESE SCORES' own) */
 			health = 0u;
 		}
 		OBJECT(enemy)->health_bars = (uint8_t)(health >> 8);
@@ -887,7 +924,8 @@ uint32_t mod_pickup_run(uint32_t object)
 
 				OBJECT(object)->x_speed = 0;
 				OBJECT(object)->height_speed = 0;
-				p->timer = jumps_out ? 0x40u : 0u;      /* (the food that jumps out lies 64 frames; the rest stays) */
+				/* (the food that jumps out lies 64 frames, the Japanese set's 128; the rest stays) */
+				p->timer = jumps_out ? (JAPANESE(OBSTACLES) ? 0x80u : 0x40u) : 0u;
 				OBJECT(object)->routine = LYING;
 			}
 			else
@@ -986,6 +1024,16 @@ uint32_t mod_pickup_food_lying(uint32_t turtle)
 
 /* MOD: for a CPU player: the weapon lying on the screen nearest it that its character takes (0: none), and whether it
    is near enough to take it with a press of attack */
+/* Whether a food lies in a player's reach (for the CPU players: with FOOD BY BUTTON they press for it) */
+bool mod_pickup_food_reached(uint32_t turtle)
+{
+	for (uint32_t object = OBJECT_ADDRESS(4); object < OBJECT_ADDRESS(40); object += 0x50u)
+		if (OBJECT(object)->flags != 0u && (OBJECT(object)->kind & 0x7Fu) == PICKUP_KIND && OBJECT(object)->routine == LYING
+			&& (pickup_of(object)->what & (WEAPON | PELLET)) == 0u && reaches(object, turtle))
+			return true;
+	return false;
+}
+
 uint32_t mod_pickup_weapon_lying(uint32_t turtle, bool *in_reach)
 {
 	const unsigned player = OBJECT(turtle)->kind & 7u;

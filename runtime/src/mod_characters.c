@@ -541,8 +541,8 @@ uint32_t mod_blow(uint32_t player, uint32_t move)
 	player &= 7u;
 	if (!mod_own_moves(player) || !blows)
 		return 0u;
-	if (g_weapon[player] == 6u || g_weapon[player] == 7u)
-		return 0x0813u;
+	if (g_weapon[player] == 6u || g_weapon[player] == 7u)      /* (a swing; harder in the Japanese set: WEAPON DAMAGE) */
+		return mod_japanese(MOD_SIMPSONS_JAPANESE_WEAPON_DAMAGE) ? 0x0C13u : 0x0813u;
 	if (move == 8u)
 		return 0x0C13u;
 	if (move < 5u && g_flurried[player])

@@ -602,6 +602,8 @@ static void cheats_frame(void)
 	const bool on = !console_lan_playing() && game_state == GAME_STATE_GAME;
 
 	mod_set_cheats(on && console_settings.cheat_one_hit ? MOD_CHEAT_ONE_HIT : 0u);
+	/* (and OPTIONS > MOD > JAPANESE FEATURES on the other game's stages: CROSSOVER's, taken at each stage's start) */
+	mod_set_japanese(on ? console_settings.simpsons_japanese : 0u);
 	if (!on)
 		return;
 	for (int slot = 0; slot < CONSOLE_PLAYERS; slot++)

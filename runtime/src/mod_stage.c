@@ -566,7 +566,10 @@ void mod_stage_camera(int on, int x, int y)
 	for (unsigned other = 0; other < ALL_FILES; other++)
 		if (other != which)
 			g_views[other].on = 0;
-	view->shake = g_shake ? ((g_shake & 2u) ? 3 : -3) : 0;
+	/* (by 3, or with the Japanese set's bosses by its table's 2: runtime/src/mod_japanese.c) */
+	const int shake = mod_japanese(MOD_SIMPSONS_JAPANESE_BOSSES) ? (int)mod_japanese_byte("screen_shake_steps", 0u, 3u) : 3;
+
+	view->shake = g_shake ? ((g_shake & 2u) ? shake : -shake) : 0;
 	if (g_shake)
 		g_shake--;
 	if (getenv("TMNT_STAGE_LOG"))

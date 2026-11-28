@@ -432,6 +432,7 @@ void check_attacks(void)
 												}
 												else
 													add_point_to_score(SEAT_RECORD(7u - count) + 6u);
+												mod_goon_japanese_points(object_2, 7u - count);    /* MOD: (JAPANESE SCORES' own) */
 												health_bars = 0u;
 											}
 										}

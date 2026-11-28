@@ -33,7 +33,8 @@
 #include <string.h>
 
 #define TEAM_FRAMES     480u
-#define STILL_FRAMES    32u
+/* (a still player is offered a team-up after 32 frames, the Japanese set's 24: JAPANESE PLAYER MOVES) */
+#define STILL_FRAMES    (mod_japanese(MOD_SIMPSONS_JAPANESE_PLAYER_MOVES) ? 0x18u : 0x20u)
 #define JUMP_UP         0x780
 #define LEDGE_HOP       0x600
 #define THROWN_UP       0x38            /* (the thrown kid's height over Marge's) */
@@ -585,8 +586,11 @@ bool mod_team_turtle(uint32_t object, uint32_t inputs, uint32_t presses)
 					g_team[seat].steerer = (int8_t)((held(seat) | pressed(seat)) & (INPUT_STICK | INPUT_ATTACK) ? seat
 						: (held(other) | pressed(other)) & (INPUT_STICK | INPUT_ATTACK) ? other : -1);
 				stick = g_team[seat].steerer < 0 ? either_held : held((unsigned)g_team[seat].steerer);
-				/* (their blows: every 16 frames what they touch, and on an attack) */
-				strike(seat, (frame_count & 0x0Fu) == 0u ? BLOW_TOUCH : (either_pressed & INPUT_ATTACK) ? BLOW_PRESS : 0u);
+				/* (their blows: every 16 frames what they touch, and on an attack; in the Japanese set a team that
+				   does not move touches nothing) */
+				strike(seat, (frame_count & 0x0Fu) == 0u
+					&& (!mod_japanese(MOD_SIMPSONS_JAPANESE_PLAYER_MOVES) || (stick & INPUT_STICK) != 0u) ? BLOW_TOUCH
+					: (either_pressed & INPUT_ATTACK) ? BLOW_PRESS : 0u);
 				if (g_team[seat].move == 1u && (either_pressed & INPUT_ATTACK) && ++g_team[seat].presses % 3u == 0u)
 					mod_sound_command((pressed(seat) & INPUT_ATTACK) ? 0x3F2Au : 0x3F2Bu);
 			}
@@ -631,7 +635,9 @@ bool mod_team_turtle(uint32_t object, uint32_t inputs, uint32_t presses)
 		{
 			const int bounce = OBJECT(object)->height_speed >> 1;
 
-			if (move == 0u && OBJECT(object)->height_speed < -0x800)        /* (Marge and Homer bounce) */
+			/* (Marge and Homer bounce: from a fall at 0800, the Japanese set's from one at 0600) */
+			if (move == 0u && OBJECT(object)->height_speed
+				< (mod_japanese(MOD_SIMPSONS_JAPANESE_PLAYER_MOVES) ? -0x600 : -0x800))
 			{
 				OBJECT(object)->height = (uint16_t)(OBJECT(object)->floor_height << 8);
 				OBJECT(object)->height_speed = (int16_t)-bounce;

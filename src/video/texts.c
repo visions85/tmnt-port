@@ -134,6 +134,18 @@ uint32_t add_point(uint32_t kept_bits, uint16_t players)
 	return scored_players;
 }
 
+/* MOD: points to a seat's score at once (0 to 7: players 5 to 8's records in the second bank), the top score kept:
+   the Japanese set's own points for what a player beats and its bonus games' (JAPANESE SCORES, BONUS GAMES) */
+void mod_add_points(unsigned seat, unsigned points)
+{
+	if (game_on == 0u || points == 0u)
+		return;
+	for (unsigned point = 0; point < points; point++)
+		add_point_to_score(SEAT_RECORD(seat & 7u) + 6u);
+	if ((seat & 7u) < 4u)
+		draw_scores((uint8_t)(1u << (seat & 3u)));
+}
+
 /* a point to a player's score and the top score kept */
 void add_point_to_score(uint32_t score_end)
 {

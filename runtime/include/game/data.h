@@ -18,6 +18,7 @@
 #define GAME_DATA_H
 
 #include <stdbool.h>
+#include <stddef.h>
 #include <stdint.h>
 
 #ifdef __cplusplus
@@ -72,6 +73,19 @@ int mod_nes_available(void);
 enum { MOD_CHEAT_LIVES = 1, MOD_CHEAT_HEALTH = 2, MOD_CHEAT_ONE_HIT = 4 };
 void mod_set_cheats(unsigned cheats);
 unsigned mod_cheats(void);
+/* MOD: OPTIONS > MOD > JAPANESE FEATURES on the other game's stages played by this one (runtime/src/mod_japanese.c):
+   MOD_SIMPSONS_JAPANESE_* bits, set by the console, taken at each stage's start; the Japanese program's pieces the
+   converter put in simpsons/japanese.bin */
+void mod_japanese_load(const char *folder);
+int mod_japanese_available(void);
+void mod_set_japanese(uint32_t features);
+void mod_japanese_latch(void);
+int mod_japanese(uint32_t feature);
+const uint8_t *mod_japanese_piece(const char *name, size_t *length);
+unsigned mod_japanese_byte(const char *name, size_t offset, unsigned otherwise);
+#define MOD_JAPANESE_THING 12u
+size_t mod_japanese_things(const uint8_t **records);
+unsigned mod_japanese_latches(void);
 uint32_t mod_turtle_of(uint32_t player);
 uint32_t mod_animation(uint32_t player, uint32_t animation, uint32_t routine_state);
 uint32_t mod_own_animation(uint32_t player, unsigned number);     /* (an extra character's own animations: 0 none) */

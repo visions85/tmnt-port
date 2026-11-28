@@ -26,6 +26,8 @@
 #include <string.h>
 
 #define GOON_KIND 0x7Eu         /* a kind none of the game's tables has: run_objects hands it here */
+/* OPTIONS > MOD > JAPANESE FEATURES' switch on for the stage (runtime/src/mod_japanese.c): the Japanese set's way */
+#define JAPANESE(feature) mod_japanese(MOD_SIMPSONS_JAPANESE_##feature)
 #define NOBODY SEATS            /* an enemy's target (a seat, 0 to 7) when it has none */
 
 /* its routines, numbered as the engine expects an enemy's (4: it was hit) */
@@ -155,6 +157,7 @@ typedef struct
 	int8_t depth_to_target; /* where its target is in depth, for its walk's animation */
 	uint32_t its_hat;       /* the hat it threw */
 	uint16_t thrown_blow;   /* a thrown thing's blow it was hit by, as that game's (damage, kind), for its next hit */
+	uint8_t japanese_hat;   /* a hat thrower of the Japanese set's kind, or that kind's hat (JAPANESE HAT THROWERS) */
 } goon;
 
 static goon g_goons[64];
@@ -274,6 +277,43 @@ static uint32_t behaviour(void)        /* 88 bytes: 5 entries of 8, 4 ranges of 
 	const uint32_t block = mod_goon_block_of(g_block);
 
 	return block + 4u + 4u * DATA32(block);
+}
+
+/* ---- the Japanese set's points (JAPANESE SCORES) ---- */
+
+/* An entry of the Japanese set's score table, as points (its BCD word: 0, 1, 2, 3, 5, 10 ... 200) */
+static unsigned japanese_score_entry(unsigned entry)
+{
+	const unsigned high = mod_japanese_byte("score_additions", 2u * (entry & 0x7Fu), 0u);
+	const unsigned low = mod_japanese_byte("score_additions", 2u * (entry & 0x7Fu) + 1u, 1u);
+
+	return 1000u * (high >> 4) + 100u * (high & 15u) + 10u * (low >> 4) + (low & 15u);
+}
+
+/* With JAPANESE SCORES, what a seat's player beat gives it past the turtle game's one point (which it has had): the
+   entry of that set's table its record names (a goon's setup's, which the converter's patches make the Japanese
+   set's: its block's points byte), or a boss's own entry */
+static void japanese_points(unsigned seat, unsigned entry)
+{
+	const unsigned points = JAPANESE(SCORES) ? japanese_score_entry(entry) : 1u;
+
+	if (points > 1u)
+		mod_add_points(seat & 7u, points - 1u);
+}
+
+void mod_goon_japanese_points(uint32_t enemy, unsigned seat)
+{
+	const goon *g;
+	unsigned block;
+	uint32_t address;
+
+	if (!JAPANESE(SCORES) || enemy < OBJECT_ADDRESS(0) || (OBJECT(enemy)->kind & 0x7Fu) != GOON_KIND)
+		return;
+	g = goon_of(enemy);
+	block = g->block ? g->block : g->type;
+	if (g->hat || block >= MOD_GOON_TYPES || (address = mod_goon_block_of(block)) == 0u)
+		return;
+	japanese_points(seat, DATA8(address + 4u + 4u * DATA32(address) + 94u));
 }
 
 /* ---- small things ---- */
@@ -1167,6 +1207,7 @@ static uint32_t throw_hat(uint32_t object)
 	h->animation = 0xFFu;
 	h->timer = 0x20u;
 	h->its_hat = object;            /* (its thrower) */
+	h->japanese_hat = goon_of(object)->japanese_hat;
 	h->seen = tmnt_board.frame + 1u;
 	/* (24 in front of its thrower, 32 up; a blow as its thrower's) */
 	OBJECT(hat)->x += (uint32_t)(((OBJECT(object)->flags & 0x40u) ? -24 : 24) * 256);
@@ -1183,8 +1224,9 @@ static uint32_t throw_hat(uint32_t object)
 	g_goons[((hat - OBJECT_ADDRESS(0)) / 0x50u) & 63u].animation = A_HAT;
 	set_animation(0u, hat, animation_address(A_HAT));
 	if (getenv("TMNT_GOONS_LOG"))
-		fprintf(stderr, "goon %u frame %llu throws its hat (object %u)\n", (unsigned)((object - OBJECT_ADDRESS(0)) / 0x50u),
-			(unsigned long long)tmnt_board.frame, (unsigned)((hat - OBJECT_ADDRESS(0)) / 0x50u));
+		fprintf(stderr, "goon %u frame %llu throws its hat (object %u)%s\n", (unsigned)((object - OBJECT_ADDRESS(0)) / 0x50u),
+			(unsigned long long)tmnt_board.frame, (unsigned)((hat - OBJECT_ADDRESS(0)) / 0x50u),
+			h->japanese_hat ? ", the Japanese set's kind" : "");
 	return hat;
 }
 
@@ -1204,9 +1246,17 @@ static void run_hat(uint32_t hat, goon *h)
 		remove_object(hat);
 		return;
 	}
+	if (h->japanese_hat && (OBJECT(hat)->screen_x < 0x40u || OBJECT(hat)->screen_x >= 0x1C0u))
+	{
+		h->hat = 0u;            /* (the Japanese set's flies on till it is 64 past the screen's side) */
+		remove_object(hat);
+		return;
+	}
 	if (--h->timer != 0u)
 		return;
-	if (OBJECT(hat)->routine == HAT_OUT)
+	if (OBJECT(hat)->routine == HAT_OUT && h->japanese_hat)
+		h->timer = 0x20u;       /* (and does not turn back) */
+	else if (OBJECT(hat)->routine == HAT_OUT)
 	{
 		OBJECT(hat)->x_speed = (int16_t)-OBJECT(hat)->x_speed;
 		OBJECT(hat)->flags ^= 0x40u;
@@ -2742,13 +2792,15 @@ static void attack(uint32_t object, goon *g)
 				g->its_hat = throw_hat(object);
 				if (g->its_hat == 0u)                   /* (no room for it) */
 					attack_over(object, g);
-				g->timer = 0x30u;
+				/* (the Japanese set's keeps no hat: a wait of 16, and the catch's move after it) */
+				g->timer = g->japanese_hat ? 0x10u : 0x30u;
 				g->step = 2u;
 			}
 		}
 		else if (g->step == 2u)
 		{
-			if (OBJECT(g->its_hat)->flags == 0u || !goon_of(g->its_hat)->hat)   /* (the hat is gone) */
+			if (!g->japanese_hat
+				&& (OBJECT(g->its_hat)->flags == 0u || !goon_of(g->its_hat)->hat))     /* (the hat is gone) */
 				attack_over(object, g);
 			else if (--g->timer == 0u)
 			{
@@ -3024,7 +3076,7 @@ static unsigned enemy_blow_there(uint32_t enemy, const goon *g)
 	case 0u:
 		break;
 	case 1u:
-		return 2u;              /* (its hat) */
+		return g->japanese_hat ? 4u : 2u;               /* (its hat: the Japanese set's kind's 4) */
 	case 2u:
 		return 12u;             /* (a bomb's burst) */
 	case 3u:
@@ -3193,6 +3245,8 @@ static void hit(uint32_t object, goon *g)
 	OBJECT(object)->flags &= (uint8_t)~0xEu;
 	effect(MOD_SOUND_HIT, sound);   /* (that game's own sound of an enemy hit, or without its sound board this one's) */
 	stand_still(object);
+	if (JAPANESE(ENEMIES))
+		OBJECT(object)->height_speed = 0;       /* (the Japanese set's stops its height speed as it is hit) */
 	g->move = NO_MOVE;
 	leave_side(g);
 	if (g->holding)         /* a blow frees the player it holds (as the game frees one a Foot soldier holds) */
@@ -3290,6 +3344,21 @@ static void hit(uint32_t object, goon *g)
 			g->step = R_FLINCH;
 			return;
 		}
+	}
+	if (swung && JAPANESE(WEAPONS_IN_AIR))
+	{
+		/* (the Japanese set's swing of a weapon is its far knock, its hit of kind 15: thrown at 400, twice the knock's,
+		   and up at 500 or 700 by chance, with the knock's animation and its sound, 63; then down as from a knock) */
+		replay(object, g, behind ? A_KNOCKED_FORWARD : A_KNOCKED_BACK);
+		OBJECT(object)->x_speed = (behind == faces_left) ? -0x400 : 0x400;
+		OBJECT(object)->height_speed = (roll(object) & 2u) ? 0x700 : 0x500;
+		effect(0x6300u, 0u);
+		g->behind = behind;
+		g->step = R_KNOCKED;
+		if (getenv("TMNT_GOONS_LOG"))
+			fprintf(stderr, "goon %u frame %llu: a far knock (the Japanese set's)\n", (unsigned)((object - OBJECT_ADDRESS(0)) / 0x50u),
+				(unsigned long long)tmnt_board.frame);
+		return;
 	}
 	if (swung ? false : few(g->type) ? knocks : (dead || in_air(object)) ? (knock_turn++ & 1u) == 0u : knocks || thrown_down)
 	{
@@ -4856,6 +4925,7 @@ static void thrown_hits(uint32_t object, const goon *g)
 		else
 		{
 			queue_job((uint16_t)(0x400u | TABLE8(attack_hit_jobs, 3u - player)));  /* (its point) */
+			mod_goon_japanese_points(enemy, player);
 			health = 0u;
 		}
 		OBJECT(enemy)->health_bars = (uint8_t)(health >> 8);
@@ -5011,27 +5081,35 @@ static void wrestler_decide(uint32_t object, goon *g)
 
 	stand_still(object);
 	face(object, across(object, target));
-	if (roll(object) >= DATA8(wrestler_table(WR_QUICK + seat)) && (unsigned)(g->kept - g->life) < 12u)
+	/* (the Japanese set's backs off whatever life it lost since, and keeps no count of it: JAPANESE BOSSES) */
+	if (roll(object) >= DATA8(wrestler_table(WR_QUICK + seat))
+		&& (JAPANESE(BOSSES) || (unsigned)(g->kept - g->life) < 12u))
 	{
 		wrestler_play(object, g, WR_STAND);
 		g->timer = 0x20u;
 		g->step = WS_PUNCH_WAIT;
 		return;
 	}
-	g->kept = g->life;
+	if (!JAPANESE(BOSSES))
+		g->kept = g->life;
 	for (unsigned player = 0; player < SEATS; player++)
 		if (in_play(player) && OBJECT(SEAT_OBJECT(player))->routine != 4u && wrestler_in_reach(object, SEAT_OBJECT(player)))
 			about++;
-	if ((players() <= 1u || about >= 2u) && roll(object) < DATA8(wrestler_table(WR_GUARD + seat)))
+	if ((players() <= 1u || about >= 2u) && (JAPANESE(BOSSES) ? (roll(object) + tmnt_board.frame) & 0xFFu : roll(object))
+		< DATA8(wrestler_table(WR_GUARD + seat)))
 	{
-		OBJECT(object)->flags &= (uint8_t)~2u;
+		if (!JAPANESE(BOSSES))          /* (the Japanese set's guard is no shield) */
+			OBJECT(object)->flags &= (uint8_t)~2u;
 		strike(object, g, wrestler_animation(WR_GUARDING));
 		OBJECT(object)->damage = wrestler_damage(2u);        /* (after the strike, which sets a goon's) */
 		g->timer = 0x40u;
 		g->step = WS_GUARD;
 		return;
 	}
-	if (DATA8(wrestler_table(WR_JUMP + (rank() >> 1))) <= ((roll(object) + tmnt_board.frame) & 0xFFu))
+	/* (the Japanese set's chance of its jump is by the players, the World set's by the rank) */
+	if ((JAPANESE(BOSSES) ? mod_japanese_byte("wrestler_jump_chances_by_players", (players() > 4u ? 4u : players()) - 1u,
+			DATA8(wrestler_table(WR_JUMP + (rank() >> 1)))) : DATA8(wrestler_table(WR_JUMP + (rank() >> 1))))
+		<= (JAPANESE(BOSSES) ? (roll(object) * 2u) & 0xFFu : (roll(object) + tmnt_board.frame) & 0xFFu))
 	{
 		g->timer = 1u;
 		g->step = WS_PUNCH_WAIT;
@@ -5246,7 +5324,8 @@ static void wrestler(uint32_t object, goon *g)
 	case WS_PUNCH_WAIT:
 		if (--g->timer == 0u)
 		{
-			OBJECT(object)->flags &= (uint8_t)~2u;
+			if (!JAPANESE(BOSSES))  /* (the Japanese set's wind-up is not shielded) */
+				OBJECT(object)->flags &= (uint8_t)~2u;
 			strike(object, g, wrestler_animation(WR_WIND_UP));
 			OBJECT(object)->damage = wrestler_damage(1u);        /* (after the strike, which sets a goon's) */
 			g->step = WS_PUNCH;
@@ -5326,6 +5405,8 @@ static void wrestler(uint32_t object, goon *g)
 				queue_job((uint16_t)(0x400u | TABLE8(attack_hit_jobs, 3u - ((g->hitter - 1u) & 3u))));
 			else if (g->hitter)
 				add_point_to_score(SEAT_RECORD(g->hitter - 1u) + 6u);
+			if (g->hitter)    /* (and the Japanese set's own for it: JAPANESE SCORES) */
+				japanese_points(g->hitter - 1u, 6u);
 			if (rig_there)
 				OBJECT(rig)->height_speed = 0x100;
 			g->timer = 0x40u;
@@ -5488,6 +5569,10 @@ static void enter(uint32_t object, goon *g)
 	}
 	g_type = g->type;
 	g_block = g->block ? g->block : g->type;
+	/* (with JAPANESE HAT THROWERS, a hat thrower is of the Japanese set's kind or the World set's by chance, half and
+	   half, as it comes in: the two kinds mixed on the stages) */
+	if (g->type == 1u && JAPANESE(HAT_THROWERS))
+		g->japanese_hat = (uint8_t)(roll(object) & 1u);
 	life = DATA8(behaviour() + 93u);        /* (its own type's) */
 	g->target = NOBODY;
 	g->move = NO_MOVE;
@@ -5540,6 +5625,9 @@ static void enter(uint32_t object, goon *g)
 		if (mod_channel6() && g->put)   /* (on its own stage it brings its tune, as there: channel6_frame) */
 			channel6_robot();
 		OBJECT(object)->health = (players() & 1u) != 0u ? 0x18u : 0x20u;
+		if (JAPANESE(ENEMIES))  /* (the Japanese set's less: its setup's, 20 with one player or three; halved here) */
+			OBJECT(object)->health = (uint8_t)(((players() & 1u) != 0u ? 0x20u
+				: mod_japanese_byte("robot_object_setup", 4u, 0x30u)) / 2u);
 		if (!mod_springfield())         /* (half as much again on the turtle game's stages) */
 			OBJECT(object)->health = (uint8_t)(3u * OBJECT(object)->health / 2u);
 		OBJECT(object)->health_bars = 0u;
@@ -6586,6 +6674,9 @@ static void goon_in(uint32_t object, goon *g)
 	case 2:         /* (floating down) */
 		move_object_with_height_blocked(object);
 		OBJECT(object)->height_speed = (int16_t)(OBJECT(object)->height_speed - 0x10);
+		if (JAPANESE(ENEMIES))  /* (the Japanese set's falls faster: 60 a frame more, at most FC00) */
+			OBJECT(object)->height_speed = (int16_t)(OBJECT(object)->height_speed - 0x50 < -0x400 ? -0x400
+				: OBJECT(object)->height_speed - 0x50);
 		if (in_air(object))
 			OBJECT(object)->flags |= 2u;
 		else if ((OBJECT(object)->flags & 2u) != 0u)
@@ -9254,13 +9345,13 @@ static void kb_enter(uint32_t object, goon *g)
 	kb_log(object, "rises");
 }
 
-/* in reach to attack its target: 16 to 64 across and level with it or up to 16 behind */
+/* in reach to attack its target: 16 to 64 across (the Japanese set's 80) and level with it or up to 16 behind */
 static bool kb_over_target(uint32_t object, const goon *g)
 {
 	const uint32_t target = SEAT_OBJECT(g->target);
 	const int behind = -in_depth(object, target), apart = abs(across(object, target));
 
-	return behind >= 0 && behind <= 0x10 && apart >= 0x10 && apart <= 0x40;
+	return behind >= 0 && behind <= 0x10 && apart >= 0x10 && apart <= (JAPANESE(BOSSES) ? 0x50 : 0x40);
 }
 
 static void kb_chase(uint32_t object, goon *g)
@@ -9279,9 +9370,12 @@ static void kb_chase(uint32_t object, goon *g)
 		kb_set_state(KS_ATTACK);
 		kb_play(object, g, KA_HOVER);
 		g->timer = 0x20u;
-		if (roll(object) < DATA8(kb_table(KB_QUICK + kb_players() - 1u)) || (uint8_t)(g->kept - g->life) >= 0x0Cu)
+		/* (the Japanese set's claps at once by its chance alone: not by the life it lost since, and keeps no count) */
+		if (roll(object) < DATA8(kb_table(KB_QUICK + kb_players() - 1u))
+			|| (!JAPANESE(BOSSES) && (uint8_t)(g->kept - g->life) >= 0x0Cu))
 		{
-			g->kept = g->life;
+			if (!JAPANESE(BOSSES))
+				g->kept = g->life;
 			g->timer = 0u;
 		}
 		return;
@@ -9291,7 +9385,8 @@ static void kb_chase(uint32_t object, goon *g)
 	if (g->animation != kb_animation(KA_CHASE))
 		kb_play(object, g, KA_CHASE);
 	target = SEAT_OBJECT(g->target);
-	side = across(object, target) < 0 ? 0x40 : -0x40;      /* (64 to its own side of its target, level with it) */
+	/* (64 to its own side of its target, level with it; the Japanese set's 80) */
+	side = (across(object, target) < 0 ? 1 : -1) * (JAPANESE(BOSSES) ? 0x50 : 0x40);
 	kb_head(object, across(object, target) + side, in_depth(object, target), 8 * DATA8(kb_table(KB_SPEEDS + (rank() >> 1))));
 }
 
@@ -9308,7 +9403,8 @@ static void kb_attack(uint32_t object, goon *g)
 		strike(object, g, kb_animation(KA_CLAP));       /* (its box out on its marked frame: both its sides) */
 		OBJECT(object)->damage = kb_damage(0x0Cu, 3u);
 		OBJECT(object)->attack = 0u;
-		OBJECT(object)->flags &= (uint8_t)~0x42u;
+		/* (shielded as it claps; the Japanese set's not) */
+		OBJECT(object)->flags &= (uint8_t)~(JAPANESE(BOSSES) ? 0x40u : 0x42u);
 		g_kb.step = 1u;
 		break;
 	case 1:
@@ -9696,6 +9792,8 @@ static void kb(uint32_t object, goon *g)
 				queue_job((uint16_t)(0x400u | TABLE8(attack_hit_jobs, 3u - ((g->hitter - 1u) & 3u))));
 			else if (g->hitter)
 				add_point_to_score(SEAT_RECORD(g->hitter - 1u) + 6u);
+			if (g->hitter)    /* (and the Japanese set's own for it: JAPANESE SCORES) */
+				japanese_points(g->hitter - 1u, 6u);
 			kb_log(object, "lands beaten: the stage is over");
 			mod_stage_pit(1);       /* (the stage breaks open where it landed: stage_2_after_boss) */
 			effect(0x4F00u, 0u);
@@ -10125,8 +10223,135 @@ static bool kt_passed(uint32_t object, goon *t, int margin)
    all, or as soon as the camera moves, it goes in a puff (the set 04's first animation), and the count starts again.
    Its pictures: the mod's type 111 (mod/tools/mapping.py, MORE_GOONS: the set AE's five, then the puff). */
 #define HU_TYPE 111u
-#define HU_SPEED 0x800                  /* (8 a frame: that game's speed 80 on its table of sines) */
 enum { HU_LOOK_FLY = 3, HU_LOOK_SLAP = 4, HU_LOOK_PUFF = 5 };
+static unsigned hu_time(unsigned look);
+
+/* ---- the Japanese set's things of its stage lists (JAPANESE ITEM BOXES, ATOMIC BOMBS, STRONGBOX) ----
+
+   The things that set's lists have and the World set's have not (mod/tools/simpjapan.py: japanese.bin), each when the
+   camera comes to it, with its feature on for the stage. Its item boxes (type D9) but one are hidden: nothing is seen
+   where one is, often up in the air, until a player's blow lands there (the engine's test of a blow, check_attacks,
+   against a box 32 across and 32 high); then a puff, its sound (1C), and what it holds thrown up out of it (that set's
+   dropped pickup: up at 600, then lying), a food or a weapon of the mod's, as that set's tables say. */
+#define JAPANESE_ITEM_HAT 21u   /* (a goon's 'hat' no other has: the puff of a box broken) */
+#define JT_THINGS 64u
+
+static struct
+{
+	unsigned latch;                 /* (the stage's start it is of: runtime/src/mod_japanese.c) */
+	uint8_t state[JT_THINGS];       /* (each thing of the list: 0 not yet due, 1 waiting where it is, 2 done) */
+} g_jt;
+
+static void run_japanese_item(uint32_t object, goon *g)
+{
+	if (g->timer != 0u && --g->timer == 0u)
+	{
+		g->hat = 0u;
+		remove_object(object);
+	}
+}
+
+/* whether a player's blow lands on a hidden box this frame: the engine's test of a blow (src/engine/sprites.c,
+   check_attacks) against a body 16 either side and 32 high, 6 deep, at the box's place on the screen */
+static int japanese_box_hit(int screen_x, int screen_y, int height)
+{
+	for (unsigned seat = 0; seat < SEATS; seat++)
+	{
+		const uint32_t turtle = SEAT_OBJECT(seat);
+		uint32_t attack;
+		int attack_x, up;
+
+		if (!in_play(seat) || (OBJECT(turtle)->flags & 4u) == 0u)
+			continue;
+		attack = OBJECT(turtle)->frame;
+		if (ATTACK_FRAME(attack)->attack_depth < 0)
+			continue;
+		if (abs((int16_t)OBJECT(turtle)->screen_y - screen_y) > ATTACK_FRAME(attack)->attack_depth + 6)
+			continue;
+		attack_x = ATTACK_FRAME(attack)->attack_x;
+		if ((OBJECT(turtle)->flags & 0x40u) != 0u)
+			attack_x = -attack_x;
+		if (abs(attack_x + (int16_t)OBJECT(turtle)->screen_x - screen_x) > ATTACK_FRAME(attack)->attack_width + 0x10)
+			continue;
+		up = (int)OBJECT(turtle)->height_whole + ATTACK_FRAME(attack)->attack_y - height;
+		if (up < 0 || up > ATTACK_FRAME(attack)->attack_height + 0x20)
+			continue;
+		OBJECT(turtle)->flags |= 8u;    /* (its blow landed) */
+		return (int)seat;
+	}
+	return -1;
+}
+
+static void japanese_box_break(unsigned number, const uint8_t *record, int screen_x, int screen_y, unsigned seat)
+{
+	const unsigned what = record[9];
+	const uint32_t puff = kt_make_of(HU_TYPE, 0u, 0u, screen_x, screen_y, record[7], HU_LOOK_PUFF);
+
+	effect(0x1C00u, 0u);
+	if (puff != 0u)
+	{
+		goon_of(puff)->hat = JAPANESE_ITEM_HAT;
+		goon_of(puff)->timer = (uint8_t)(hu_time(HU_LOOK_PUFF) < 255u ? hu_time(HU_LOOK_PUFF) : 255u);
+		if (what < 0x80u)
+			mod_drop_thing(puff, what);
+	}
+	if (getenv("TMNT_GOONS_LOG"))
+		fprintf(stderr, "frame %llu: the Japanese set's hidden box %u broken by player %u, what it holds %02x\n",
+			(unsigned long long)tmnt_board.frame, number, seat + 1u, what);
+}
+
+/* each frame on the other game's stages, after its list (system/mod_simpsons_stage.c) */
+void mod_japanese_things_frame(void)
+{
+	const uint8_t *records;
+	const size_t count = mod_japanese_things(&records);
+	const unsigned chosen = mod_stage_chosen();      /* (its stage: 1 to 9) */
+	const int scroll = mod_simpsons_camera_x(), camera_y = mod_simpsons_camera_y();
+
+	if (g_jt.latch != mod_japanese_latches())
+	{
+		g_jt.latch = mod_japanese_latches();
+		memset(g_jt.state, 0, sizeof(g_jt.state));
+	}
+	for (size_t number = 0; number < count && number < JT_THINGS; number++)
+	{
+		const uint8_t *record = records + MOD_JAPANESE_THING * number;
+		const int across = record[3] << 8 | record[4];
+		const int map_line = (int16_t)(record[5] << 8 | record[6]);
+		/* (within the floor's depth, as the list's things that come in are, some of these being further back than
+		   it reaches: Dreamland's by the moon) */
+		const int depth = 256 - map_line + (camera_y - 16), deepest = mod_krustyland() ? 0x7C : 0x6C;
+		const int screen_x = across - scroll + 96, screen_y = depth < 0x10 ? 0x10 : depth > deepest ? deepest : depth;
+		int seat;
+
+		if (record[0] != chosen || !mod_japanese(1u << record[11]) || g_jt.state[number] == 2u)
+			continue;
+		if (g_jt.state[number] == 0u)
+		{
+			if ((record[1] << 8 | record[2]) > scroll)
+				continue;
+			g_jt.state[number] = 1u;
+			if (getenv("TMNT_GOONS_LOG"))
+				fprintf(stderr, "frame %llu: the Japanese set's thing %u comes (type %02x at %d, %u up%s)\n",
+					(unsigned long long)tmnt_board.frame, (unsigned)number, record[8], across, record[7],
+					record[10] ? ", hidden" : "");
+		}
+		if (record[8] == 0xD9u && record[10] && (seat = japanese_box_hit(screen_x, screen_y, record[7])) >= 0)
+		{
+			japanese_box_break((unsigned)number, record, screen_x, screen_y, (unsigned)seat);
+			g_jt.state[number] = 2u;
+		}
+		else if (record[8] == 0xE1u || record[8] == 0xDAu)
+		{
+			/* (a bomb lying, to pick up and throw: Smithers' of the power plant, type 108, for both that set's own and
+			   his; it bursts where it lands) */
+			springfield_put(108u, screen_x, screen_y, record[7], 0u, 0u, 0u);
+			g_jt.state[number] = 2u;
+		}
+	}
+}
+
+#define HU_SPEED 0x800                  /* (8 a frame: that game's speed 80 on its table of sines) */
 enum { HU_IN, HU_TO_PLAYER, HU_SLAP, HU_PUFF };
 static struct
 {
@@ -10270,9 +10495,10 @@ static void hu_run(uint32_t object, goon *t)
 		}
 		dx = ((int)(int16_t)OBJECT(player)->screen_x << 8) - g_hu.x;
 		dy = (hu_line(player) << 8) - g_hu.line;
-		if (abs(dx) < 0x18 << 8 && abs(dy) < 0x10 << 8)
+		if (JAPANESE(ENEMIES) ? abs(dx) < 0x20 << 8 && abs(dy) < 0x15 << 8 : abs(dx) < 0x18 << 8 && abs(dy) < 0x10 << 8)
 		{
-			/* (in reach: it slaps, at the player's depth and height) */
+			/* (in reach: it slaps, at the player's depth and height; the Japanese set's reach a third more, its box
+			   30 for 24) */
 			g_hu.step = HU_SLAP;
 			g_hu.time = hu_time(HU_LOOK_SLAP);
 			hu_look(object, HU_LOOK_SLAP);
@@ -11449,6 +11675,8 @@ static void bear_hit(uint32_t object, goon *g)
 			queue_job((uint16_t)(0x400u | TABLE8(attack_hit_jobs, 3u - ((g->hitter - 1u) & 3u))));
 		else if (g->hitter)
 			add_point_to_score(SEAT_RECORD(g->hitter - 1u) + 6u);
+		if (g->hitter)    /* (and the Japanese set's own for it: JAPANESE SCORES) */
+			japanese_points(g->hitter - 1u, 7u);
 		bear_state(object, g, BS_BEATEN, 0u, BA_KNOCKED);
 		bear_knock(object, from_x, 0x380, 0x500);
 		bear_log_line(object, "is beaten");
@@ -11657,7 +11885,8 @@ static void bear(uint32_t object, goon *g)
 			{
 				mod_stage_shake(4u);
 				effect(0x7500u, 0u);
-				if ((unsigned)(uint8_t)(rank() * 8u) * roll(object) >= 0x3000u)
+				/* (the Japanese set's boulder rarer: from 8000, not 3000) */
+				if ((unsigned)(uint8_t)(rank() * 8u) * roll(object) >= (JAPANESE(BOSSES) ? 0x8000u : 0x3000u))
 					bear_drop_boulder(object);
 			}
 			g_bear.walk_frame = (g_bear.walk_frame + 1u) % 65u;
@@ -11705,13 +11934,16 @@ static void bear(uint32_t object, goon *g)
 				effect(0x6A00u, 0u);
 				face(object, dx);
 				bear_state(object, g, BS_REAR, players() > 1u && airborne ? 1u
-					: (uint8_t)(g_bear.attack_life - g->life) > 0x10u ? 1u : k_bear_delays[(players() > 4u ? 4u : players()) - 1u],
+					: (uint8_t)(g_bear.attack_life - g->life) > 0x10u ? 1u : JAPANESE(BOSSES)
+					? mod_japanese_byte("bear_attack_delays_by_players", (players() > 4u ? 4u : players()) - 1u,
+						k_bear_delays[(players() > 4u ? 4u : players()) - 1u])
+					: k_bear_delays[(players() > 4u ? 4u : players()) - 1u],
 					BA_REAR);
 			}
 		}
 		break;
-	case BS_SWIPE:          /* (out of the blows' reach but on its stroke) */
-		if (g->lying + 6u <= (uint16_t)time_of(BA_SWIPE) && g->lying + 16u > (uint16_t)time_of(BA_SWIPE))
+	case BS_SWIPE:          /* (out of the blows' reach but on its stroke; the Japanese set's in reach all through) */
+		if (JAPANESE(BOSSES) || (g->lying + 6u <= (uint16_t)time_of(BA_SWIPE) && g->lying + 16u > (uint16_t)time_of(BA_SWIPE)))
 			OBJECT(object)->flags |= 0x02u;
 		else
 			OBJECT(object)->flags &= (uint8_t)~0x02u;
@@ -11757,7 +11989,10 @@ static void bear(uint32_t object, goon *g)
 		mod_stage_shake(8u);
 		{
 			const unsigned r = rank(), first = g_bear.bounced == 0u;
-			const unsigned boulders = first ? (r > 0x14u ? 2u : r > 0x0Cu ? 1u : 0u) : (r > 0x0Fu ? 2u : r > 8u ? 1u : 0u);
+			/* (boulders down by the rank; the Japanese set's from a rank or two later) */
+			const bool japanese = JAPANESE(BOSSES);
+			const unsigned boulders = first ? (r > (japanese ? 0x15u : 0x14u) ? 2u : r > (japanese ? 0x0Du : 0x0Cu) ? 1u : 0u)
+				: (r > (japanese ? 0x11u : 0x0Fu) ? 2u : r > 8u ? 1u : 0u);
 
 			for (unsigned each = 0; each < boulders; each++)
 				bear_drop_boulder(object);
@@ -13435,6 +13670,14 @@ static void moes_barrel(uint32_t object, goon *t)
 		{
 			OBJECT(object)->height = 0u;
 			effect(0x6500u, 0u);
+			if (t->step == 1u && JAPANESE(OBSTACLES))
+			{
+				/* (the Japanese set's, dropped as she is hit: it breaks open where it lands, its hot dog left) */
+				effect(0x6C00u, 0u);
+				mod_lay_thing(object, 1u, 0u);
+				kt_gone(object, t);
+				return;
+			}
 			if (t->step == 2u)
 			{
 				OBJECT(object)->height_speed = 0x200;   /* (a bounce) */
@@ -13841,7 +14084,7 @@ int mod_cpu_target(uint32_t object)
 
 		if (g->hat == KT_HAT)
 			return 2;
-		if (animal(g->type) || obstacle(g->type))
+		if (g->hat == JAPANESE_ITEM_HAT || animal(g->type) || obstacle(g->type))
 			return 0;
 	}
 	return 1;
@@ -13963,8 +14206,11 @@ static void fb_tackle_check(uint32_t object, goon *g)
 		return;
 	if (abs(across(object, SEAT_OBJECT(player))) >= 0x3C || abs(in_depth(object, SEAT_OBJECT(player))) >= 0x0C)
 		return;
-	if ((uint8_t)(g_fb.attack_life - g->life) < 0x0Cu)
-		fb_state(object, g, FS_START_TACKLE, k_fb_delays[players() - 1u], -1);
+	/* (after its pause by the players, or at once with 12 of its life lost since; the Japanese set's own pauses, at
+	   once after 8) */
+	if ((uint8_t)(g_fb.attack_life - g->life) < (JAPANESE(BOSSES) ? 8u : 0x0Cu))
+		fb_state(object, g, FS_START_TACKLE, JAPANESE(BOSSES) ? mod_japanese_byte("football_player_attack_delays_by_players",
+			players() - 1u, k_fb_delays[players() - 1u]) : k_fb_delays[players() - 1u], -1);
 	else
 	{
 		g_fb.attack_life = g->life;
@@ -14137,7 +14383,8 @@ static void fb_hit(uint32_t object, goon *g)
 	g->life = (uint8_t)(g->life > takes ? g->life - takes : 0u);
 	effect(0x6600u, 0xA8u);
 	mod_boss_effect(MOD_FOOTBALL_HIT);      /* (his flash) */
-	if (g->life <= k_fb_beaten[players() - 1u])
+	if (g->life <= (JAPANESE(BOSSES) ? mod_japanese_byte("football_player_beaten_vitality", players() - 1u,
+			k_fb_beaten[players() - 1u]) : k_fb_beaten[players() - 1u]))
 	{
 		g->life = 0u;
 		mod_music(0u);
@@ -14146,6 +14393,8 @@ static void fb_hit(uint32_t object, goon *g)
 			queue_job((uint16_t)(0x400u | TABLE8(attack_hit_jobs, 3u - ((g->hitter - 1u) & 3u))));
 		else if (g->hitter)
 			add_point_to_score(SEAT_RECORD(g->hitter - 1u) + 6u);
+		if (g->hitter)    /* (and the Japanese set's own for it: JAPANESE SCORES) */
+			japanese_points(g->hitter - 1u, 7u);
 		fb_state(object, g, FS_BEATEN, 0x78u, FA_BEATEN);
 		fb_knock(object, from_x);
 		fb_log(object, "is beaten");
@@ -15638,6 +15887,8 @@ static void gang(uint32_t object, goon *g)
 			queue_job((uint16_t)(0x400u | TABLE8(attack_hit_jobs, 3u - ((g->hitter - 1u) & 3u))));
 		else if (g->hitter)
 			add_point_to_score(SEAT_RECORD(g->hitter - 1u) + 6u);
+		if (g->hitter)    /* (and the Japanese set's own for it: JAPANESE SCORES) */
+			japanese_points(g->hitter - 1u, 5u);
 		gang_play(object, GA_LYING);
 		gang_phase(object, GP_DOWN, 0x3Cu);
 		gang_log(object, "is down");
@@ -15779,6 +16030,16 @@ static void cemetery_thing(uint32_t object, goon *t)
 				scores += PLAYER(SEAT_RECORD(seat))->score & 0xFFu;
 			if (k_barrel_food[scores & 7u] & (1u << t->bob))
 				mod_food_jumps_out_as(object, t->bob & 1u);     /* (0 the apple, 1 the orange) */
+			/* (the Japanese set's table has a bomb of Smithers' (F0) where the World's has nothing, for some:
+			   JAPANESE ATOMIC BOMBS) */
+			else if (JAPANESE(ATOMIC_BOMBS)
+				&& mod_japanese_byte("cemetery_obstacle_food", 8u * (scores & 7u) + t->bob, 0u) == 0xF0u)
+			{
+				springfield_put(108u, (int16_t)OBJECT(object)->screen_x, (int16_t)OBJECT(object)->screen_y, 0u, 0u, 0u, 0u);
+				if (getenv("TMNT_GOONS_LOG"))
+					fprintf(stderr, "frame %llu: a cemetery barrel leaves a bomb of Smithers' (the Japanese set's)\n",
+						(unsigned long long)tmnt_board.frame);
+			}
 		}
 		{
 			const unsigned own = g_block;
@@ -16017,6 +16278,8 @@ static void mc_hit(uint32_t object, goon *g)
 			queue_job((uint16_t)(0x400u | TABLE8(attack_hit_jobs, 3u - ((g->hitter - 1u) & 3u))));
 		else if (g->hitter)
 			add_point_to_score(SEAT_RECORD(g->hitter - 1u) + 6u);
+		if (g->hitter)    /* (and the Japanese set's own for it: JAPANESE SCORES) */
+			japanese_points(g->hitter - 1u, 3u);
 		mc_state(object, g, MC_PUFF, 0u, 6);
 		mc_log(object, "is beaten");
 		return;
@@ -16817,7 +17080,8 @@ static void db_hit(uint32_t object, goon *g)
 	case 1:
 		if (g->step >= DS_KNOCK_RISE && g->step <= DS_KNOCK_GET_UP)
 			break;
-		if ((--g_db.hit_count & 7u) == 0u)     /* (knocked high, falling as a blow) */
+		/* (knocked high, falling as a blow: every eighth hit, the Japanese set's every fourth) */
+		if ((--g_db.hit_count & (JAPANESE(BOSSES) ? 3u : 7u)) == 0u)
 		{
 			db_flash(object, false);
 			OBJECT(object)->x_speed = (int16_t)(db_target(object) && across(object, db_target(object)) < 0 ? -0x100 : 0x100);
@@ -17447,8 +17711,10 @@ static void db_piece_run(uint32_t object, goon *t)
 			switch (t->step)
 			{
 			case 0:         /* (out, climbing while its target is far) */
-				if ((t->timer & 1u) == 0u && target && abs(across(object, target)) >= 0x20)
-					OBJECT(object)->height_speed = (int16_t)(OBJECT(object)->height_speed + 0x40);
+				if ((t->timer & 1u) == 0u && target && abs(across(object, target)) >= 0x20)    /* (40; the Japanese set's
+				                                                                                   by chance, to 3F) */
+					OBJECT(object)->height_speed = (int16_t)(OBJECT(object)->height_speed
+						+ (JAPANESE(BOSSES) ? (int)(roll(object) & 0x3Fu) : 0x40));
 				move_object_with_height_blocked(object);
 				if (--t->timer == 0u)
 				{
@@ -17587,6 +17853,7 @@ static struct
 	bool flying, pumped;                    /* (bonus 1's: its flights begun; a pump this frame, for its puff) */
 	unsigned pump_count;
 	unsigned posed, car_timer;
+	unsigned time_left;                     /* (the play's frames left at its end: the Japanese set's points for them) */
 } g_bn;
 
 static void bn_log(const char *what)
@@ -17988,13 +18255,16 @@ static bool bn_results(void)
 			all = false;
 			g_bn.s[seat].shown_points++;
 			bn_number(seat, g_bn.s[seat].shown_points);
+			if (JAPANESE(BONUS_GAMES) && g_bn.s[seat].played && in_play(seat))
+				mod_add_points(seat, 1u);       /* (the Japanese set's: each point counted into its player's score) */
 		}
 		effect(0x0801u, 0u);
 		return all;
 	}
 }
 
-/* each first place played: 20 more life of 40 */
+/* each first place played: 20 more life of 40. The Japanese set's gives none, but the time left to its score: its
+   seconds and its frames' first digit, as that set's counts them (in BCD: 3 seconds 27 frames are 32 points) */
 static void bn_reward(void)
 {
 	for (unsigned seat = 0; seat < BN_SEATS; seat++)
@@ -18003,11 +18273,17 @@ static void bn_reward(void)
 			const uint32_t turtle = SEAT_OBJECT(seat);
 			const unsigned bars = OBJECT(turtle)->health_bars + 5u;
 
-			OBJECT(turtle)->health_bars = (uint8_t)(bars > 10u ? 10u : bars);
-			turtle_save_health(0u, turtle);
+			if (JAPANESE(BONUS_GAMES))
+				mod_add_points(seat, 10u * (g_bn.time_left / 49u) + (g_bn.time_left % 49u) / 10u);
+			else
+			{
+				OBJECT(turtle)->health_bars = (uint8_t)(bars > 10u ? 10u : bars);
+				turtle_save_health(0u, turtle);
+			}
 			if (getenv("TMNT_GOONS_LOG"))
-				fprintf(stderr, "frame %llu: bonus stage %u: player %u wins, 20 more life\n",
-					(unsigned long long)tmnt_board.frame, g_bn.which, seat + 1u);
+				fprintf(stderr, "frame %llu: bonus stage %u: player %u wins, %s\n",
+					(unsigned long long)tmnt_board.frame, g_bn.which, seat + 1u,
+					JAPANESE(BONUS_GAMES) ? "the time left to its score" : "20 more life");
 		}
 }
 
@@ -18838,6 +19114,7 @@ static void mod_bonus_frame(void)
 					b1_pump(seat, 0u);
 			}
 			mod_music(0x8800u);
+			g_bn.time_left = e + 1u < BN_TIME ? BN_TIME - (e + 1u) : 0u;
 			g_bn.state = BN_RESULTS;
 			g_bn.results_state = 0u;
 			g_bn.e = 0u;
@@ -19919,6 +20196,8 @@ static void c6b(uint32_t object, goon *g)
 			queue_job((uint16_t)(0x400u | TABLE8(attack_hit_jobs, 3u - ((g->hitter - 1u) & 3u))));
 		else if (g->hitter)
 			add_point_to_score(SEAT_RECORD(g->hitter - 1u) + 6u);
+		if (g->hitter)    /* (and the Japanese set's own for it: JAPANESE SCORES) */
+			japanese_points(g->hitter - 1u, 8u);
 		c6b_log(object, "is beaten");
 		break;
 	case CS_LIE:
@@ -20813,6 +21092,22 @@ enum { SB_FLY = 1, SB_BLAST, SB_BOUNCE };
 #define SM_PICK_TYPE 108u
 static const uint8_t k_sm_stop[4] = { 0x60, 0x70, 0x80, 0x90 }, k_sm_bombs[4] = { 4, 6, 8, 10 }, k_sm_run[4] = { 2, 3, 4, 5 };
 static const uint8_t k_sm_untouched[4] = { 0x14, 0x1C, 0x1E, 0x26 }, k_sm_run_skip[4] = { 0xE0, 0xF0, 0xF8, 0xFF };
+
+/* (the two by the players read from the byte after their tables' starts, as there: the fourth of the first the second's
+   first. The Japanese set's own, with BOSSES: shorter, and its runs as the World's) */
+static unsigned sm_untouched(unsigned p)
+{
+	if (!JAPANESE(BOSSES))
+		return k_sm_untouched[p];
+	return p < 3u ? mod_japanese_byte("stage_8_boss_invulnerable_times_by_players", p + 1u, k_sm_untouched[p])
+		: mod_japanese_byte("stage_8_boss_run_skip_attack_chances_by_players", 0u, k_sm_untouched[p]);
+}
+
+static unsigned sm_run_skip(unsigned p)
+{
+	return JAPANESE(BOSSES) ? mod_japanese_byte("stage_8_boss_run_skip_attack_chances_by_players", p + 1u, k_sm_run_skip[p])
+		: k_sm_run_skip[p];
+}
 static const uint8_t k_sm_beaten[4] = { 0x44, 0x20, 0x10, 0x00 }, k_sm_retreat[4] = { 0x28, 0x38, 0x48, 0x58 };
 static const uint8_t k_sm_walk[4] = { 0x28, 0x30, 0x38, 0x40 }, k_sm_jump[4] = { 0x40, 0x50, 0x60, 0x70 };
 static const uint8_t k_sm_dash[4] = { 0x50, 0x60, 0x70, 0x80 }, k_sm_reels[4] = { 0x0A, 0x05, 0x03, 0x01 };
@@ -21141,6 +21436,8 @@ static void sm_hit(uint32_t object, goon *g)
 			queue_job((uint16_t)(0x400u | TABLE8(attack_hit_jobs, 3u - ((g->hitter - 1u) & 3u))));
 		else if (g->hitter)
 			add_point_to_score(SEAT_RECORD(g->hitter - 1u) + 6u);
+		if (g->hitter)    /* (and the Japanese set's own for it: JAPANESE SCORES) */
+			japanese_points(g->hitter - 1u, 9u);
 		sm_state(object, g, SS_BEATEN, 0x78u, SA_BEATEN);
 		sm_log(object, "is beaten");
 		return;
@@ -21172,7 +21469,7 @@ static void sm_recovered(uint32_t object, goon *g)
 	if (g_sm.phases_left == 1u && ++g_sm.count > k_sm_reels[players() - 1u])
 	{
 		g_sm.count = 0u;
-		g_sm.count_down = k_sm_untouched[players() - 1u];
+		g_sm.count_down = sm_untouched(players() - 1u);
 		sm_hittable(object, false);
 	}
 }
@@ -21324,7 +21621,7 @@ static void smithers(uint32_t object, goon *g)
 		face(object, g_sm.run);
 		move_object(object);
 		if (g_sm.ticks % 32u == 28u && (++g_sm.steps & 6u) != 0u)
-			sm_bombs(object, g, 2u * players());
+			sm_bombs(object, g, (JAPANESE(BOSSES) ? 1u : 2u) * players());     /* (the Japanese set's a bomb a player) */
 		if (--g_sm.steps_left == 0u)    /* (then at a player, his bombs bouncing along) */
 		{
 			const unsigned at = sm_any_player(object);
@@ -21335,7 +21632,7 @@ static void smithers(uint32_t object, goon *g)
 					in_depth(object, SEAT_OBJECT(at))), k_sm_walk[p]);
 			break;
 		}
-		if (roll(object) >= k_sm_run_skip[p])
+		if (roll(object) >= sm_run_skip(p))
 			sm_close(object, g);
 		break;
 	case SS_WALK_BOMB:
@@ -21473,6 +21770,10 @@ static void smithers(uint32_t object, goon *g)
 			for (unsigned each = 0; each < (state == SS_BLASTS ? 12u : 8u); each++)
 				if (g_sm.ticks == (state == SS_BLASTS ? k_first[each] : k_second[each]))
 					effect(0x6F00u, 0u);
+			/* (the Japanese set's throws its foods out of him all through his blasts, an apple or an orange a frame,
+			   as many as may lie about: JAPANESE SMITHERS FRUIT) */
+			if (JAPANESE(SMITHERS_FRUIT))
+				mod_food_jumps_out_as(object, roll(object) & 1u);
 			if (!sm_over(g))
 				break;
 			if (state == SS_BLASTS)
@@ -21937,6 +22238,20 @@ static void br_slow(uint32_t object)
 	OBJECT(object)->y_speed = (int16_t)(OBJECT(object)->y_speed / 4);
 }
 
+/* ... where the Japanese set's slows it by another: 'by' its speeds' divisor there (1 keeps them, 0 stops it) */
+static void br_slow_japanese(uint32_t object, int by)
+{
+	if (!JAPANESE(BOSSES))
+		br_slow(object);
+	else if (by == 0)
+		stand_still(object);
+	else
+	{
+		OBJECT(object)->x_speed = (int16_t)(OBJECT(object)->x_speed / by);
+		OBJECT(object)->y_speed = (int16_t)(OBJECT(object)->y_speed / by);
+	}
+}
+
 /* a bomb lobbed from before it */
 static void br_bomb(uint32_t object)
 {
@@ -21986,7 +22301,7 @@ static void br_hit(uint32_t object, goon *g)
 		else if (g_br.form < 4u)        /* (its tank: it sheds as it goes) */
 		{
 			effect(0x6E00u, 0u);
-			br_slow(object);
+			br_slow_japanese(object, 0);    /* (the Japanese set's stops as it breaks) */
 			g->step = RS_SHED;
 			br_look(object, g, k_br_breaking[g_br.form]);
 		}
@@ -22015,14 +22330,14 @@ static bool br_decide(uint32_t object, goon *g, uint32_t target)
 	const bool middle = (int16_t)OBJECT(object)->screen_x >= 0x60 && (int16_t)OBJECT(object)->screen_x <= 0x1A0;
 	const bool reach = abs(dx) <= 0x58 && dy >= 0 && dy <= 0x12;
 
-	if (g_br.lob_frames > 0x280u && middle)
+	if (g_br.lob_frames > (JAPANESE(BOSSES) ? 0x480u : 0x280u) && middle)     /* (the Japanese set's 480) */
 	{
 		g_br.lob_frames = 0u;
 		g_br.bombs = 0u;
 		face(object, dx);
 		sm_hittable(object, false);
 		if (form >= 2u)
-			br_slow(object);
+			br_slow_japanese(object, 16);   /* (the Japanese set's to a 16th as it aims) */
 		else
 			stand_still(object);
 		g->step = RS_LOB_AIM;
@@ -22055,15 +22370,19 @@ static bool br_decide(uint32_t object, goon *g, uint32_t target)
 		}
 		g_br.choice = form == 0u && k_br_second[p] > chance ? 1u : 0u;
 		g_br.wait = 0x20u;
-		if (k_br_quick[form == 4u][p] > chance || g_br.health_mark - g->life > 0x0Cu)
+		/* (the Japanese set's quick attacks far more often in its first four forms: its table's 80 C0 FF FF) */
+		if ((form != 4u && JAPANESE(BOSSES) ? mod_japanese_byte("burns_robot_quick_attack_chances_forms_0_to_3", p,
+				k_br_quick[0][p]) : k_br_quick[form == 4u][p]) > chance
+			|| (!JAPANESE(BOSSES) && g_br.health_mark - g->life > 0x0Cu))    /* (the Japanese set's not by the life lost) */
 		{
-			g_br.health_mark = g->life;
+			if (!JAPANESE(BOSSES))
+				g_br.health_mark = g->life;
 			g_br.wait = 0u;
 		}
 		if (form < 2u)
 			stand_still(object);
 		else
-			br_slow(object);
+			br_slow_japanese(object, 1);    /* (the Japanese set's keeps its speed into its lunge) */
 		g->step = RS_WIND_UP;
 		br_look(object, g, k_br_stand[form]);
 		return true;
@@ -22085,7 +22404,8 @@ static void br_walk(uint32_t object, uint32_t target)
 	const int dx = across(object, target), dy = in_depth(object, target);
 	const unsigned aim = db_direction(dx + (dx < 0 ? 0x40 : -0x40), dy);
 	const int turn = (int8_t)(aim - g_br.walk_direction);
-	const int most = g_br.form == 0u ? 0x80 : g_br.form == 1u ? 1 : 3;
+	/* (its turn a frame, by its form: the first at once, the Japanese set's first 8) */
+	const int most = g_br.form == 0u ? (JAPANESE(BOSSES) ? 8 : 0x80) : g_br.form == 1u ? 1 : 3;
 
 	g_br.walk_direction = (g_br.walk_direction + (unsigned)(turn > most ? most : turn < -most ? -most : turn)) & 0xFFu;
 	db_speed(object, g_br.walk_direction, k_br_speed[g_br.form]);
@@ -22144,7 +22464,8 @@ static void robot_burns(uint32_t object, goon *g)
 			break;
 		}
 		effect(0x7D00u, 0u);
-		sm_hittable(object, false);
+		if (!JAPANESE(BOSSES))          /* (the Japanese set's swing is not shielded) */
+			sm_hittable(object, false);
 		g->step = RS_SWING;
 		br_look(object, g, k_br_attack[form][g_br.choice]);
 		br_log(g_br.choice ? "swings both arms" : "swings");
@@ -22242,7 +22563,7 @@ static void robot_burns(uint32_t object, goon *g)
 			break;
 		if (form == 4u && ++g_br.bombs < 3u)    /* (its last form: three, the second nearer, the third further back) */
 		{
-			br_slow(object);
+			br_slow_japanese(object, 1);    /* (the Japanese set's keeps its speed into its bombs) */
 			g->step = RS_LOB_AIM;
 			br_look(object, g, k_br_aim[form]);
 		}
@@ -22402,6 +22723,8 @@ static void robot_burns(uint32_t object, goon *g)
 			queue_job((uint16_t)(0x400u | TABLE8(attack_hit_jobs, 3u - ((g->hitter - 1u) & 3u))));
 		else if (g->hitter)
 			add_point_to_score(SEAT_RECORD(g->hitter - 1u) + 6u);
+		if (g->hitter)    /* (and the Japanese set's own for it: JAPANESE SCORES) */
+			japanese_points(g->hitter - 1u, 10u);
 		g_br.gone = true;
 		g_br.act = BV_BURNS;
 		g_br.f = 0u;
@@ -23858,6 +24181,8 @@ uint32_t mod_goon_run(uint32_t object)
 			run_piece(object, g);
 		else if (g->hat == 9u)
 			run_part(object, g);
+		else if (g->hat == JAPANESE_ITEM_HAT)
+			run_japanese_item(object, g);
 		else
 			run_star(object, g);
 		return 1u;

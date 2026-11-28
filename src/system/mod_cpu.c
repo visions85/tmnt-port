@@ -997,6 +997,15 @@ static uint8_t play(unsigned seat, cpu_seat *c)
 		c->stick = stick;
 	}
 
+	/* (food it goes for in reach, with the Japanese set's FOOD BY BUTTON: taken with a press of attack) */
+	if (mod_japanese(MOD_SIMPSONS_JAPANESE_FOOD_BY_BUTTON) && c->food && standing && !c->strike_in
+		&& mod_pickup_food_reached(self))
+	{
+		c->strike_in = 6u;
+		log_move(seat, "takes food with a press");
+		return (uint8_t)(stick | CPU_ATTACK);
+	}
+
 	/* (a weapon in reach, nothing in hand: taken with a press of attack) */
 	if (l->arms && weapon == 0u && standing && !c->strike_in && mod_pickup_weapon_lying(self, &arm_reached) && arm_reached)
 	{

@@ -6,9 +6,9 @@
 	url = https://github.com/cheviman/arcade-lan
 [submodule "games/simpsons-decomp"]
 	path = games/simpsons-decomp
-	url = git@github.com:visions85/simpsons-decomp.git
+	url = git@github.com:visions85/simpsons-decomp-mod.git
 	branch = mod
 [submodule "games/simpsonsj-decomp"]
 	path = games/simpsonsj-decomp
-	url = git@github.com:visions85/simpsons-decomp.git
+	url = git@github.com:visions85/simpsonsj-decomp.git
 	branch = japan

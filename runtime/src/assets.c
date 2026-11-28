@@ -502,6 +502,7 @@ static int read_program_data(const char *folder)
 			mod_hud_load(folder);           /* (that game's players' panels) */
 			mod_title_load(folder);         /* (its title screen, for the console's title) */
 			mod_attract_load(folder);       /* (that game itself, for its attract) */
+			mod_japanese_load(folder);      /* (its Japanese set's features on its stages: CROSSOVER) */
 			snprintf(full, sizeof(full), "%s/simpsons/sprites.bin", folder);
 			if ((data = (uint8_t *)read_file(full, &size)) != NULL)
 			{

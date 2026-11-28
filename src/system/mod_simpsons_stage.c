@@ -242,6 +242,7 @@ void mod_simpsons_stage_start(void)
 {
 	const uint8_t *camera = camera_block();
 
+	mod_japanese_latch();   /* (the Japanese set's features it plays with: runtime/src/mod_japanese.c) */
 	mod_stage_black(0);
 	memset(&g_cam, 0, sizeof(g_cam));
 	memset(&g_ride, 0, sizeof(g_ride));
@@ -858,6 +859,7 @@ void mod_simpsons_spawns(void)
 			take(number, record);
 	}
 	put_in_early(view, scroll, level, players);
+	mod_japanese_things_frame();    /* (the Japanese set's things of its lists: objects/mod_goon.c) */
 	run_event();
 	g_list.held = g_list.held || g_list.event != NO_EVENT;
 	if (getenv("TMNT_STAGE_TRACE") && tmnt_board.frame % 40u == 0u)  /* (for comparing with that game's: frame, camera,

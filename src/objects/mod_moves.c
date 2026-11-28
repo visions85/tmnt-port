@@ -79,7 +79,7 @@ enum
 #define HURT_STATE 1u           /* (the object's state through a reaction here: a turtle's flinch, harmless to look at) */
 #define DEFEAT_FRAMES 120u
 #define IDLE_FRAMES 159u
-#define STILL_BOX_FRAMES 32u
+#define STILL_BOX_FRAMES (mod_japanese(MOD_SIMPSONS_JAPANESE_PLAYER_MOVES) ? 0x18u : 0x20u)    /* (JAPANESE PLAYER MOVES') */
 
 typedef struct
 {
