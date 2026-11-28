@@ -918,6 +918,7 @@ void mod_simpsons_stage_won(void)
 	g_end.state = STAGE_OVER;
 	g_end.frames = 0;
 	mod_springfield_clear_enemies();
+	mod_japanese_vital_bonus_start();       /* (the Japanese set's count of the life left: objects/mod_goon.c) */
 	if (log_on())
 		fprintf(stderr, "simpsons stage: frame %llu the stage is over: its enemies cleared, the players stopped\n",
 			(unsigned long long)tmnt_board.frame);

@@ -49,7 +49,7 @@
 /* MOD: with the pens of the extra palette's pages past its first; the shaded ones follow them all */
 #define STAGE_PEN       (PENS + 256 * (MOD_PAGES - 1))          /* (a trial: the other game's stage's backdrop's pens) */
 #define HUD_PEN         (STAGE_PEN + 16 * MOD_STAGE_ROWS)       /* (the other game's players' panels' pens) */
-#define MARKER_PEN      (HUD_PEN + 16 * MOD_HUD_COLOUR_ROWS)   /* (players 5 to 8's markers' pens: update_marker_colours) */
+#define MARKER_PEN      (HUD_PEN + 16 * MOD_HUD_PEN_ROWS)      /* (players 5 to 8's markers' pens: update_marker_colours) */
 #define SEAT_PEN        (MARKER_PEN + 16 * 4)                   /* (players 5 to 8's boxes' pens: update_seat_colours) */
 #define ALL_PENS        (SEAT_PEN + 16 * 4)
 /* MOD: the seats whose box is the other game's panel this frame (their characters are that game's, and the turtle
@@ -1506,10 +1506,18 @@ void tmnt_video_vblank_start(tmnt_frame *frame)
 
 				pulse = at < steps ? at : 2 * steps - 1 - at;
 			}
-			for (int entry = 0; hud && entry < 16 * MOD_HUD_COLOUR_ROWS; entry++)
+			const uint8_t *gauge_rows = mod_hud_gauge_rows();
+
+			for (int entry = 0; hud && entry < 16 * MOD_HUD_PEN_ROWS; entry++)
 			{
+				/* (the rows past the panels' four, the gauge's second and third bars' (mod_hud.c): their own colours, or
+				   the panels' rows 1 and 2's, whose pulse they take) */
+				const int row = entry >> 4, own_row = row < MOD_HUD_COLOUR_ROWS ? row : row - (MOD_HUD_COLOUR_ROWS - 1);
 				const uint8_t *colour = pulse >= 0 && (entry & 15) == 5
-					? hud->pulse + 3 * ((entry >> 4) * hud->pulse_steps + pulse) : hud->palette + 3 * entry;
+					? hud->pulse + 3 * (own_row * hud->pulse_steps + pulse)
+					: row < MOD_HUD_COLOUR_ROWS ? hud->palette + 3 * entry
+					: gauge_rows ? gauge_rows + 3 * (entry - 16 * MOD_HUD_COLOUR_ROWS)
+					: hud->palette + 3 * (16 * own_row + (entry & 15));
 				const uint8_t red = colour[0], green = colour[1], blue = colour[2];
 
 				g_colours[HUD_PEN + entry] = (uint32_t)red << 16 | (uint32_t)green << 8 | blue;
@@ -1638,7 +1646,7 @@ void tmnt_video_vblank_start(tmnt_frame *frame)
 					/* (not the staff roll's text and that game's maker's logo, in the stage's last row; nor that
 					   game's GAME OVER's letters, the panels' pens: its fade is of its layers and sprites) */
 					if ((g_stage_text && line[x] >= STAGE_PEN + 16 * (MOD_STAGE_ROWS - 1) && line[x] < STAGE_PEN + 16 * MOD_STAGE_ROWS)
-						|| (over && line[x] >= HUD_PEN && line[x] < HUD_PEN + 16 * MOD_HUD_COLOUR_ROWS))
+						|| (over && line[x] >= HUD_PEN && line[x] < HUD_PEN + 16 * MOD_HUD_PEN_ROWS))
 						continue;
 					const uint32_t r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
 

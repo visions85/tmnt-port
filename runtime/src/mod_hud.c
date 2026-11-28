@@ -21,6 +21,37 @@ static uint8_t g_seats;
 static int g_compact;           /* (MOD: the compact row of eight boxes) */
 static uint32_t g_compact_cells[8][MOD_COMPACT_ROWS * MOD_COMPACT_COLUMNS];
 
+/* MOD: the Japanese set's colours for the gauge's second and third bars (JAPANESE LIFE OVER FULL): two rows of their own,
+   the panels' 4 and 5 (the renderer's, runtime/src/video.c), each the panels' row that set draws that bar with (1, 2)
+   with that set's pens 10 and 12 for it (the ones it changes: 'rows', its fixed layer's palettes 1 to 3, 48 words,
+   xBGR, big-endian); the panels' own four rows are the seats' and their portraits', untouched. NULL: none */
+static uint8_t g_gauge_rows[2 * 16 * 3];
+static int g_gauge_on;
+
+void mod_hud_japanese_rows(const uint8_t *rows)
+{
+	g_gauge_on = rows != NULL && g_file != NULL;
+	if (!g_gauge_on)
+		return;
+	memcpy(g_gauge_rows, g_file + 4 + 3 * 16, sizeof(g_gauge_rows));     /* (the panels' rows 1 and 2) */
+	for (unsigned row = 0; row < 2u; row++)
+		for (unsigned pen = 10; pen <= 12u; pen += 2u)
+		{
+			const unsigned at = 16u * row + pen, word = (unsigned)rows[2u * at] << 8 | rows[2u * at + 1u];
+			const unsigned red = word & 31u, green = (word >> 5) & 31u, blue = (word >> 10) & 31u;
+
+			g_gauge_rows[3u * at] = (uint8_t)(red << 3 | red >> 2);
+			g_gauge_rows[3u * at + 1u] = (uint8_t)(green << 3 | green >> 2);
+			g_gauge_rows[3u * at + 2u] = (uint8_t)(blue << 3 | blue >> 2);
+		}
+}
+
+/* ... the two rows, or NULL when they are not on */
+const uint8_t *mod_hud_gauge_rows(void)
+{
+	return g_gauge_on ? g_gauge_rows : NULL;
+}
+
 void mod_hud_load(const char *folder)
 {
 	char path[1024];

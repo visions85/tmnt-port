@@ -625,6 +625,8 @@ uint32_t mod_goon_block_of(unsigned type)
 {
 	if (type == 0u)
 		return mod_goon_block();
+	if (type >= MOD_JAPANESE_TYPES)         /* (the Japanese features' pictures: runtime/src/mod_japanese.c) */
+		return mod_japanese_block(type - MOD_JAPANESE_TYPES);
 	return mod_characters_available() && type < MOD_GOON_TYPES ? read32(PROFILES + 4u + 8u * 8u + 8u + 4u * (type - 1u)) : 0u;
 }
 

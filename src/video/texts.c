@@ -619,7 +619,9 @@ uint32_t draw_health_bar(uint16_t player, uint8_t box_flags, uint32_t part_place
 	count = clear_health_bar((uint8_t)colour, part_place);
 	if ((box_flags & 0x80u) != 0u)
 		return count;
-	tiles = health_bar_tiles_ADDRESS + PLAYER(PLAYER_ADDRESS(0) + (int16_t)((uint32_t)player << 3))->health_bars * 8u;
+	/* MOD: (its table's 10 bars at most: the Japanese set's LIFE OVER FULL takes a player past them, its own gauge shows) */
+	tiles = health_bar_tiles_ADDRESS + (PLAYER(PLAYER_ADDRESS(0) + (int16_t)((uint32_t)player << 3))->health_bars < 10u
+		? PLAYER(PLAYER_ADDRESS(0) + (int16_t)((uint32_t)player << 3))->health_bars : 10u) * 8u;
 	count = 3u;
 	do
 	{

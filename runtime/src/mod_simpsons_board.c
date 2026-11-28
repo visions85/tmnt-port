@@ -98,6 +98,16 @@ EXPORTED int mod_simpsons_sound_start(const char *folder)
 
 /* A command for the board, as that game's program queues one: the command in the word's high byte, its argument in
    the low. 0 when the board is not running */
+/* MOD: the Japanese set's own effects 39 to 3C on this board (JAPANESE LIFE BONUS on the other game's stages: its
+   count's 3B), whose code is the decompilation's src/sound/japanese_effects.c, built in here; their patches and
+   priorities from that set's sound program (runtime/src/mod_japanese.c, japanese.bin's pieces) */
+void japanese_sound_effects_set(int on, const uint8_t patches[75], const uint8_t priorities[4]);
+
+EXPORTED void mod_simpsons_sound_japanese(int on, const uint8_t patches[75], const uint8_t priorities[4])
+{
+	japanese_sound_effects_set(on, patches, priorities);
+}
+
 EXPORTED int mod_simpsons_sound_command(unsigned word)
 {
 	if (!g_running)

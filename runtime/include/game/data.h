@@ -86,6 +86,12 @@ unsigned mod_japanese_byte(const char *name, size_t offset, unsigned otherwise);
 #define MOD_JAPANESE_THING 12u
 size_t mod_japanese_things(const uint8_t **records);
 unsigned mod_japanese_latches(void);
+void mod_simpsons_sound_japanese(int on, const uint8_t patches[75], const uint8_t priorities[4]);    /* (the board's) */
+void mod_japanese_vital_bonus_start(void);
+uint32_t mod_japanese_block(unsigned number);
+void mod_hud_japanese_rows(const uint8_t *rows);
+const uint8_t *mod_hud_gauge_rows(void);
+#define MOD_JAPANESE_TYPES 200u     /* (the types of the Japanese features' pictures, from 200: mod_goon_block_of) */
 uint32_t mod_turtle_of(uint32_t player);
 uint32_t mod_animation(uint32_t player, uint32_t animation, uint32_t routine_state);
 uint32_t mod_own_animation(uint32_t player, unsigned number);     /* (an extra character's own animations: 0 none) */
@@ -154,6 +160,7 @@ enum { MOD_PICKUPS_PELLET = 20, MOD_PICKUPS_HEIGHTS = 24, MOD_PICKUPS_WEAPONS = 
 #define MOD_HUD_COLUMNS 9
 #define MOD_HUD_ROWS 4
 #define MOD_HUD_COLOUR_ROWS 4
+#define MOD_HUD_PEN_ROWS 6      /* (and two more for the gauge's second and third bars: JAPANESE LIFE OVER FULL's) */
 #define MOD_HUD_PICTURES 11
 #define MOD_HUD_EMPTY 0xFFFFu
 /* MOD: the compact row of eight boxes (src/system/mod_select.c, compact_box), in place of the two rows of four while

@@ -48,6 +48,7 @@ static size_t g_piece_count;
 static const uint8_t *g_things;        /* (the Japanese stage lists' things: "SPW1"'s records, MOD_JAPANESE_THING bytes) */
 static size_t g_thing_count;
 static unsigned g_latches;              /* (how many stages have started: the things' code forgets which it put in) */
+static uint32_t g_blocks;               /* (the pictures' blocks' address, "JPD1"'s: 0 none) */
 static uint32_t g_wanted, g_latched;
 static int g_from_environment = -1;     /* (-1 till asked: TMNT_JAPANESE) */
 static uint32_t g_environment;
@@ -73,6 +74,7 @@ static void forget(void)
 	g_pieces = NULL;
 	g_file = NULL;
 	g_things = NULL;
+	g_blocks = 0u;
 	g_patch_count = g_piece_count = g_thing_count = 0;
 	g_latched = 0u;
 }
@@ -144,6 +146,17 @@ void mod_japanese_load(const char *folder)
 		n->bytes = g_file + at;
 		at += n->length;
 	}
+	if (at + 12u <= (size_t)size && memcmp(g_file + at, "JPD1", 4) == 0)
+	{
+		/* (the pictures' blocks: a piece of the program's data at its address, as data.bin; the mod's types 200 on) */
+		const uint32_t address = be32(g_file + at + 4u), length = be32(g_file + at + 8u);
+
+		if (at + 12u + length > (size_t)size)
+			goto bad;
+		if (length && assets_add_piece("simpsons_japanese_data", address, g_file + at + 12u, length))
+			g_blocks = address;
+		at += 12u + length;
+	}
 	if (at + 6u <= (size_t)size && memcmp(g_file + at, "SPW1", 4) == 0)
 	{
 		g_thing_count = be16(g_file + at + 4u);
@@ -183,6 +196,46 @@ void mod_japanese_latch(void)
 	}
 	g_latched = g_file ? (g_wanted | g_environment) : 0u;
 	g_latches++;
+	{
+		/* (the Japanese pictures' rows, in the extra palette's page 11's rows that none of the game's draws with: its
+		   row and its 32 bytes each, as the converter put them, JAPANESE_ROWS) */
+		size_t length = 0;
+		const uint8_t *rows = mod_japanese_piece("palette_rows", &length);
+
+		for (size_t at = 0; rows && at + 33u <= length; at += 33u)
+			if (rows[at] < 16u)
+				memcpy(&mod_palette[(16u * 11u + rows[at]) * 32u], rows + at + 1u, 32u);
+	}
+	{
+		/* (the panels' gauge in that set's colours with LIFE OVER FULL: its three bars, runtime/src/mod_hud.c) */
+		static const char *const k_rows[3] = { "palette_sets_0_0_rest", "palette_sets_0_0_rest_2", "palette_sets_0_0_rest_3" };
+		uint8_t rows[3 * 32];
+		int all = (g_latched & MOD_SIMPSONS_JAPANESE_LIFE_OVER_FULL) != 0u;
+
+		for (unsigned row = 0; row < 3u && all; row++)
+		{
+			size_t length = 0;
+			const uint8_t *piece = mod_japanese_piece(k_rows[row], &length);
+
+			if (!piece || length < 32u)
+				all = 0;
+			else
+				memcpy(rows + 32u * row, piece, 32u);
+		}
+		mod_hud_japanese_rows(all ? rows : NULL);
+	}
+#ifdef MOD_SIMPSONS_SOUND
+	{
+		/* (the board's Japanese effects, LIFE BONUS's count's sound: on with it, where the file has their pieces) */
+		size_t patches_length = 0, priorities_length = 0;
+		const uint8_t *patches = mod_japanese_piece("sound_fm_patches", &patches_length);
+		const uint8_t *priorities = mod_japanese_piece("sound_effect_priorities", &priorities_length);
+		const int on = (g_latched & MOD_SIMPSONS_JAPANESE_LIFE_BONUS) && patches && patches_length >= 75u && priorities
+			&& priorities_length >= 4u;
+
+		mod_simpsons_sound_japanese(on, on ? patches : NULL, on ? priorities : NULL);
+	}
+#endif
 	for (size_t index = 0; index < g_patch_count; index++)
 	{
 		const patch *p = &g_patches[index];
@@ -227,6 +280,18 @@ size_t mod_japanese_things(const uint8_t **records)
 unsigned mod_japanese_latches(void)
 {
 	return g_latches;
+}
+
+/* The block of one of the pictures the converter made for the features (the mod's types 200 on: its
+   JAPANESE_BLOCKS' order), as mod_goon_block_of gives the others'; 0 none */
+uint32_t mod_japanese_block(unsigned number)
+{
+	const uint8_t *count = g_blocks ? assets_data_at(g_blocks) : NULL;
+
+	if (!count || number >= (uint32_t)(count[0] << 24 | count[1] << 16 | count[2] << 8 | count[3]))
+		return 0u;
+	count = assets_data_at(g_blocks + 4u + 4u * number);
+	return count ? (uint32_t)(count[0] << 24 | count[1] << 16 | count[2] << 8 | count[3]) : 0u;
 }
 
 /* A byte of such a piece, or 'otherwise' where it has none (or is shorter) */

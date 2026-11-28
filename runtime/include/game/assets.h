@@ -47,6 +47,7 @@ const uint8_t *assets_piece(const char *name, size_t *size);
 /* The program's data at an address of its layout (NULL outside every piece); the same for the sound
    program's (its Z80 addresses) */
 const uint8_t *assets_data_at(uint32_t address);
+int assets_add_piece(const char *name, uint32_t address, const uint8_t *data, size_t size);
 const uint8_t *assets_sound_data_at(uint32_t address);
 
 /* The 'size' bytes of the 68000 program's data from 'address' the other way round, as the host's place of a

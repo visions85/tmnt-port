@@ -400,7 +400,10 @@ static void taken(uint32_t object, pickup *p, unsigned player)
 		const unsigned gives = DATA32(record(p->what) + 8u);
 		const unsigned bars = OBJECT(turtle)->health_bars + (gives * 10u + 20u) / 40u + (gives * 10u < 20u ? 1u : 0u);
 
-		OBJECT(turtle)->health_bars = (uint8_t)(bars > 10u ? 10u : bars);
+		/* (at most full, 10 bars; with the Japanese set's LIFE OVER FULL on the other game's stages three times it) */
+		const unsigned most = JAPANESE(LIFE_OVER_FULL) && mod_springfield() ? 30u : 10u;
+
+		OBJECT(turtle)->health_bars = (uint8_t)(bars > most ? most : bars);
 		turtle_save_health(0u, turtle);
 		mod_voice(player, MOD_VOICE_EATING);
 	}

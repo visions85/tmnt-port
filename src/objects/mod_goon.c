@@ -28,6 +28,7 @@
 #define GOON_KIND 0x7Eu         /* a kind none of the game's tables has: run_objects hands it here */
 /* OPTIONS > MOD > JAPANESE FEATURES' switch on for the stage (runtime/src/mod_japanese.c): the Japanese set's way */
 #define JAPANESE(feature) mod_japanese(MOD_SIMPSONS_JAPANESE_##feature)
+#define JAPANESE_STONE_TYPE 202u   /* (Butte's stack's thing's pictures: mod/tools/mapping.py, JAPANESE_BLOCKS) */
 #define NOBODY SEATS            /* an enemy's target (a seat, 0 to 7) when it has none */
 
 /* its routines, numbered as the engine expects an enemy's (4: it was hit) */
@@ -5567,6 +5568,11 @@ static void enter(uint32_t object, goon *g)
 		g->block = g->type;
 		g->type = g->type == 35u ? 1u : 0u;
 	}
+	if (OBJECT(object)->parameter == JAPANESE_STONE_TYPE && mod_goon_block_of(JAPANESE_STONE_TYPE) != 0u)
+	{
+		g->type = 72u;          /* (Butte's stack's thing: Butte's stone, a thing to throw, in its own pictures) */
+		g->block = JAPANESE_STONE_TYPE;
+	}
 	g_type = g->type;
 	g_block = g->block ? g->block : g->type;
 	/* (with JAPANESE HAT THROWERS, a hat thrower is of the Japanese set's kind or the World set's by chance, half and
@@ -10236,19 +10242,56 @@ static unsigned hu_time(unsigned look);
 #define JAPANESE_ITEM_HAT 21u   /* (a goon's 'hat' no other has: the puff of a box broken) */
 #define JT_THINGS 64u
 
+#define JAPANESE_BOX_TYPE 201u     /* (the visible box's pictures: mod/tools/mapping.py, JAPANESE_BLOCKS) */
+#define JAPANESE_STRONGBOX_TYPE 203u
+#define STRONGBOX_WORK 8u           /* (blows it takes to open: Homer's count twice, as that set's lift's presses)*/
+
 static struct
 {
 	unsigned latch;                 /* (the stage's start it is of: runtime/src/mod_japanese.c) */
 	uint8_t state[JT_THINGS];       /* (each thing of the list: 0 not yet due, 1 waiting where it is, 2 done) */
+	uint32_t object[JT_THINGS];     /* (a visible box's object) */
 } g_jt;
+
+static unsigned japanese_look_time(unsigned type, unsigned look);
 
 static void run_japanese_item(uint32_t object, goon *g)
 {
+	if (g->step == 0u)              /* (a visible box standing: the things' frame tests the blows on it) */
+	{
+		if ((int16_t)OBJECT(object)->screen_x < MOD_SCREEN_LEFT - 0x40)
+		{
+			g->hat = 0u;
+			remove_object(object);
+		}
+		return;
+	}
 	if (g->timer != 0u && --g->timer == 0u)
 	{
+		if (g->step == 2u)      /* (the strongbox open: its burst, its sound, its food left) */
+		{
+			kt_look(object, 2u);
+			effect(0x6C00u, 0u);
+			mod_drop_thing(object, 0u);     /* (that set's food 0B, its own: here the burger, as much life) */
+			g->step = 3u;
+			g->timer = (uint8_t)japanese_look_time(JAPANESE_STRONGBOX_TYPE, 2u);
+			return;
+		}
 		g->hat = 0u;
 		remove_object(object);
 	}
+}
+
+/* a look's time once round in a block other than the object's own */
+static unsigned japanese_look_time(unsigned type, unsigned look)
+{
+	const unsigned own = g_block;
+	unsigned time;
+
+	g_block = type;
+	time = time_of(look + 1u);
+	g_block = own;
+	return time < 255u ? (time ? time : 1u) : 255u;
 }
 
 /* whether a player's blow lands on a hidden box this frame: the engine's test of a blow (src/engine/sprites.c,
@@ -10261,8 +10304,8 @@ static int japanese_box_hit(int screen_x, int screen_y, int height)
 		uint32_t attack;
 		int attack_x, up;
 
-		if (!in_play(seat) || (OBJECT(turtle)->flags & 4u) == 0u)
-			continue;
+		if (!in_play(seat) || (OBJECT(turtle)->flags & 4u) == 0u || (OBJECT(turtle)->flags & 8u) != 0u)
+			continue;       /* (no blow out, or one that has landed already) */
 		attack = OBJECT(turtle)->frame;
 		if (ATTACK_FRAME(attack)->attack_depth < 0)
 			continue;
@@ -10284,16 +10327,24 @@ static int japanese_box_hit(int screen_x, int screen_y, int height)
 
 static void japanese_box_break(unsigned number, const uint8_t *record, int screen_x, int screen_y, unsigned seat)
 {
-	const unsigned what = record[9];
+	const unsigned what = record[9], count = 1u + ((record[10] >> 1) & 7u);
 	const uint32_t puff = kt_make_of(HU_TYPE, 0u, 0u, screen_x, screen_y, record[7], HU_LOOK_PUFF);
 
 	effect(0x1C00u, 0u);
+	if (what == 0xFEu)              /* (Butte's stack: its thing to throw, lying) */
+		springfield_put(JAPANESE_STONE_TYPE, screen_x, screen_y, 0u, 0u, 0u, 0u);
 	if (puff != 0u)
 	{
 		goon_of(puff)->hat = JAPANESE_ITEM_HAT;
+		goon_of(puff)->step = 1u;
 		goon_of(puff)->timer = (uint8_t)(hu_time(HU_LOOK_PUFF) < 255u ? hu_time(HU_LOOK_PUFF) : 255u);
-		if (what < 0x80u)
-			mod_drop_thing(puff, what);
+		for (unsigned each = 0; what < 0x80u && each < count; each++)   /* (a stack's two: 24 to either side) */
+		{
+			const uint32_t made = mod_drop_thing(puff, what);
+
+			if (made != 0u && count > 1u)
+				OBJECT(made)->x += (uint32_t)((each ? 24 : -24) * 256);
+		}
 	}
 	if (getenv("TMNT_GOONS_LOG"))
 		fprintf(stderr, "frame %llu: the Japanese set's hidden box %u broken by player %u, what it holds %02x\n",
@@ -10312,6 +10363,7 @@ void mod_japanese_things_frame(void)
 	{
 		g_jt.latch = mod_japanese_latches();
 		memset(g_jt.state, 0, sizeof(g_jt.state));
+		memset(g_jt.object, 0, sizeof(g_jt.object));
 	}
 	for (size_t number = 0; number < count && number < JT_THINGS; number++)
 	{
@@ -10324,7 +10376,8 @@ void mod_japanese_things_frame(void)
 		const int screen_x = across - scroll + 96, screen_y = depth < 0x10 ? 0x10 : depth > deepest ? deepest : depth;
 		int seat;
 
-		if (record[0] != chosen || !mod_japanese(1u << record[11]) || g_jt.state[number] == 2u)
+		if (record[0] != chosen || !mod_japanese(1u << record[11]) || g_jt.state[number] == 2u
+			|| (record[8] == 0xD5u && record[9] >= 0x80u && record[9] != 0xFEu))     /* (a stack with nothing of the mod's) */
 			continue;
 		if (g_jt.state[number] == 0u)
 		{
@@ -10336,10 +10389,85 @@ void mod_japanese_things_frame(void)
 					(unsigned long long)tmnt_board.frame, (unsigned)number, record[8], across, record[7],
 					record[10] ? ", hidden" : "");
 		}
-		if (record[8] == 0xD9u && record[10] && (seat = japanese_box_hit(screen_x, screen_y, record[7])) >= 0)
+		if ((record[8] == 0xD9u || record[8] == 0xD5u) && (record[10] & 1u)
+			&& (seat = japanese_box_hit(screen_x, screen_y, record[7])) >= 0)
 		{
 			japanese_box_break((unsigned)number, record, screen_x, screen_y, (unsigned)seat);
 			g_jt.state[number] = 2u;
+		}
+		else if (record[8] == 0xD7u)
+		{
+			/* (the strongbox: standing in its pictures where it is, worked at by the players' blows) */
+			uint32_t box = g_jt.object[number];
+
+			if (box == 0u && mod_goon_block_of(JAPANESE_STRONGBOX_TYPE) != 0u
+				&& (box = kt_make_of(JAPANESE_STRONGBOX_TYPE, 0u, 0u, screen_x, screen_y, record[7], 0u)) != 0u)
+			{
+				goon_of(box)->hat = JAPANESE_ITEM_HAT;
+				goon_of(box)->step = 0u;
+				goon_of(box)->kept = 0u;
+				g_jt.object[number] = box;
+			}
+			if (box == 0u)
+				continue;
+			if ((OBJECT(box)->kind & 0x7Fu) != GOON_KIND || goon_of(box)->hat != JAPANESE_ITEM_HAT)
+			{
+				g_jt.state[number] = 2u;
+				continue;
+			}
+			if ((seat = japanese_box_hit((int16_t)OBJECT(box)->screen_x, (int16_t)OBJECT(box)->screen_y,
+				OBJECT(box)->height_whole)) < 0)
+				continue;
+			goon_of(box)->kept = (uint8_t)(goon_of(box)->kept + (mod_player_character[seat & 7] == 7u ? 2u : 1u));
+			effect(0x6500u, 0u);
+			if (goon_of(box)->kept < STRONGBOX_WORK)
+				continue;
+			kt_look(box, 1u);
+			goon_of(box)->step = 2u;
+			goon_of(box)->timer = (uint8_t)japanese_look_time(JAPANESE_STRONGBOX_TYPE, 1u);
+			g_jt.state[number] = 2u;
+			if (getenv("TMNT_GOONS_LOG"))
+				fprintf(stderr, "frame %llu: the Japanese set's strongbox opened by player %u\n",
+					(unsigned long long)tmnt_board.frame, (unsigned)seat + 1u);
+		}
+		else if (record[8] == 0xD9u && !(record[10] & 1u))
+		{
+			/* (the visible box: standing in its pictures where it is; a blow breaks it, what it holds left there) */
+			uint32_t box = g_jt.object[number];
+
+			if (box == 0u && mod_goon_block_of(JAPANESE_BOX_TYPE) != 0u
+				&& (box = kt_make_of(JAPANESE_BOX_TYPE, 0u, 0u, screen_x, screen_y, record[7], 0u)) != 0u)
+			{
+				goon_of(box)->hat = JAPANESE_ITEM_HAT;
+				goon_of(box)->step = 0u;
+				g_jt.object[number] = box;
+				if (getenv("TMNT_GOONS_LOG"))
+					fprintf(stderr, "goon %u frame %llu: the Japanese set's box %u stands at %d, %d\n",
+						(unsigned)((box - OBJECT_ADDRESS(0)) / 0x50u), (unsigned long long)tmnt_board.frame,
+						(unsigned)number, screen_x, screen_y);
+			}
+			if (box == 0u)
+				continue;
+			if ((OBJECT(box)->kind & 0x7Fu) != GOON_KIND || goon_of(box)->hat != JAPANESE_ITEM_HAT)
+			{
+				g_jt.state[number] = 2u;        /* (gone off the screen) */
+				continue;
+			}
+			if ((seat = japanese_box_hit((int16_t)OBJECT(box)->screen_x, (int16_t)OBJECT(box)->screen_y,
+				OBJECT(box)->height_whole)) < 0)
+				continue;
+			effect(0x1C00u, 0u);
+			kt_look(box, 1u);
+			goon_of(box)->step = 1u;
+			goon_of(box)->timer = (uint8_t)japanese_look_time(JAPANESE_BOX_TYPE, 1u);
+			if (record[9] == 0xDAu)         /* (Dreamland's holds a bomb) */
+				springfield_put(108u, (int16_t)OBJECT(box)->screen_x, (int16_t)OBJECT(box)->screen_y, 0u, 0u, 0u, 0u);
+			else if (record[9] < 0x80u)
+				mod_drop_thing(box, record[9]);
+			g_jt.state[number] = 2u;
+			if (getenv("TMNT_GOONS_LOG"))
+				fprintf(stderr, "frame %llu: the Japanese set's box %u broken by player %u, what it holds %02x\n",
+					(unsigned long long)tmnt_board.frame, (unsigned)number, (unsigned)seat + 1u, record[9]);
 		}
 		else if (record[8] == 0xE1u || record[8] == 0xDAu)
 		{
@@ -22206,6 +22334,17 @@ static void br_step(uint32_t object)
 	const int xs = OBJECT(object)->x_speed, ys = OBJECT(object)->y_speed;
 	const int ahead = xs > 0 ? xs + 0x2000 : xs < 0 ? xs - 0x2000 : 0;
 
+	/* (the Japanese set's turns back where its next step would take it within 79 of the screen's top: here past the
+	   depth 6E, as far back; its speed up and down and its walk's direction the other way) */
+	if (JAPANESE(BOSSES) && ys > 0 && (int16_t)OBJECT(object)->screen_y + ys / 256 > 0x6E)
+	{
+		OBJECT(object)->y_speed = (int16_t)-ys;
+		g_br.walk_direction = (0u - g_br.walk_direction) & 0xFFu;
+		if (getenv("TMNT_GOONS_LOG"))
+			fprintf(stderr, "frame %llu: Mr. Burns' robot turns back near the screen's top (the Japanese set's)\n",
+				(unsigned long long)tmnt_board.frame);
+	}
+
 	if (mod_simpsons_floor_under(object) != 0xFF)
 	{
 		if (sm_wall(object, ahead, 0))
@@ -22964,8 +23103,9 @@ static struct
 {
 	unsigned state, f, story_f, maggie_step, maggie_wait, bounces, walkers, page, gesture, tossed_step, zoom, family_zoom;
 	bool story, maggie_done, landed, turtles_stay;
-	bc_actor ball, maggie, piece[3], walker[7], burns, cast[SEATS];
+	bc_actor ball, maggie, piece[3], walker[7], burns, cast[SEATS], japanese[7];
 	uint8_t walker_set[7], walker_step[7];
+	uint8_t japanese_wait[7], japanese_run[7], japanese_stop[7];    /* (JAPANESE ENDING CAST's seven) */
 	int16_t walker_stop[7];
 	int sx, sy;                     /* (where Mr. Burns lies, on the screen) */
 } g_pe;
@@ -23166,6 +23306,75 @@ static void pe_walker(unsigned type, unsigned look, unsigned set, int x, int dep
 	g_pe.walkers++;
 }
 
+/* The Japanese set's seven more at the reunion (JAPANESE ENDING CAST): Santa's Little Helper, the cats and the rest,
+   from its table (stage_8_end_reunion_table: each one's set, its run and the animation it stops on, its place from
+   the reunion's spot, its wait and its run), the mod's type 200's looks (mod/tools/mapping.py, JAPANESE_CAST): each
+   waits, then runs in from the left at 140 a frame its while, and stops on its animation */
+#define JAPANESE_CAST_TYPE 200u
+#define JAPANESE_CAST_ROWS ((16u * 12u + 5u) * 32u)    /* (the power plant's page's rows 5 and 6, in mod_palette) */
+static uint8_t g_pe_kept_rows[64];
+static bool g_pe_rows_kept;
+
+static void pe_japanese_cast(void)
+{
+	static const uint8_t k_sets[6] = { 0xA5, 0xA6, 0xA7, 0xA8, 0xC5, 0x86 };    /* (JAPANESE_CAST's order) */
+
+	if (mod_goon_block_of(JAPANESE_CAST_TYPE) == 0u)
+		return;
+	/* (that scene's sprite rows 5 and 6 there, the dog's and the cat's, in the power plant's page's while it lasts: those
+	   of the ending's family on the hill and of the end scene's pictures, kept to be put back) */
+	{
+		size_t length = 0;
+		const uint8_t *rows = mod_japanese_piece("stage_8_end_reunion_rows", &length);
+
+		if (rows && length >= 64u)
+		{
+			memcpy(g_pe_kept_rows, &mod_palette[JAPANESE_CAST_ROWS], 64u);
+			memcpy(&mod_palette[JAPANESE_CAST_ROWS], rows, 64u);
+			g_pe_rows_kept = true;
+		}
+	}
+	for (unsigned each = 0; each < 7u; each++)
+	{
+		const unsigned at = 9u * each, set = mod_japanese_byte("stage_8_end_reunion_table", at, 0u);
+		const int dx = (int16_t)(mod_japanese_byte("stage_8_end_reunion_table", at + 3u, 0u) << 8
+			| mod_japanese_byte("stage_8_end_reunion_table", at + 4u, 0u));
+		const int dy = (int16_t)(mod_japanese_byte("stage_8_end_reunion_table", at + 5u, 0u) << 8
+			| mod_japanese_byte("stage_8_end_reunion_table", at + 6u, 0u));
+		unsigned look = 0;
+
+		while (look < 6u && k_sets[look] != set)
+			look++;
+		if (look >= 6u)
+			continue;
+		pe_put(&g_pe.japanese[each], JAPANESE_CAST_TYPE, 2u * look, g_pe.sx + dx, g_pe.sy + dy, 0);
+		bc_face(&g_pe.japanese[each], 1);
+		g_pe.japanese_stop[each] = (uint8_t)(2u * look + 1u);
+		g_pe.japanese_wait[each] = (uint8_t)mod_japanese_byte("stage_8_end_reunion_table", at + 7u, 0x40u);
+		g_pe.japanese_run[each] = (uint8_t)mod_japanese_byte("stage_8_end_reunion_table", at + 8u, 0xC0u);
+	}
+	pe_log("the Japanese set's seven more come to the reunion");
+}
+
+static void pe_japanese_cast_frame(void)
+{
+	for (unsigned each = 0; each < 7u; each++)
+	{
+		bc_actor *a = &g_pe.japanese[each];
+
+		if (!a->on)
+			continue;
+		if (g_pe.japanese_wait[each] != 0u)
+			g_pe.japanese_wait[each]--;
+		else if (g_pe.japanese_run[each] != 0u)
+		{
+			OBJECT(a->object)->x += 0x140u;         /* (moved without bc_move: they come from past the screen's left) */
+			if (--g_pe.japanese_run[each] == 0u)
+				bc_look(a, g_pe.japanese_stop[each]);
+		}
+	}
+}
+
 static void pe_reunion_start(void)
 {
 	unsigned present = 0, standers = 0, walkers = 0;
@@ -23221,6 +23430,8 @@ static void pe_reunion_start(void)
 		pe_walker(PE_TYPE, PE_SELMA_WALK, 5u, g_pe.sx - 0x1A0, g_pe.sy + 0x10, g_pe.sx - 0x20);
 		pe_walker(PE_TYPE, PE_GRAMPA_WALK, 6u, g_pe.sx - 0x180, g_pe.sy + 0x10, g_pe.sx - 0x40);
 	}
+	if (JAPANESE(ENDING_CAST))
+		pe_japanese_cast();
 	pe_log("the reunion in the office");
 }
 
@@ -23237,6 +23448,7 @@ static void pe_reunion(void)
 	}
 	if (g_pe.f < 0x80u && (tmnt_board.frame & 0x1Fu) == 0u)
 		effect(0x4500u, 0u);
+	pe_japanese_cast_frame();
 	for (unsigned each = 0; each < g_pe.walkers; each++)
 	{
 		bc_actor *a = &g_pe.walker[each];
@@ -23511,6 +23723,13 @@ static void plant_end_frame(void)
 			bc_end(&g_pe.walker[each]);
 		for (unsigned seat = 0; seat < SEATS; seat++)
 			bc_end(&g_pe.cast[seat]);
+		for (unsigned each = 0; each < 7u; each++)
+			bc_end(&g_pe.japanese[each]);
+		if (g_pe_rows_kept)             /* (the page's rows as they were) */
+		{
+			memcpy(&mod_palette[JAPANESE_CAST_ROWS], g_pe_kept_rows, 64u);
+			g_pe_rows_kept = false;
+		}
 		bc_end(&g_pe.burns);
 		bc_end(&g_pe.maggie);
 		mod_stage_pictures(5, 6);
@@ -24115,8 +24334,98 @@ void mod_music_game_over(void)
 static uint64_t g_robot_seen;
 static bool g_robot_tune;
 
+/* ---- the Japanese set's VITAL BONUS (JAPANESE LIFE BONUS) ----
+
+   At a stage's end that set counts each player's life left into its score (its closing scenes' marks: the ends of its
+   stages but the forest's and the power plant's): a point for every 2 of a life of 40 (a bar here is 4 of it), a
+   point every 4 frames for each player at once, its sound (that set's effect 3B, on the board with LIFE BONUS:
+   runtime/src/mod_japanese.c) every 8; VITAL BONUS over the stage in that game's font, each player's points under it
+   in its panel's colour, until a second after the count. The players keep their life. */
+#define VB_ROW 8u
+#define VB_COLUMN(length) (13u + (40u - (unsigned)(length)) / 2u)
+
+static struct
+{
+	bool on;
+	unsigned left[SEATS], counted[SEATS], frames, after;
+} g_vb;
+
+static void vital_bonus_lines(bool shown)
+{
+	char line[24];
+	unsigned row = VB_ROW + 2u;
+
+	mod_text_line(VB_ROW, VB_COLUMN(11), shown ? "VITAL BONUS" : "", 0u);
+	for (unsigned seat = 0; seat < SEATS; seat++)
+	{
+		if (!in_play(seat) && g_vb.counted[seat] == 0u && g_vb.left[seat] == 0u)
+			continue;
+		snprintf(line, sizeof(line), "%uP %3u", seat + 1u, g_vb.counted[seat]);
+		mod_text_line(row++, VB_COLUMN(strlen(line)), shown ? line : "", seat & 3u);
+	}
+}
+
+void mod_japanese_vital_bonus_start(void)
+{
+	const unsigned chosen = mod_stage_chosen();
+
+	if (!JAPANESE(LIFE_BONUS) || chosen == 0u || chosen == 3u || chosen >= 9u || g_vb.on)
+		return;
+	memset(&g_vb, 0, sizeof(g_vb));
+	for (unsigned seat = 0; seat < SEATS; seat++)
+		if (in_play(seat))
+			g_vb.left[seat] = 4u * OBJECT(SEAT_OBJECT(seat))->health_bars;
+	g_vb.on = true;
+	if (getenv("TMNT_GOONS_LOG"))
+		fprintf(stderr, "frame %llu: VITAL BONUS (the Japanese set's): the players' life counted into their scores\n",
+			(unsigned long long)tmnt_board.frame);
+}
+
+static void vital_bonus_frame(void)
+{
+	bool counting = false;
+
+	if (!g_vb.on)
+		return;
+	g_vb.frames++;
+	for (unsigned seat = 0; seat < SEATS; seat++)
+		counting = counting || g_vb.left[seat] >= 2u;
+	if (mod_simpsons_stage_done() || !mod_springfield())    /* (the stage over before the count: the rest at once) */
+	{
+		for (unsigned seat = 0; seat < SEATS; seat++)
+			if (g_vb.left[seat] >= 2u)
+				mod_add_points(seat, g_vb.left[seat] / 2u);
+		vital_bonus_lines(false);
+		g_vb.on = false;
+		return;
+	}
+	if (counting && (g_vb.frames & 3u) == 0u)
+	{
+		for (unsigned seat = 0; seat < SEATS; seat++)
+			if (g_vb.left[seat] >= 2u)
+			{
+				g_vb.left[seat] -= 2u;
+				g_vb.counted[seat]++;
+				mod_add_points(seat, 1u);
+			}
+		if ((g_vb.frames & 7u) == 0u)
+			mod_sound_command(0x3B00u);
+	}
+	else if (!counting && ++g_vb.after > 60u)
+	{
+		vital_bonus_lines(false);
+		g_vb.on = false;
+		if (getenv("TMNT_GOONS_LOG"))
+			fprintf(stderr, "frame %llu: VITAL BONUS over: %u %u %u %u points\n", (unsigned long long)tmnt_board.frame,
+				g_vb.counted[0], g_vb.counted[1], g_vb.counted[2], g_vb.counted[3]);
+		return;
+	}
+	vital_bonus_lines(true);
+}
+
 void mod_goon_frame(void)
 {
+	vital_bonus_frame();
 	if (g_title_until != 0u && tmnt_board.frame >= g_title_until)   /* (Springfield's title's time is up) */
 	{
 		springfield_line(13u, "");

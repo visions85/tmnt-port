@@ -670,6 +670,38 @@ static const uint8_t *data_at(const data_region *region, uint32_t address)
 	return address < found->address + found->size ? found->data + (address - found->address) : NULL;
 }
 
+/* MOD: a piece of data more at 'address', a copy of 'data' (the Japanese features' pictures: runtime/src/mod_japanese.c),
+   among the program's, as data.bin is; 0 without memory or where it would overlap one */
+int assets_add_piece(const char *name, uint32_t address, const uint8_t *data, size_t size)
+{
+	piece *pieces;
+	size_t at = 0;
+	uint8_t *copy;
+
+	if (!size || data_at(&g_program, address) || data_at(&g_program, (uint32_t)(address + size - 1u))
+		|| !(copy = malloc(size)))
+		return 0;
+	if (!(pieces = realloc(g_program.pieces, (g_program.count + 1u) * sizeof(*pieces))))
+	{
+		free(copy);
+		return 0;
+	}
+	g_program.pieces = pieces;
+	while (at < g_program.count && g_program.pieces[at].address < address)
+		at++;
+	memmove(&g_program.pieces[at + 1u], &g_program.pieces[at], (g_program.count - at) * sizeof(*pieces));
+	g_program.count++;
+	memset(&g_program.pieces[at], 0, sizeof(*pieces));
+	memcpy(copy, data, size);
+	g_program.pieces[at].name = (char *)name;
+	g_program.pieces[at].group = "simpsons";
+	g_program.pieces[at].address = address;
+	g_program.pieces[at].data = copy;
+	g_program.pieces[at].size = size;
+	g_program.pieces[at].texted = 1;
+	return 1;
+}
+
 const uint8_t *assets_data_at(uint32_t address)
 {
 	return data_at(&g_program, address & 0xFFFFFF);

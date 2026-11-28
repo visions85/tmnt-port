@@ -222,13 +222,18 @@ void mod_hud_frame(void)
 		if (playing)
 		{
 			const unsigned bars = OBJECT(SEAT_OBJECT(seat))->health_bars;
-			const unsigned life = 4u * (bars < 10u ? bars : 10u), lives = PLAYER(player)->lives_low;
+			/* (with the Japanese set's LIFE OVER FULL its gauge of 120 of life, 95 steps in three bars of 32, each over
+			   the last in another colour row: 3, then the panels' rows 4 and 5, which are that set's for them:
+			   runtime/src/mod_hud.c) */
+			const bool over = mod_japanese(MOD_SIMPSONS_JAPANESE_LIFE_OVER_FULL) != 0;
+			const unsigned life = 4u * (bars < (over ? 30u : 10u) ? bars : (over ? 30u : 10u)), lives = PLAYER(player)->lives_low;
+			unsigned row = 3u;
 
 			hud_picture(cells, hud, MOD_HUD_FOOT, seat & 3u);
 			hud_picture(cells, hud, k_portraits[mod_player_character[seat] & 3u], seat & 3u);
 			/* (the gauge, as that game draws it: 32 steps, 31 for 40 of life and one, which it goes toward a step
 			   every 3 frames; a cell is 8 of them, the gauge's colour row 3, whoever's) */
-			const unsigned target = life ? 31u * life / 40u + 1u : 0u;
+			const unsigned target = life ? (over ? 95u * life / 120u : 31u * life / 40u) + 1u : 0u;
 			unsigned shown;
 
 			if (g_gauge_wait[seat] != 0u)
@@ -239,12 +244,22 @@ void mod_hud_frame(void)
 				g_gauge_wait[seat] = 2u;
 			}
 			shown = g_gauge[seat];
+			if (over && shown > 32u)
+			{
+				shown -= 32u;
+				row = 4u;
+				if (shown > 32u)
+				{
+					shown -= 32u;
+					row = 5u;
+				}
+			}
 			for (unsigned cell = 0; cell < 4u; cell++, shown = shown > 8u ? shown - 8u : 0u)
 			{
 				const unsigned step = shown > 8u ? 8u : shown;
 
-				cells[1 * MOD_HUD_COLUMNS + 3 + cell] = (uint16_t)(hud_tile(hud->steps, 2u * step) | 3u << 12);
-				cells[2 * MOD_HUD_COLUMNS + 3 + cell] = (uint16_t)(hud_tile(hud->steps, 2u * step + 1u) | 3u << 12);
+				cells[1 * MOD_HUD_COLUMNS + 3 + cell] = (uint16_t)(hud_tile(hud->steps, 2u * step) | row << 12);
+				cells[2 * MOD_HUD_COLUMNS + 3 + cell] = (uint16_t)(hud_tile(hud->steps, 2u * step + 1u) | row << 12);
 			}
 			{
 				/* (the lives, a binary-coded decimal: a blank for a single digit's tens) */
@@ -289,7 +304,7 @@ void mod_hud_frame(void)
 		{
 			if (digit > 0u && score == 0u)
 				break;
-			cells[8 - digit] = (uint16_t)(hud_tile(hud->small, score & 15u < 10u ? score & 15u : 0u));
+			cells[8 - digit] = (uint16_t)(hud_tile(hud->small, (score & 15u) < 10u ? score & 15u : 0u));
 		}
 		mod_hud_set(seat, 1, cells);
 	}
