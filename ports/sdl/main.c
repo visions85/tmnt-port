@@ -55,6 +55,7 @@
 
 #include "game/assets.h"
 #include "game/extract.h"
+#include "game/data.h"    /* (MOD: the Japanese features' names in tmnt.ini) */
 #include "game/game.h"
 #include "tmnt/machine.h"
 #include "tmnt/program.h"
@@ -1579,6 +1580,14 @@ static void save_settings(void)
 	fprintf(output, "\ncpu_level=%d\n", settings->cpu_last_level);
 	fprintf(output, "cheats=%s%s%s\n", settings->cheat_lives ? "lives," : "", settings->cheat_health ? "health," : "",
 		settings->cheat_one_hit ? "one_hit," : "");    /* MOD: OPTIONS > CHEATS on */
+	fprintf(output, "simpsons_japanese=");    /* MOD: OPTIONS > MOD > JAPANESE FEATURES on, by name */
+	for (int bit = 0, first = 1; bit < MOD_SIMPSONS_JAPANESE_COUNT; bit++)
+		if (settings->simpsons_japanese & (1u << bit))
+		{
+			fprintf(output, "%s%s", first ? "" : ",", mod_simpsons_japanese_name(bit));
+			first = 0;
+		}
+	fprintf(output, "\n");
 	fclose(output);
 }
 
@@ -1682,6 +1691,24 @@ static void load_settings(void)
 				if (*at != ',')
 					break;
 				at++;
+			}
+		}
+		else if (strncmp(line, "simpsons_japanese=", 18) == 0)    /* MOD: the names it knows, the others left out */
+		{
+			const char *at = line + 18;
+
+			settings->simpsons_japanese = 0u;
+			while (*at && *at != '\n' && *at != '\r')
+			{
+				size_t length = strcspn(at, ",\r\n");
+
+				for (int bit = 0; bit < MOD_SIMPSONS_JAPANESE_COUNT; bit++)
+					if (strlen(mod_simpsons_japanese_name(bit)) == length
+						&& strncmp(at, mod_simpsons_japanese_name(bit), length) == 0)
+						settings->simpsons_japanese |= 1u << bit;
+				at += length;
+				if (*at == ',')
+					at++;
 			}
 		}
 		else if (strncmp(line, "cheats=", 7) == 0)    /* MOD */

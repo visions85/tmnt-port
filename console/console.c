@@ -692,6 +692,8 @@ void run_attract(void)
 	   (runtime/src/mod_attract.c), of the set OPTIONS > MOD > SIMPSONS VERSION chooses (never changed while it is
 	   played) */
 	mod_simpsons_choose(simpsons_version_of(console_settings.simpsons_version));
+	mod_simpsons_set_features(console_settings.simpsons_japanese);    /* (OPTIONS > MOD > JAPANESE FEATURES: the World set
+	                                                                     takes them where no game of it is on) */
 	mod_attract_want(console.page == PAGE_ATTRACT && console_settings.mod_game == 1 && mod_stage_choices() > 1u);
 	if (console.page == PAGE_ATTRACT)
 	{
@@ -843,6 +845,7 @@ void console_overlay(console_picture *frame)
 		menu_overlay(frame);
 	boss_rush_overlay(frame);
 	turtle_change_overlay(frame);
+	simpsons_choice_overlay(frame);    /* (MOD: CHARACTER CHOICE over The Simpsons) */
 	if (console_lan_playing() && game_state < GAME_STATE_ATTRACT)
 	{
 		/* (a LAN game's start: the board's boot, its RAM and ROM checks, under black) */
@@ -963,8 +966,9 @@ void console_controls_held(const uint8_t pressed[CONSOLE_PLAYERS])
 void console_describe(char *text, size_t size)
 {
 	static const char *const pages[] = { "presentation", "attract", "menu", "splinter way", "level select", "options",
-		"video", "mod", "cheats", "sound test", "controls", "lan", "lan name", "lan rooms", "lan room", "choice", "starting",
-		"game", "simpsons" };    /* (MOD: by the pages' order, console_internal.h: CHEATS after MOD, THE SIMPSONS last) */
+		"video", "mod", "cheats", "japanese", "sound test", "controls", "lan", "lan name", "lan rooms", "lan room", "choice",
+		"starting", "game", "simpsons" };    /* (MOD: by the pages' order, console_internal.h: CHEATS after MOD, JAPANESE
+		                                        FEATURES after it, THE SIMPSONS last) */
 	_Static_assert(sizeof(pages) / sizeof(pages[0]) == PAGE_SIMPSONS + 1, "a name for each page, in its order");
 
 	size_t length;

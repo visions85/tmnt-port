@@ -80,24 +80,6 @@ static const uint8_t *entry_of(unsigned entry)
 	return camera + CAM_ENTRIES + 1u + MOD_CAMERA_ENTRY * entry;
 }
 
-/* WIDE (runtime/src/mod_stage.c, mod_stage_room): the furthest the camera goes across, by its record (its entries'
-   stops and the places it goes on from): the map past that and the screen is no part of the stage (Krustyland's
-   past its boss's part is empty); -1 for no record */
-int mod_simpsons_camera_most(void)
-{
-	int most = -1;
-
-	for (unsigned entry = 0; entry_of(entry); entry++)
-	{
-		const uint8_t *data = entry_of(entry);
-		const int place = data[2] == 0u ? (int)read16(data + 3) : 0, past = (int)read16(data);
-
-		most = place > most ? place : most;
-		most = past > most && past < 0xFFFF ? past : most;
-	}
-	return most;
-}
-
 static bool in_play(unsigned seat)
 {
 	return (players_in_play & (1u << seat)) != 0u && (OBJECT(SEAT_OBJECT(seat))->flags & 1u) != 0u;

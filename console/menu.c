@@ -123,8 +123,11 @@ enum { VIDEO_WINDOW, VIDEO_FULL_SCREEN, VIDEO_PIXELS, VIDEO_INTEGER_SCALE, VIDEO
 	VIDEO_PRESS_START, VIDEO_BACK, VIDEO_ITEMS };
 #endif
 enum { SOUND_MUSIC, SOUND_EFFECT, SOUND_VOICE, SOUND_STOP, SOUND_BACK, SOUND_ITEMS };
-enum { MOD_GAME, MOD_CROSS_ENEMIES, MOD_COLOURS, MOD_HUD, MOD_SIMPSONS_SETTINGS, MOD_SIMPSONS_VERSION, MOD_BACK,
-	MOD_ITEMS };    /* (MOD: OPTIONS > MOD) */
+enum { MOD_GAME, MOD_CROSS_ENEMIES, MOD_COLOURS, MOD_HUD, MOD_SIMPSONS_SETTINGS, MOD_SIMPSONS_VERSION, MOD_JAPANESE,
+	MOD_BACK, MOD_ITEMS };    /* (MOD: OPTIONS > MOD) */
+/* (MOD: OPTIONS > MOD > JAPANESE FEATURES: ALL, then each feature by its bit, MOD_SIMPSONS_JAPANESE_*, then BACK) */
+enum { JAPANESE_ALL, JAPANESE_FIRST, JAPANESE_BACK = JAPANESE_FIRST + MOD_SIMPSONS_JAPANESE_COUNT, JAPANESE_ITEMS };
+#define JAPANESE_SHOWN 12    /* (its lines on the page at once: the list scrolls with the cursor) */
 enum { MENU_CROSSOVER = 200 };    /* (MOD: on the other game's own title, the mod's game of its stages: menu_lines) */
 enum { CHEAT_LIVES, CHEAT_HEALTH, CHEAT_ONE_HIT, CHEAT_BACK, CHEAT_ITEMS };      /* (MOD: OPTIONS > CHEATS) */
 
@@ -899,7 +902,7 @@ static void video_page(uint32_t pressed)
    row across the window, each box with its character's icon; MINIMAL: the compact row of eight, as in 4:3 always);
    onto the game at once (console_mod_settings, console_wide_frame), kept by the port */
 static const char *const mod_items[MOD_ITEMS] = { "GAME", "CROSS-GAME ENEMIES", "COLORS", "HUD", "SIMPSONS SETTINGS",
-	"SIMPSONS VERSION", "BACK" };
+	"SIMPSONS VERSION", "JAPANESE FEATURES", "BACK" };
 /* (The Simpsons itself: its World set, MAME's simpsons, or its Japanese set, simpsons2pj, when its library and its
    assets are there: simpsons.c. Its settings are the chosen set's) */
 static const char *const simpsons_versions[MOD_SIMPSONS_VERSIONS] = { "WORLD", "JAPAN" };
@@ -921,6 +924,11 @@ static void mod_page(uint32_t pressed)
 	{
 		if (simpsons_available())    /* (its own test mode: simpsons.c) */
 			simpsons_open(SIMPSONS_SESSION_SETTINGS, NULL, console.last_presser);
+		return;
+	}
+	if (picked(pressed) && console.choice == MOD_JAPANESE)
+	{
+		open_page(PAGE_JAPANESE, JAPANESE_ALL);
 		return;
 	}
 	if (!by)
@@ -980,6 +988,49 @@ static void cheats_page(uint32_t pressed)
 		default:
 			return;
 	}
+	settings->changed = true;
+}
+
+/* MOD: OPTIONS > MOD > JAPANESE FEATURES, each ON or OFF, kept in tmnt.ini: the Japanese Simpsons' (MAME's simpsons2pj)
+   features the World set takes (runtime/src/mod_simpsons_game.c, its decompilation's game/japanese.h), from its next
+   game on. ALL turns every one on, or off when they all are. They read that set's own data, so they need its assets
+   (mod_simpsons_japanese_features_available); CHARACTER CHOICE alone is the console's, and needs nothing */
+static const char *const japanese_items[JAPANESE_ITEMS] = { "ALL", "SCORES", "LIFE REFILL", "LIFE BONUS", "BONUS GAMES",
+	"LIFE OVER FULL", "FOOD BY BUTTON", "FOOD VALUES", "PLAYER MOVES", "WEAPONS IN THE AIR", "WEAPON DAMAGE",
+	"HAT THROWERS", "ENEMIES", "BOSSES", "ITEM BOXES", "ATOMIC BOMBS", "STRONGBOX", "OBSTACLES", "SMITHERS FRUIT",
+	"CHARACTER CHOICE", "ENDING CAST", "GAME ENDS", "BACK" };
+/* (each line's feature, MOD_SIMPSONS_JAPANESE_*'s bit: the later bits beside their kin, FOOD VALUES and PLAYER MOVES
+   after FOOD BY BUTTON, ENEMIES after HAT THROWERS, GAME ENDS last) */
+static const uint8_t japanese_bits[MOD_SIMPSONS_JAPANESE_COUNT] = { 0, 1, 2, 3, 4, 5, 18, 19, 6, 7, 8, 17, 9, 10, 11, 12,
+	13, 14, 15, 16, 20 };
+static int japanese_top;    /* (the first line shown) */
+
+/* the features a switch can turn on: all of them with the Japanese set's assets there, else CHARACTER CHOICE alone */
+static uint32_t japanese_possible(void)
+{
+	return mod_simpsons_japanese_features_available() ? MOD_SIMPSONS_JAPANESE_ALL
+		: (uint32_t)MOD_SIMPSONS_JAPANESE_CHARACTER_CHOICE;
+}
+
+static void japanese_page(uint32_t pressed)
+{
+	const int by = change(pressed) ? change(pressed) : (picked(pressed) ? 1 : 0);
+	const uint32_t possible = japanese_possible();
+	console_settings_t *settings = &console_settings;
+
+	if ((pressed & ACTION_BIT(ACTION_BACK)) || (picked(pressed) && console.choice == JAPANESE_BACK))
+	{
+		open_page(PAGE_MOD, MOD_JAPANESE);
+		return;
+	}
+	if (!by)
+		return;
+	if (console.choice == JAPANESE_ALL)
+		settings->simpsons_japanese = (settings->simpsons_japanese & possible) == possible ? 0u : possible;
+	else if (console.choice < JAPANESE_BACK && (possible & (1u << japanese_bits[console.choice - JAPANESE_FIRST])))
+		settings->simpsons_japanese ^= 1u << japanese_bits[console.choice - JAPANESE_FIRST];
+	else
+		return;
 	settings->changed = true;
 }
 
@@ -1610,6 +1661,7 @@ void menu_frame(uint32_t pressed, const uint32_t player_pressed[CONSOLE_PLAYERS]
 		case PAGE_VIDEO: lines = VIDEO_ITEMS; break;
 		case PAGE_MOD: lines = MOD_ITEMS; break;
 		case PAGE_CHEATS: lines = CHEAT_ITEMS; break;
+		case PAGE_JAPANESE: lines = JAPANESE_ITEMS; break;
 		case PAGE_SOUND_TEST: lines = SOUND_ITEMS; break;
 		case PAGE_LAN: lines = LAN_ITEMS; break;
 		case PAGE_LAN_ROOMS: lines = console_lan_room_count() + 1; break;
@@ -1624,7 +1676,8 @@ void menu_frame(uint32_t pressed, const uint32_t player_pressed[CONSOLE_PLAYERS]
 			console.choice = step(console.choice, 1, 0, lines - 1);
 	}
 	if (page != PAGE_SOUND_TEST && ((lines && (pressed & (ACTION_BIT(ACTION_UP) | ACTION_BIT(ACTION_DOWN))))
-		|| ((page == PAGE_OPTIONS || page == PAGE_VIDEO || page == PAGE_MOD || page == PAGE_CHEATS || page == PAGE_CHOICE
+		|| ((page == PAGE_OPTIONS || page == PAGE_VIDEO || page == PAGE_MOD || page == PAGE_CHEATS
+			|| page == PAGE_JAPANESE || page == PAGE_CHOICE
 			|| page == PAGE_LEVEL_SELECT || (page == PAGE_MENU && mod_stage_choices() > 1u))
 			&& change(pressed))
 		|| (page == PAGE_CONTROLS && controls_waiting < 0 && controls_settle == 0
@@ -1660,6 +1713,9 @@ void menu_frame(uint32_t pressed, const uint32_t player_pressed[CONSOLE_PLAYERS]
 			break;
 		case PAGE_CHEATS:
 			cheats_page(pressed);
+			break;
+		case PAGE_JAPANESE:
+			japanese_page(pressed);
 			break;
 		case PAGE_SOUND_TEST:
 			sound_test_options_page(pressed);
@@ -1697,6 +1753,7 @@ void menu_frame(uint32_t pressed, const uint32_t player_pressed[CONSOLE_PLAYERS]
 		case PAGE_VIDEO:
 		case PAGE_MOD:
 		case PAGE_CHEATS:
+		case PAGE_JAPANESE:
 		case PAGE_SOUND_TEST:
 		case PAGE_CONTROLS:
 		case PAGE_LAN:
@@ -1786,15 +1843,21 @@ static void page_box(const char *heading, int lines)
 	draw_game_letters_centred(target, PAGE_Y, 2, GAME_LETTERS_OWN, heading);
 }
 
-/* A line of a page: its name at the left, its value (or none: a page of its own, or BACK) at the right */
-static void option_line(const char *const *items, int index, const char *value)
+/* A line of a page: its name at the left, its value (or none: a page of its own, or BACK) at the right; on the
+   page's row 'row' (MOD: a list that scrolls has its lines on other rows) */
+static void option_line_at(const char *const *items, int index, int row, const char *value)
 {
 	const uint32_t colour = index == console.choice ? CHOSEN_COLOUR : GAME_LETTERS_OWN;
-	const int y = LINE_Y + index * LINE_STEP;
+	const int y = LINE_Y + row * LINE_STEP;
 
 	draw_game_letters(target, LINE_LEFT, y, 1, colour, items[index]);
 	if (value)
 		draw_game_letters(target, LINE_RIGHT - draw_game_letters_width(value, 1), y, 1, colour, value);
+}
+
+static void option_line(const char *const *items, int index, const char *value)
+{
+	option_line_at(items, index, index, value);
 }
 
 /* The picture's end as the window shows it: less the columns WIDE's window leaves out (wide_crops) */
@@ -1872,7 +1935,55 @@ static void mod_overlay(void)
 	option_line(mod_items, MOD_HUD, console_settings.minimal_hud ? "MINIMAL" : "FULL");
 	option_line(mod_items, MOD_SIMPSONS_SETTINGS, simpsons_available() ? NULL : "OFF");
 	option_line(mod_items, MOD_SIMPSONS_VERSION, simpsons_versions[simpsons_version_of(console_settings.simpsons_version)]);
+	{
+		const uint32_t on = console_settings.simpsons_japanese & MOD_SIMPSONS_JAPANESE_ALL;
+		char value[16];
+		int count = 0;
+
+		for (int bit = 0; bit < MOD_SIMPSONS_JAPANESE_COUNT; bit++)
+			count += (int)((on >> bit) & 1u);
+		snprintf(value, sizeof(value), "%d ON", count);
+		option_line(mod_items, MOD_JAPANESE, simpsons_version_of(console_settings.simpsons_version) == MOD_SIMPSONS_JAPAN
+			? "JAPAN SET" : !count ? "OFF" : on == MOD_SIMPSONS_JAPANESE_ALL ? "ALL" : value);
+	}
 	option_line(mod_items, MOD_BACK, NULL);
+}
+
+/* (a list's mark that it goes on above or below: a small triangle at the page's right) */
+static void scroll_mark(int y, bool down)
+{
+	for (int row = 0; row < 4; row++)
+		draw_fill(target, LINE_RIGHT + 4 + (down ? row : 3 - row), y + row, 2 * (down ? 3 - row : row) + 1, 1,
+			GAME_LETTERS_OWN);
+}
+
+static void japanese_overlay(void)
+{
+	const uint32_t on = console_settings.simpsons_japanese, possible = japanese_possible();
+	const bool ready = possible == MOD_SIMPSONS_JAPANESE_ALL;
+
+	if (console.choice < japanese_top)
+		japanese_top = console.choice;
+	if (console.choice >= japanese_top + JAPANESE_SHOWN)
+		japanese_top = console.choice - JAPANESE_SHOWN + 1;
+	page_box("JAPANESE FEATURES", JAPANESE_SHOWN + (ready ? 0 : 1));
+	for (int row = 0; row < JAPANESE_SHOWN; row++)
+	{
+		const int line = japanese_top + row;
+		const char *value = NULL;
+
+		if (line == JAPANESE_ALL)
+			value = (on & possible) == possible ? "ON" : (on & possible) ? "SOME" : "OFF";
+		else if (line < JAPANESE_BACK)
+			value = ((on & possible) >> japanese_bits[line - JAPANESE_FIRST]) & 1u ? "ON" : "OFF";
+		option_line_at(japanese_items, line, row, value);
+	}
+	if (japanese_top > 0)
+		scroll_mark(LINE_Y + 2, false);
+	if (japanese_top + JAPANESE_SHOWN < JAPANESE_ITEMS)
+		scroll_mark(LINE_Y + (JAPANESE_SHOWN - 1) * LINE_STEP + 2, true);
+	if (!ready)    /* (the Japanese set's assets are not there: what its features read) */
+		draw_game_letters_centred(target, LINE_Y + JAPANESE_SHOWN * LINE_STEP, 1, CHOSEN_COLOUR, "NEEDS THE JAPANESE SET");
 }
 
 static void cheats_overlay(void)
@@ -2073,6 +2184,71 @@ void turtle_change_overlay(console_picture *frame)
 			continue;
 		snprintf(text, sizeof(text), "%s  < %s >", tags[player], turtle_names[console.turtle_change[player] - 1]);
 		draw_game_letters_centred(frame, CHANGE_Y + line++ * CHANGE_STEP, 1, player_colours[player], text);
+	}
+}
+
+/* MOD: CHARACTER CHOICE over The Simpsons (simpsons.c's choice_frame): a line a player, "2P < HOMER > 5" in their
+   colour, the character it is on and its count, over its picture's lower part, as the turtle change's; with the face
+   of its panel beside it (hud.bin's picture of that character, in its seat's colours), as the Japanese set shows the
+   choice in the seat's gauge */
+static void draw_simpsons_face(console_picture *frame, const mod_hud_data *hud, int x, int y, int seat)
+{
+	const uint8_t *picture = hud->picture[MOD_HUD_MARGE + seat];
+	const int width = picture[2], height = picture[3];
+
+	for (int cell_y = 0; cell_y < height; cell_y++)
+		for (int cell_x = 0; cell_x < width; cell_x++)
+		{
+			const int at = 4 + 2 * (cell_y * width + cell_x);
+			const int tile = (picture[at] << 8 | picture[at + 1]) & 0xFFF;
+
+			if (tile >= hud->tiles)
+				continue;
+			for (int dy = 0; dy < 8; dy++)
+				for (int dx = 0; dx < 8; dx++)
+				{
+					const int pen = hud->cells[64 * tile + 8 * dy + dx] & 15;
+					const uint8_t *colour = hud->palette + 3 * (16 * seat + pen);
+
+					if (pen)
+						draw_fill(frame, x + 8 * cell_x + dx, y + 8 * cell_y + dy, 1, 1,
+							(uint32_t)colour[0] << 16 | (uint32_t)colour[1] << 8 | colour[2]);
+				}
+		}
+}
+
+void simpsons_choice_overlay(console_picture *frame)
+{
+	static const char *const k_names[MOD_SIMPSONS_SEATS] = { "MARGE", "HOMER", "BART", "LISA" };
+	const mod_hud_data *hud = mod_hud();
+	const int face_height = hud ? 8 * hud->picture[MOD_HUD_MARGE][3] : 0, face_width = hud ? 8 * hud->picture[MOD_HUD_MARGE][2] : 0;
+	const int step = face_height + 4 > CHANGE_STEP ? face_height + 4 : CHANGE_STEP;
+	int lines = 0, line = 0, seat = 0, count = 0;
+
+	if (console.page != PAGE_SIMPSONS)
+		return;
+	for (int player = 0; player < CONSOLE_PLAYERS; player++)
+		lines += simpsons_choosing(player, &seat, &count);
+	if (!lines)
+		return;
+	draw_shade(frame, PICTURE_FIRST(frame), CHANGE_Y - 6 - (step - CHANGE_STEP), PICTURE_END(frame) - PICTURE_FIRST(frame),
+		lines * step + 8 + (step - CHANGE_STEP), 80);
+	for (int player = 0; player < CONSOLE_PLAYERS; player++)
+	{
+		char text[40];
+		int x = 0;
+		const int y = CHANGE_Y + line++ * step;
+
+		if (!simpsons_choosing(player, &seat, &count) || seat < 0 || seat >= MOD_SIMPSONS_SEATS)
+			continue;
+		snprintf(text, sizeof(text), "%s  < %s >  %d", tags[player], k_names[seat], count);
+		x = draw_centred_x(frame, draw_game_letters_width(text, 1) + (hud ? face_width + 6 : 0));
+		if (hud)
+		{
+			draw_simpsons_face(frame, hud, x, y + 4 - face_height / 2, seat);
+			x += face_width + 6;
+		}
+		draw_game_letters(frame, x, y, 1, player_colours[player], text);
 	}
 }
 
@@ -2288,6 +2464,9 @@ void menu_overlay(console_picture *frame)
 			break;
 		case PAGE_CHEATS:
 			cheats_overlay();
+			break;
+		case PAGE_JAPANESE:
+			japanese_overlay();
 			break;
 		case PAGE_SOUND_TEST:
 			sound_test_options_overlay();

@@ -26,6 +26,12 @@
  *    chose it in at its first seat (its coin, its START), with no choice of the console's before it, and their
  *    controls go to it from their START on, its choice its own (a seat is in from then: choosing, or playing). Another
  *    player's START brings them in on the second seat. Each set keeps its own EEPROM (simpsons2pj.eeprom).
+ *    CHARACTER CHOICE (OPTIONS > MOD > JAPANESE FEATURES, the World set's): a START during its game, of a player who
+ *    is not in or whose character is out, opens a choice over the game as the Japanese set's mid-game PLAYER SELECT
+ *    does ("2P < HOMER > 5", menu.c's simpsons_choice_overlay): it starts on the first character free (no other
+ *    player's, not playing), its own for one who continues; LEFT and RIGHT go among the free ones, attack or START
+ *    takes it, and its count's end the one it is on (that set's count: 5 to 0, a second each, player_select). The
+ *    player comes in at that character's seat; one who continues on another leaves their old seat free.
  *    The pause's QUIT GAME ends it where it is (its next session powers it on again), RESTART powers it on again with
  *    the same players. Its picture is shown whole, its 320 columns; its sound as it makes it, in stereo where the port
  *    plays it so (ports/sdl/main.c).
@@ -54,6 +60,8 @@
 #define SEAT_APART      10      /* the frames between two seats' coming in */
 #define SERVICE_FRAMES  10      /* its test mode's switch held */
 #define OVER_FRAMES     8       /* its attract again for this long after a game: the game is over */
+#define CHOICE_SECONDS  5       /* CHARACTER CHOICE's count, the Japanese set's mid-game PLAYER SELECT's (player_join) */
+#define CHOICE_SECOND   60      /* (its frames a second, as that set counts them) */
 
 enum { MODE_TEST = 0, MODE_ATTRACT = 1, MODE_GAME = 2 };    /* (its game_mode, 4800; 3 and 4 its test mode's) */
 enum { STEP_POWER, STEP_PLAY, STEP_SERVICE, STEP_TEST };
@@ -80,6 +88,9 @@ static struct
 	bool seen_game, seen_test;
 	int over;
 	uint8_t starts_last;
+	int choosing[CONSOLE_PLAYERS];      /* CHARACTER CHOICE: its frames so far plus 1 (0: none) */
+	int choice[CONSOLE_PLAYERS];        /* (the seat, the character, it is on) */
+	uint8_t pressed_last[CONSOLE_PLAYERS];
 } g_s;
 
 static bool g_eeprom_known[MOD_SIMPSONS_VERSIONS];    /* (each set's EEPROM as last kept: g_eeprom_kept) */
@@ -246,12 +257,91 @@ static void join_frame(int seat, const mod_simpsons_status *status, mod_simpsons
 	}
 }
 
+/* CHARACTER CHOICE: on, for the World set */
+static bool choice_on(void)
+{
+	return seats() == MOD_SIMPSONS_SEATS && (console_settings.simpsons_japanese & MOD_SIMPSONS_JAPANESE_CHARACTER_CHOICE);
+}
+
+/* whether 'player' may take the character of 'seat': not playing, nobody else on it (coming in there, or choosing it) */
+static bool seat_free_for(int player, int seat, const mod_simpsons_status *status)
+{
+	if (seat_in(status, seat))
+		return false;
+	for (int other = 0; other < CONSOLE_PLAYERS; other++)
+		if (other != player && ((g_s.choosing[other] && g_s.choice[other] == seat) || (g_s.seat_of[other] == seat
+			&& g_s.join[seat].step != JOIN_IDLE && g_s.join[seat].step != JOIN_PLAYS)))
+			return false;
+	return true;
+}
+
+/* 'seat', or the next free one for 'player' in the direction 'by' (+1, -1); -1 for none */
+static int free_seat_for(int player, int seat, int by, const mod_simpsons_status *status)
+{
+	for (int tries = 0; tries < MOD_SIMPSONS_SEATS; tries++, seat = (seat + by + MOD_SIMPSONS_SEATS) % MOD_SIMPSONS_SEATS)
+		if (seat_free_for(player, seat, status))
+			return seat;
+	return -1;
+}
+
+/* a player's choice taken: the seat theirs (another's who had it out, theirs no more), and the player coming in */
+static void choice_taken(int player, int seat)
+{
+	g_s.choosing[player] = 0;
+	for (int other = 0; other < CONSOLE_PLAYERS; other++)
+		if (g_s.seat_of[other] == seat)
+			g_s.seat_of[other] = -1;
+	g_s.seat_of[player] = seat;
+	g_s.join[seat].tries = 0;
+	begin_join(seat, 0);
+	if (getenv("TMNT_STAGE_LOG"))
+		fprintf(stderr, "frame %llu: the other game: player %d takes seat %d (character choice)\n",
+			(unsigned long long)tmnt_board.frame, player + 1, seat + 1);
+}
+
+/* a frame of a player's choice: LEFT and RIGHT among the free characters, attack or START takes one, the count's end
+   the one it is on */
+static void choice_frame(int player, uint8_t fresh, bool start, const mod_simpsons_status *status)
+{
+	int seat = g_s.choice[player];
+
+	g_s.choosing[player]++;
+	if (fresh & (TMNT_LEFT | TMNT_RIGHT))
+	{
+		const int by = (fresh & TMNT_LEFT) ? -1 : 1;
+
+		seat = free_seat_for(player, (seat + by + MOD_SIMPSONS_SEATS) % MOD_SIMPSONS_SEATS, by, status);
+	}
+	else if (!seat_free_for(player, seat, status))
+		seat = free_seat_for(player, seat, 1, status);    /* (another came in on it meanwhile) */
+	if (seat < 0)
+	{
+		g_s.choosing[player] = 0;    /* (none free any more) */
+		return;
+	}
+	g_s.choice[player] = seat;
+	if ((fresh & TMNT_ATTACK) || start || g_s.choosing[player] > (CHOICE_SECONDS + 1) * CHOICE_SECOND)
+		choice_taken(player, seat);
+}
+
 /* START of a player during its game: one with no seat comes in on the first free one; one whose character is out
-   comes back (its continue) */
+   comes back (its continue); with CHARACTER CHOICE, either chooses first */
 static void start_pressed(int player, const mod_simpsons_status *status)
 {
 	int seat = g_s.seat_of[player];
 
+	if (choice_on() && status->game_mode == MODE_GAME && !g_s.choosing[player]
+		&& (seat < 0 || (!seat_in(status, seat) && (g_s.join[seat].step == JOIN_IDLE || g_s.join[seat].step == JOIN_PLAYS))))
+	{
+		const int first = free_seat_for(player, seat >= 0 ? seat : 0, 1, status);
+
+		if (first >= 0)
+		{
+			g_s.choosing[player] = 1;
+			g_s.choice[player] = first;
+		}
+		return;
+	}
 	if (seat < 0)
 	{
 		for (int free_seat = 0; free_seat < seats() && seat < 0; free_seat++)
@@ -310,7 +400,14 @@ void simpsons_controls(const uint8_t pressed[CONSOLE_PLAYERS], uint8_t starts)
 			for (int player = 0; player < CONSOLE_PLAYERS; player++)
 			{
 				const int seat = g_s.seat_of[player];
+				const uint8_t fresh = (uint8_t)(pressed[player] & ~g_s.pressed_last[player]);
 
+				g_s.pressed_last[player] = pressed[player];
+				if (g_s.choosing[player])
+				{
+					choice_frame(player, fresh, (fresh_starts & (1u << player)) != 0u, &status);
+					continue;
+				}
 				if (fresh_starts & (1u << player))
 					start_pressed(player, &status);
 				if (seat >= 0 && g_s.join[seat].step == JOIN_PLAYS)
@@ -390,13 +487,25 @@ bool simpsons_can_pause(void)
 	return g_s.on && (g_s.step == STEP_PLAY || g_s.step == STEP_TEST);
 }
 
+/* CHARACTER CHOICE's state for the overlay: whether 'player' chooses, the seat it is on and its count's number */
+bool simpsons_choosing(int player, int *seat, int *count)
+{
+	if (!g_s.on || player < 0 || player >= CONSOLE_PLAYERS || !g_s.choosing[player])
+		return false;
+	*seat = g_s.choice[player];
+	*count = CHOICE_SECONDS - (g_s.choosing[player] - 1) / CHOICE_SECOND;
+	if (*count < 0)
+		*count = 0;
+	return true;
+}
+
 /* START of a player whose seat plays: the pause (one who does not play comes in: simpsons_controls) */
 bool simpsons_start_pauses(int player)
 {
 	mod_simpsons_status status;
 	const int seat = player >= 0 && player < CONSOLE_PLAYERS ? g_s.seat_of[player] : -1;
 
-	if (!g_s.on || g_s.step != STEP_PLAY || seat < 0)
+	if (!g_s.on || g_s.step != STEP_PLAY || seat < 0 || g_s.choosing[player])
 		return false;
 	mod_simpsons_get_status(&status);
 	return seat_in(&status, seat);

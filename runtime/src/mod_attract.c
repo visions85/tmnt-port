@@ -41,9 +41,12 @@
 	void prefix##_set_eeprom(const uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE]); \
 	void prefix##_eeprom(uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE]); \
 	int prefix##_script(const char *path, char *error, size_t error_size); \
-	void prefix##_hashes(uint64_t *frame, uint64_t *state, uint64_t *video, uint64_t *samples, uint64_t *sound);
+	void prefix##_hashes(uint64_t *frame, uint64_t *state, uint64_t *video, uint64_t *samples, uint64_t *sound); \
+	void prefix##_set_features(uint32_t features); \
+	int prefix##_japanese(void);
 #define LIBRARY(prefix) { prefix##_start, prefix##_step, prefix##_pixels, prefix##_audio, prefix##_controls, \
-	prefix##_status, prefix##_restart, prefix##_set_eeprom, prefix##_eeprom, prefix##_script, prefix##_hashes }
+	prefix##_status, prefix##_restart, prefix##_set_eeprom, prefix##_eeprom, prefix##_script, prefix##_hashes, \
+	prefix##_set_features, prefix##_japanese }
 
 typedef struct
 {
@@ -58,6 +61,8 @@ typedef struct
 	void (*eeprom)(uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE]);
 	int (*script)(const char *path, char *error, size_t error_size);
 	void (*hashes)(uint64_t *frame, uint64_t *state, uint64_t *video, uint64_t *samples, uint64_t *sound);
+	void (*set_features)(uint32_t features);
+	int (*japanese)(void);
 } library;
 
 #ifdef MOD_SIMPSONS_GAME
@@ -237,6 +242,23 @@ float mod_attract_sound_next(uint32_t rate)
 
 /* ---- that game played as itself (console/simpsons.c) ---- */
 
+/* (whether the Japanese set's program data is in its folder: what the World set's Japanese features read) */
+static int japanese_assets_there(void)
+{
+	static int known = -1;
+	char path[1100];
+	FILE *probe;
+
+	if (known < 0)
+	{
+		snprintf(path, sizeof(path), "%s/data/layout.txt", g_folders[MOD_SIMPSONS_JAPAN]);
+		known = (probe = fopen(path, "r")) != NULL;
+		if (probe)
+			fclose(probe);
+	}
+	return known;
+}
+
 /* whether a set of it can be played: built with its library, its assets there (not started for it: that is its
    attract's or its play's) */
 int mod_simpsons_available_version(int version)
@@ -323,6 +345,79 @@ void mod_simpsons_eeprom(uint8_t eeprom[MOD_SIMPSONS_EEPROM_SIZE])
 		LIB->eeprom(eeprom);
 	else
 		memset(eeprom, 0xFF, MOD_SIMPSONS_EEPROM_SIZE);
+}
+
+/* its last frame's picture (320 by 224, 0x00RRGGBB) and how many it has made: NULL before its start (for tests) */
+const uint32_t *mod_simpsons_picture(uint64_t *frames)
+{
+	if (g_states[g_version] <= 0)
+		return NULL;
+	return LIB->pixels(frames);
+}
+
+/* MOD: the Japanese set's features the World set takes from its next game on (MOD_SIMPSONS_JAPANESE_*: OPTIONS > MOD >
+   JAPANESE FEATURES); given before its start too. The Japanese set has them as they are */
+void mod_simpsons_set_features(uint32_t features)
+{
+	if (k_libraries[MOD_SIMPSONS_WORLD].set_features)
+		k_libraries[MOD_SIMPSONS_WORLD].set_features(features & MOD_SIMPSONS_JAPANESE_ALL);
+}
+
+/* whether the World set can take them: the Japanese set's assets there (its data read at the World set's start,
+   which needs them) */
+int mod_simpsons_japanese_features_available(void)
+{
+	if (!k_libraries[MOD_SIMPSONS_WORLD].start || !mod_simpsons_available_version(MOD_SIMPSONS_WORLD))
+		return 0;
+	if (g_states[MOD_SIMPSONS_WORLD] > 0)
+		return k_libraries[MOD_SIMPSONS_WORLD].japanese();
+	return g_folders[MOD_SIMPSONS_JAPAN][0] && japanese_assets_there();
+}
+
+/* the features' names in tmnt.ini and on the headless runner's --simpsons-japanese, by bit (the World
+   decompilation's japanese_feature_names) */
+static const char *const k_feature_names[MOD_SIMPSONS_JAPANESE_COUNT] = {
+	"scores", "refill", "life_bonus", "bonus_games", "over_full", "food_button", "air_weapons", "weapon_damage",
+	"hats", "bosses", "boxes", "bombs", "strongbox", "obstacles", "fruit", "choice", "ending", "enemies", "food", "moves",
+	"game_ends" };
+
+const char *mod_simpsons_japanese_name(int bit)
+{
+	return bit >= 0 && bit < MOD_SIMPSONS_JAPANESE_COUNT ? k_feature_names[bit] : NULL;
+}
+
+/* the bits of names separated by commas ("all": every one): 0 and *bad the first unknown one if there is one */
+uint32_t mod_simpsons_japanese_named(const char *list, const char **bad)
+{
+	uint32_t features = 0u;
+	const char *at = list;
+
+	if (bad)
+		*bad = NULL;
+	while (at && *at)
+	{
+		const char *comma = strchr(at, ',');
+		const size_t length = comma ? (size_t)(comma - at) : strlen(at);
+		int found = -1;
+
+		if (length == 3u && !strncmp(at, "all", 3u))
+			features = MOD_SIMPSONS_JAPANESE_ALL;
+		else if (length > 0u)
+		{
+			for (int bit = 0; bit < MOD_SIMPSONS_JAPANESE_COUNT && found < 0; bit++)
+				if (strlen(k_feature_names[bit]) == length && !strncmp(at, k_feature_names[bit], length))
+					found = bit;
+			if (found < 0)
+			{
+				if (bad)
+					*bad = at;
+				return 0u;
+			}
+			features |= 1u << found;
+		}
+		at = comma ? comma + 1 : NULL;
+	}
+	return features;
 }
 
 /* its last frame's sound, stereo, as it makes it (for a port that plays it as it is) */

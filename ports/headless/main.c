@@ -44,7 +44,11 @@
  *    --simpsons-eeprom FILE (the console's build) gives it that EEPROM, if the file is there, and writes its own into
  *    it at the end when its test mode changed it, as the port keeps simpsons.eeprom. --simpsons-version japan runs
  *    its Japanese set (simpsons2pj, its own library: the simpsonsj-decomp's scripts and hashes) in place of its World
- *    set, for all of these and (the console's build) as OPTIONS > MOD > SIMPSONS VERSION: JAPAN.
+ *    set, for all of these and (the console's build) as OPTIONS > MOD > SIMPSONS VERSION: JAPAN. --simpsons-japanese
+ *    LIST turns on the Japanese set's features in its World set (names separated by commas, or all: tmnt.ini's
+ *    simpsons_japanese=), for its scripts and (the console's build) as OPTIONS > MOD > JAPANESE FEATURES.
+ *    --simpsons-video-dump FRAME ... writes its pictures at its own frames FRAME ... (simpsons_FRAME.bmp, into
+ *    --video-dir's folder).
  */
 #include "game/assets.h"
 #include "game/game.h"
@@ -74,7 +78,7 @@ __declspec(dllimport) void __stdcall Sleep(unsigned long milliseconds);
 	" [--video-dump FRAME ... --video-dir DIR] (tmnt_console_headless: [--actions FILE] [--wide 1|2|3]" \
 	" [--wide-hashes FILE] [--press-start blink|on|off]) [--simpsons-script FILE [--simpsons-hashes FILE]" \
 	" [--simpsons-video-hashes FILE] [--simpsons-sound-hashes FILE] [--simpsons-frames N] [--simpsons-restart-at N]]" \
-	" [--simpsons-version world|japan]\n"
+	" [--simpsons-version world|japan] [--simpsons-japanese LIST] [--simpsons-video-dump FRAME ...]\n"
 #define MAX_VIDEO_DUMPS 64
 
 static uint64_t frames_wanted = 600;
@@ -84,6 +88,9 @@ static FILE *sound_hashes;
 static FILE *simpsons_hashes, *simpsons_video_hashes, *simpsons_sound_hashes;    /* (MOD: --simpsons-*) */
 static const char *simpsons_eeprom_path;
 static int simpsons_version;    /* (MOD: --simpsons-version: MOD_SIMPSONS_WORLD, MOD_SIMPSONS_JAPAN) */
+static uint32_t simpsons_japanese;    /* (MOD: --simpsons-japanese: its World set's Japanese features) */
+static uint64_t simpsons_pictures[MAX_VIDEO_DUMPS];    /* (MOD: --simpsons-video-dump: its frames' pictures) */
+static int simpsons_picture_count;
 static bool simpsons_test, simpsons_restarted;
 static uint64_t simpsons_last = UINT64_MAX, simpsons_frames, simpsons_restart_at;
 static tmnt_script *script;
@@ -477,6 +484,18 @@ static void on_frame_done(void)
 				fprintf(simpsons_video_hashes, "%" PRIu64 " %016" PRIx64 "\n", number, video);
 			if (simpsons_sound_hashes)
 				fprintf(simpsons_sound_hashes, "%" PRIu64 " %016" PRIx64 " %016" PRIx64 "\n", number, samples, sound);
+			for (int index = 0; index < simpsons_picture_count; index++)
+			{
+				uint64_t made;
+				const uint32_t *picture = mod_simpsons_picture(&made);
+				char path[1100];
+
+				if (simpsons_pictures[index] == number && picture)
+				{
+					snprintf(path, sizeof(path), "%s/simpsons_%" PRIu64 ".bmp", video_dir, number);
+					write_bmp(path, picture, 320, 320);
+				}
+			}
 			if (simpsons_restart_at && number == simpsons_restart_at && !simpsons_restarted)
 			{
 				mod_simpsons_restart();
@@ -540,6 +559,23 @@ int main(int argc, char **argv)
 			simpsons_version = strcmp(argv[++index], "japan") == 0 ? MOD_SIMPSONS_JAPAN : MOD_SIMPSONS_WORLD;
 #ifdef TMNT_CONSOLE
 			console_settings.simpsons_version = simpsons_version;
+#endif
+		}
+		else if (strcmp(argv[index], "--simpsons-video-dump") == 0 && index + 1 < argc)
+			while (index + 1 < argc && argv[index + 1][0] != '-' && simpsons_picture_count < MAX_VIDEO_DUMPS)
+				simpsons_pictures[simpsons_picture_count++] = strtoull(argv[++index], NULL, 10);
+		else if (strcmp(argv[index], "--simpsons-japanese") == 0 && index + 1 < argc)
+		{
+			const char *bad;
+
+			simpsons_japanese = mod_simpsons_japanese_named(argv[++index], &bad);
+			if (bad)
+			{
+				fprintf(stderr, "--simpsons-japanese: no feature is named %s\n", bad);
+				return 1;
+			}
+#ifdef TMNT_CONSOLE
+			console_settings.simpsons_japanese = simpsons_japanese;
 #endif
 		}
 		else if (strcmp(argv[index], "--hashes") == 0 && index + 1 < argc)
@@ -715,6 +751,7 @@ int main(int argc, char **argv)
 	}
 #endif
 	mod_simpsons_choose(simpsons_version);    /* (MOD: its set, for a test and its EEPROM) */
+	mod_simpsons_set_features(simpsons_japanese);    /* (and its World set's Japanese features, from its power-on) */
 	if (simpsons_script_path)    /* (MOD: the other game on its own script, from its start) */
 	{
 		char error[256];

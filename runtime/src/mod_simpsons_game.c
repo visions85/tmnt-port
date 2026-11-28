@@ -14,7 +14,14 @@
  *    simpsons-decomp's own ports give them: on its board, before its next frame. It powers on again when asked
  *    (mod_simpsons_game_restart: its program left where it waits and run from its reset), its EEPROM kept as a
  *    board's is, or the one given (mod_simpsons_game_set_eeprom). Its sources are built as that decompilation has
- *    them, untouched: this file is all of the mod in that library.
+ *    them: this file is all of the mod's in that library but its features (below).
+ *
+ *    The World set's decompilation is the user's own fork of it (visions85/simpsons-decomp, branch mod), with the
+ *    Japanese set's features it can take, each a switch (its game/japanese.h; 0, the default, plays it as it is): this
+ *    game gives them (mod_simpsons_game_set_features) and its program takes them where no game is on (its attract,
+ *    its test mode, its power-on), never during one. What they need of the Japanese set's data is that set's own
+ *    assets', read beside the World set's at its start (assets/simpsons/game_japan: game_assets_load_japanese); without
+ *    them no feature is taken (mod_simpsons_game_japanese).
  *
  *    For tests it runs one of its own control scripts by its own frames (mod_simpsons_game_script), as
  *    simpsons-decomp's simpsons_headless does, and keeps the hashes that runner writes of each frame
@@ -35,6 +42,10 @@
 #include "simpsons/script.h"
 #include "simpsons/video.h"
 #include "../include/game/mod_simpsons_api.h"    /* (by its path: this game's headers are not on this library's) */
+#ifndef SIMPSONS_JAPAN
+#include "game/assets.h"
+#include "game/japanese.h"
+#endif
 
 #include <pthread.h>
 #include <setjmp.h>
@@ -55,6 +66,8 @@
 #define SEATS_IN      0x4850u           /* (its players_playing: a seat is its character) */
 #define SEATS         4u
 #endif
+#define GAME_MODE     0x4800u           /* (its game_mode: 2 a game) */
+#define MODE_GAME     2u
 #define STACK    (64u << 20)            /* (its calls nest as its program's do: simpsons-decomp's simpsons_game_stack) */
 #define AUDIO    4096                   /* (a frame's samples at most, stereo) */
 
@@ -78,6 +91,27 @@ static uint8_t g_eeprom[MOD_SIMPSONS_EEPROM_SIZE];
 static int g_eeprom_given;              /* (the EEPROM to power on with: g_eeprom, else the board's own) */
 static simpsons_script *g_script;
 static uint64_t g_hash_frame, g_hash_state, g_hash_video, g_hash_samples, g_hash_sound;
+static uint32_t g_features;             /* (the Japanese set's features asked for: taken where no game is on) */
+
+#ifndef SIMPSONS_JAPAN
+_Static_assert(MOD_SIMPSONS_JAPANESE_SCORES == JAPANESE_SCORES && MOD_SIMPSONS_JAPANESE_BOSSES == JAPANESE_BOSSES
+	&& MOD_SIMPSONS_JAPANESE_CHARACTER_CHOICE == JAPANESE_CHARACTER_CHOICE
+	&& MOD_SIMPSONS_JAPANESE_ENDING_CAST == JAPANESE_ENDING_CAST && MOD_SIMPSONS_JAPANESE_FOOD_VALUES == JAPANESE_FOOD_VALUES
+	&& MOD_SIMPSONS_JAPANESE_PLAYER_MOVES == JAPANESE_PLAYER_MOVES && MOD_SIMPSONS_JAPANESE_GAME_ENDS == JAPANESE_GAME_ENDS
+	&& MOD_SIMPSONS_JAPANESE_COUNT == JAPANESE_FEATURE_COUNT, "the features' bits are game/japanese.h's");
+#endif
+
+/* the features asked for, taken by its program (with the lock held): at its power-on, and at a frame's end where no
+   game is on */
+static void take_features(void)
+{
+#ifndef SIMPSONS_JAPAN
+	const uint32_t wanted = game_japanese_loaded() ? g_features & ~(uint32_t)JAPANESE_CHARACTER_CHOICE : 0u;
+
+	if (wanted != japanese_features)
+		japanese_features_set(wanted);    /* (its overrides and its tables with them) */
+#endif
+}
 
 /* the controls given, on its board (all active low there; the test port's other bits are its EEPROM's) */
 static void apply_controls(void)
@@ -101,6 +135,9 @@ static void power_on(void)
 	memcpy(simpsons_board.eeprom.data, eeprom, sizeof(eeprom));
 	g_eeprom_given = 0;
 	leftover_y = 0u;
+	pthread_mutex_lock(&g_lock);    /* (its power-on comes from next_asked's longjmp, the lock let go) */
+	take_features();
+	pthread_mutex_unlock(&g_lock);
 	if (g_script)
 		simpsons_script_apply(g_script, 0);
 	else
@@ -117,6 +154,8 @@ static void next_asked(void)
 		pthread_mutex_unlock(&g_lock);
 		longjmp(g_top, 1);
 	}
+	if (*simpsons_work_ram_byte(GAME_MODE) != MODE_GAME)
+		take_features();
 	if (!g_script)
 		apply_controls();
 }
@@ -162,6 +201,7 @@ static void *run(void *unused)
 	while (!g_asked)
 		pthread_cond_wait(&g_wake, &g_lock);
 	g_asked = 0;
+	take_features();
 	pthread_mutex_unlock(&g_lock);
 	game_frame_done = frame_done;
 	if (setjmp(g_top) != 0)     /* (a power-on: from its reset again) */
@@ -182,7 +222,19 @@ EXPORTED int EXPORTED_NAME(start)(const char *folder)
 
 	if (g_started)
 		return 1;
-	if ((problem = game_load(folder)) != NULL || (problem = game_reset(false, true)) != NULL)
+	if ((problem = game_load(folder)) == NULL)
+	{
+#ifndef SIMPSONS_JAPAN
+		char japanese[1024];    /* (the Japanese set's assets beside its own: assets/simpsons/game_japan) */
+		const char *japanese_problem;
+
+		snprintf(japanese, sizeof(japanese), "%s_japan", folder);
+		if ((japanese_problem = game_assets_load_japanese(japanese)) != NULL && getenv("TMNT_STAGE_LOG"))
+			fprintf(stderr, "the other game: no Japanese features (%s: %s)\n", japanese, japanese_problem);
+#endif
+		problem = game_reset(false, true);
+	}
+	if (problem)
 	{
 		if (getenv("TMNT_STAGE_LOG"))
 			fprintf(stderr, "the other game: its assets in %s: %s\n", folder, problem);
@@ -284,6 +336,25 @@ EXPORTED void EXPORTED_NAME(set_eeprom)(const uint8_t eeprom[MOD_SIMPSONS_EEPROM
 	memcpy(g_eeprom, eeprom, sizeof(g_eeprom));
 	g_eeprom_given = 1;
 	pthread_mutex_unlock(&g_lock);
+}
+
+/* MOD: the Japanese set's features it takes from now on where no game is on (MOD_SIMPSONS_JAPANESE_*; the Japanese set's
+   own library has them all as they are, and takes none) */
+EXPORTED void EXPORTED_NAME(set_features)(uint32_t features)
+{
+	pthread_mutex_lock(&g_lock);
+	g_features = features;
+	pthread_mutex_unlock(&g_lock);
+}
+
+/* whether it can take them: the Japanese set's data loaded at its start (0 before it, and in the Japanese set's) */
+EXPORTED int EXPORTED_NAME(japanese)(void)
+{
+#ifndef SIMPSONS_JAPAN
+	return g_started && game_japanese_loaded();
+#else
+	return 0;
+#endif
 }
 
 /* its EEPROM as it is (its settings and their sum: written by its test mode) */

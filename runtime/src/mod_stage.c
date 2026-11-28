@@ -796,6 +796,31 @@ int mod_stage_scroll_x(const mod_stage_view *stage)
 	return stage->x - 32 < 0 ? 0 : stage->x - 32 > wide - 320 ? wide - 320 : stage->x - 32;
 }
 
+/* (the camera record's entries: mod/tools/build_stage.py's CAM1, src/system/mod_simpsons_stage.c's camera_block) */
+#define CAMERA_ENTRIES_AT 24u
+
+/* WIDE (mod_stage_room): the furthest the camera goes across, by its record (its entries' stops and the places it goes
+   on from): the map past that and the screen is no part of the stage (Krustyland's past its boss's part is empty); -1
+   for no record. (Here, with the record's reader, so that what links the runtime without the game, kref, links) */
+int mod_simpsons_camera_most(void)
+{
+	const mod_stage_view *view = mod_stage();
+	const uint8_t *camera = view && view->camera ? view->camera : NULL;
+	int most = -1;
+
+	for (unsigned entry = 0; camera && entry < camera[CAMERA_ENTRIES_AT]; entry++)
+	{
+		const uint8_t *data = camera + CAMERA_ENTRIES_AT + 1u + MOD_CAMERA_ENTRY * entry;
+		const int place = data[2] == 0u ? (int)((unsigned)data[3] << 8 | data[4]) : 0;
+		const int past = (int)((unsigned)data[0] << 8 | data[1]);
+
+		most = place > most ? place : most;
+		most = past > most && past < 0xFFFF ? past : most;
+	}
+	return most;
+}
+
+
 /* WIDE (the console version's): how far the backdrop's map goes past the board's 320 columns at its left and its
    right now, for the sides the console shows (console/wide.c); 0 when not on the backdrop's map (a scene's picture:
    the board's 320) */

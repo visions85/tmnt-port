@@ -40,6 +40,7 @@ enum
 	PAGE_VIDEO,            /* OPTIONS > VIDEO: the window's size, full screen, the pixels, WIDE */
 	PAGE_MOD,              /* MOD: OPTIONS > MOD: the stage, the cross-game enemies */
 	PAGE_CHEATS,           /* MOD: OPTIONS > CHEATS: infinite lives, infinite health, one-hit kills */
+	PAGE_JAPANESE,         /* MOD: OPTIONS > MOD > JAPANESE FEATURES: the Japanese Simpsons' features the World set takes */
 	PAGE_SOUND_TEST,       /* OPTIONS > SOUND TEST: the songs by name, the effects, the voices */
 	PAGE_CONTROLS,         /* OPTIONS > CONTROLS: each player's keys and game controller buttons */
 	PAGE_LAN,              /* the menu's LAN (guideline 20, lan.c): HOST, JOIN, NAME, BACK, over the same picture */
@@ -61,6 +62,8 @@ void simpsons_open(int kind, const int seat_of_player[], int opener);
 void simpsons_controls(const uint8_t pressed[], uint8_t starts);
 bool simpsons_can_pause(void);
 bool simpsons_start_pauses(int player);
+bool simpsons_choosing(int player, int *seat, int *count);    /* (CHARACTER CHOICE, for menu.c's overlay) */
+void simpsons_choice_overlay(console_picture *frame);
 void simpsons_quit(void);
 void simpsons_restart(void);
 void simpsons_describe(char *text, size_t size);

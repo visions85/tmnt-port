@@ -236,6 +236,8 @@ typedef struct
 	                          the compact row in 4:3 alone; in WIDE one row across the window, with their icons) */
 	int simpsons_version;  /* MOD: OPTIONS > MOD > SIMPSONS VERSION: 0 WORLD (MAME's simpsons), 1 JAPAN (simpsons2pj,
 	                          2 Players Japan, when its library and its assets are there): The Simpsons itself */
+	uint32_t simpsons_japanese;    /* MOD: OPTIONS > MOD > JAPANESE FEATURES: the Japanese set's features the World set
+	                          takes (MOD_SIMPSONS_JAPANESE_* bits; none by default) */
 	bool cheat_lives;      /* MOD: OPTIONS > CHEATS: LIVES INFINITE (every game: each player's lives kept up), */
 	bool cheat_health;     /* HEALTH INFINITE (its health kept full), */
 	bool cheat_one_hit;    /* ONE-HIT KILLS (a player's blow takes all an enemy's life: runtime/src/mod_cheats.c) */
