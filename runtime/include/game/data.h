@@ -92,6 +92,9 @@ uint32_t mod_japanese_block(unsigned number);
 void mod_hud_japanese_rows(const uint8_t *rows);
 const uint8_t *mod_hud_gauge_rows(void);
 #define MOD_JAPANESE_TYPES 200u     /* (the types of the Japanese features' pictures, from 200: mod_goon_block_of) */
+#define MOD_JAPANESE_FOOD 0x3Fu      /* (mod_drop_thing's thing for that set's own food 0B, the strongbox's: its pictures
+                                       the type MOD_JAPANESE_FOOD_TYPE's looks 1 lying and 2 eaten) */
+#define MOD_JAPANESE_FOOD_TYPE 204u
 uint32_t mod_turtle_of(uint32_t player);
 uint32_t mod_animation(uint32_t player, uint32_t animation, uint32_t routine_state);
 uint32_t mod_own_animation(uint32_t player, unsigned number);     /* (an extra character's own animations: 0 none) */

@@ -10272,7 +10272,8 @@ static void run_japanese_item(uint32_t object, goon *g)
 		{
 			kt_look(object, 2u);
 			effect(0x6C00u, 0u);
-			mod_drop_thing(object, 0u);     /* (that set's food 0B, its own: here the burger, as much life) */
+			/* (that set's food 0B, its own: a heap of apples and oranges, 16 of a life of 40; without its pictures the burger) */
+			mod_drop_thing(object, mod_goon_block_of(MOD_JAPANESE_FOOD_TYPE) != 0u ? MOD_JAPANESE_FOOD : 0u);
 			g->step = 3u;
 			g->timer = (uint8_t)japanese_look_time(JAPANESE_STRONGBOX_TYPE, 2u);
 			return;

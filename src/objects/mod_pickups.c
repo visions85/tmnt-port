@@ -89,6 +89,23 @@ static uint32_t record(unsigned what)   /* its animations lying and taken, then 
 		: mod_pickups_block() + MOD_PICKUPS_FOODS + 12u * what;
 }
 
+/* its animation lying, or taken; the Japanese set's own food (the strongbox's, MOD_JAPANESE_FOOD) has its pictures in
+   the block of the type MOD_JAPANESE_FOOD_TYPE (mod/tools/simpjapan.py), its looks 1 and 2 */
+static uint32_t animation_of(unsigned what, unsigned taken)
+{
+	if (what == MOD_JAPANESE_FOOD)
+		return DATA32(mod_goon_block_of(MOD_JAPANESE_FOOD_TYPE) + 4u + 4u * (1u + taken));
+	return DATA32(record(what) + 4u * taken);
+}
+
+/* what a food gives of a life of 40; the Japanese set's own as its pickups count it, by its food 0B's kind of hit */
+static unsigned gives_of(unsigned what)
+{
+	if (what == MOD_JAPANESE_FOOD)
+		return mod_japanese_byte("pickup_vitality", (mod_japanese_byte("food_hit_kinds", 0x0Bu, 0xF9u) + 7u) & 0xFFu, 16u);
+	return DATA32(record(what) + 8u);
+}
+
 /* ---- the players ---- */
 
 static bool in_play(unsigned player)
@@ -168,7 +185,7 @@ static uint32_t start(uint32_t at, unsigned what, unsigned routine)
 	memset(p, 0, sizeof(*p));
 	p->what = (uint8_t)what;
 	p->seen = tmnt_board.frame + 1u;
-	set_animation(0u, object, what == PELLET ? DATA32(mod_pickups_block() + MOD_PICKUPS_PELLET) : DATA32(record(what & (WEAPON | 3u))));
+	set_animation(0u, object, what == PELLET ? DATA32(mod_pickups_block() + MOD_PICKUPS_PELLET) : animation_of(what & ~(unsigned)PELLET, 0u));
 	return object;
 }
 
@@ -185,7 +202,7 @@ static unsigned lying(void)
 /* An enemy is beaten, where 'object' is: one in four leaves a thing, while fewer than three lie. Of those, with an
    extra character in the game one in three is a weapon; the rest are food, three in four the food that jumps out.
    (For tests, TMNT_PICKUPS names the one thing every beaten enemy leaves: a food's number, or 64 to 66 for the mop,
-   the hammer and the slingshot.) */
+   the hammer and the slingshot; 63 the Japanese set's own food, the strongbox's.) */
 /* a food jumps out of a thing of the stage's that is hit (the other game's tree, the girl's burger): one of those that
    jump out at random, or the one named (mod_food_jumps_out_as: 0 the apple, 1 the orange) */
 static void food_jumps_out(uint32_t object, int which)
@@ -244,7 +261,9 @@ void mod_enemy_beaten(uint32_t object)
 		else
 			what = foods() + (unsigned)random_below((uint16_t)jumping_foods(), object);
 	}
-	if (what & WEAPON ? (what & 3u) > 2u || (!extra_character_in_play() && !turtle_takes(what & 3u)) : what >= foods() + jumping_foods())
+	/* (TMNT_PICKUPS=63 the Japanese set's own food, MOD_JAPANESE_FOOD, where its pictures are) */
+	if (what & WEAPON ? (what & 3u) > 2u || (!extra_character_in_play() && !turtle_takes(what & 3u))
+		: what >= foods() + jumping_foods() && !(what == MOD_JAPANESE_FOOD && mod_goon_block_of(MOD_JAPANESE_FOOD_TYPE) != 0u))
 		return;
 	if ((made = start(object, what, FALLING)) == 0u)
 		return;
@@ -397,7 +416,7 @@ static void taken(uint32_t object, pickup *p, unsigned player)
 	else
 	{
 		/* what it gives of a life of 40 there, of the 10 bars here, a bar at least */
-		const unsigned gives = DATA32(record(p->what) + 8u);
+		const unsigned gives = gives_of(p->what);
 		const unsigned bars = OBJECT(turtle)->health_bars + (gives * 10u + 20u) / 40u + (gives * 10u < 20u ? 1u : 0u);
 
 		/* (at most full, 10 bars; with the Japanese set's LIFE OVER FULL on the other game's stages three times it) */
@@ -427,7 +446,7 @@ static void taken(uint32_t object, pickup *p, unsigned player)
 		turtle_set_state(0x300u, turtle, &ignored, &ignored_2, &ignored_3);
 	}
 	/* it goes up with its balloon for 32 frames, and is gone after 16 more */
-	set_animation(0u, object, DATA32(record(p->what) + 4u));
+	set_animation(0u, object, animation_of(p->what, 1u));
 	OBJECT(object)->x_speed = 0;
 	OBJECT(object)->y_speed = 0;
 	OBJECT(object)->height_speed = 0x100;
@@ -923,7 +942,7 @@ uint32_t mod_pickup_run(uint32_t object)
 			OBJECT(object)->height = (uint16_t)floor;
 			if (--p->bounces == 0u)
 			{
-				const bool jumps_out = !(p->what & WEAPON) && p->what >= foods();
+				const bool jumps_out = !(p->what & WEAPON) && p->what >= foods() && p->what < foods() + jumping_foods();
 
 				OBJECT(object)->x_speed = 0;
 				OBJECT(object)->height_speed = 0;
