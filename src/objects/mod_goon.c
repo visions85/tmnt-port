@@ -20168,12 +20168,12 @@ static void c6b(uint32_t object, goon *g)
 		c6b_order_throws(object);
 	if (state >= CS_WALK)
 		c6b_floor(object, state != CS_JUMP && state != CS_JUMP_FALL && state != CS_KNOCKED);
-		/* (in his jump away the shadow that game leaves on the floor under him, its sprites' in-air one: here the
-		   turtle game's own, which an object in the air has; his knocks have none there either) */
-		if (state == CS_JUMP || state == CS_JUMP_FALL)
-			OBJECT(object)->contacts |= 0x80u;
-		else
-			OBJECT(object)->contacts &= 0x7Fu;
+	/* (in his jump away the shadow that game leaves on the floor under him, its sprites' in-air one: here the turtle
+	   game's own, which an object in the air has; his knocks have none there either, nor his coming in) */
+	if (state == CS_JUMP || state == CS_JUMP_FALL)
+		OBJECT(object)->contacts |= 0x80u;
+	else
+		OBJECT(object)->contacts &= 0x7Fu;
 	switch (state)
 	{
 	case CS_WAIT:           /* (until the screen has stopped at the stage's end: its tune's last part, the middle doors apart) */

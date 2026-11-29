@@ -3153,7 +3153,7 @@ void CONSOLE_ORIGINAL(turtle_attack_over)(uint8_t held, uint8_t pressed, uint32_
 					mod_turtle_sound(object, (uint8_t)sound, MOD_VOICE_ATTACK);    /* MOD: (an NES look's own sound) */
 					OBJECT(object)->damage = turtle_attack_damages[attack & 0x7FFFu];
 					thrown_enemy = OBJECT(object)->turtle.hit_target;
-					animation_entry = ANIMATION_ENTRY(turtle_hit_animation_tables[TURTLE_KIND(object)] + ((int32_t)(OBJECT(thrown_enemy)->throw & 7u - 4u)) * 0x4u);
+					animation_entry = ANIMATION_ENTRY(turtle_hit_animation_tables[TURTLE_KIND(object)] + ((int32_t)((OBJECT(thrown_enemy)->throw & 7u) - 4u)) * 0x4u);
 					set_animation(attack, object, animation_entry);
 					return;
 				}
