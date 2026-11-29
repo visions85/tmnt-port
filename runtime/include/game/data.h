@@ -364,6 +364,7 @@ void mod_springfield_title(void);
 uint32_t mod_scroll_end(uint32_t end);  /* (where the area's part of the scroll ends, and its mode: Springfield's own) */
 unsigned mod_scroll_mode(unsigned mode);
 int mod_object_behind(uint32_t object);
+int mod_object_lower(uint32_t object);       /* (pixels to draw its own sprites lower than its place: engine/sprites.c) */
 void mod_stage_camera(int on, int x, int y);
 void mod_stage_shake(unsigned frames);
 void mod_boss_shade(unsigned level);    /* (the boss's colours by the fifths of his life left, 0 to 5: 5 as he is) */

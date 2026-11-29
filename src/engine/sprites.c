@@ -189,14 +189,14 @@ uint32_t CONSOLE_ORIGINAL(draw_sprites)(uint32_t object)
 				if (mod_zoom ? (int16_t)left + SPRITE_SIZE(size)->width / 2 > 0 && (int16_t)left + SPRITE_SIZE(size)->width / 2 < 0x200
 					: (int16_t)left < 0x1A0 && SPRITE_SIZE(size)->left < (int16_t)left)
 				{
-					t2 = OBJECT(object)->height_whole + SPRITE(sprite)->y + OBJECT(object)->screen_y;
+					t2 = OBJECT(object)->height_whole + SPRITE(sprite)->y + OBJECT(object)->screen_y - mod_object_lower(object);    /* MOD */
 					if (mod_zoom)
 					{
 						/* (how far above the object's place the whole sprite's middle is) */
 						const int middle = SPRITE(sprite)->y - (mod_down ? (mod_count - 2 * mod_index) * mod_height : mod_height) / 2;
 
 						t2 = (uint16_t)(OBJECT(object)->height_whole + (middle < 0 ? -((mod_step_y * -middle) >> 8) : (mod_step_y * middle) >> 8)
-							+ mod_height / 2 + OBJECT(object)->screen_y);
+							+ mod_height / 2 + OBJECT(object)->screen_y - mod_object_lower(object));
 					}
 					bottom = t2;
 					if (mod_zoom ? (int16_t)t2 - mod_height / 2 > -0x80 && (int16_t)t2 - mod_height / 2 < 0x180

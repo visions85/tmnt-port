@@ -5531,6 +5531,7 @@ static void dreamland_closing(void);
 #define C7_TYPE 98u                     /* (Channel 6's closing scenes' looks) */
 static void power_plant_frame(void);
 static bool power_plant_over(void);
+static bool power_plant_fighting(void);
 #define SM_TYPE 100u                    /* (the power plant's first boss, Smithers, his bombs and his balloon) */
 static void sm_enter(uint32_t object, goon *g);
 static void sm_hit(uint32_t object, goon *g);
@@ -5642,6 +5643,19 @@ static void enter(uint32_t object, goon *g)
 	if (g->type == 29u)             /* (the man with a mallet's is three times an ordinary one there: here every blow
 	                                   of its takes what a Foot soldier's takes every third time, two bars) */
 		OBJECT(object)->damage = 0x203u;
+	/* (on the turtle game's skateboard ride, area 6, whatever it is, as much as that ride's own Foot soldiers on their
+	   rocket skateboards, objects/states.c's enemy_skateboard_soldier_start: 3 bars and 6 of health, three of a
+	   turtle's ordinary blows; a man in a suit's helmet two of them, 4 each, and then the one that beats him) */
+	if (area == 6u && !mod_springfield() && !getenv("TMNT_GOONS_LIFE") && !animal(g->type))
+	{
+		if (helmeted(g->type))
+			g->life = 8u;
+		else
+		{
+			OBJECT(object)->health_bars = 3u;
+			OBJECT(object)->health = 6u;
+		}
+	}
 	OBJECT(object)->attack = 0u;
 	OBJECT(object)->hit = 0u;
 	OBJECT(object)->hit_sound = 0u;
@@ -7200,7 +7214,7 @@ void mod_turtle_arrivals(int list_through)
 	static int heading;             /* (the way the screen last moved across: 1 right, -1 left, 0 not yet) */
 	static uint64_t rushing;        /* (the last frame it moved on faster than a walker keeps up with) */
 	int x_step, y_step;
-	static unsigned arrivals, animals;
+	static unsigned arrivals, animals, logged_area = 0x100u;
 	unsigned seats[SEATS], playing = 0, limit, type, player;
 	bool right;
 	int screen_x;
@@ -7208,6 +7222,11 @@ void mod_turtle_arrivals(int list_through)
 
 	if (!mod_goons_wanted() || mod_goon_block() == 0u)
 		return;
+	if (getenv("TMNT_GOONS_LOG") && area != logged_area)
+	{
+		fprintf(stderr, "goons: area %u from frame %llu\n", (unsigned)area, (unsigned long long)tmnt_board.frame);
+		logged_area = area;
+	}
 	if (tmnt_board.frame > last_frame + 60u)        /* (an area starts) */
 	{
 		moved = 0u;
@@ -7230,14 +7249,17 @@ void mod_turtle_arrivals(int list_through)
 		if (abs(x_step) + abs(y_step) > 0x300)
 			rushing = tmnt_board.frame;
 	}
-	/* (where the screen moves on by itself faster than 3 a frame, the highway's, none: they would be left behind) */
-	if (rushing != 0u && tmnt_board.frame < rushing + 120u)
+	/* (where the screen moves on by itself faster than 3 a frame, none: they would be left behind; but on the
+	   skateboard ride, area 6, they ride on with it, as its own enemies do: mod_goon_run) */
+	if (area != 6u && rushing != 0u && tmnt_board.frame < rushing + 120u)
 	{
 		moved = 0u;
 		last_arrival = tmnt_board.frame;
 		return;
 	}
-	if (list_through)
+	/* (none once the area's list is through, its end and its boss; but the last area, Krang's android body and
+	   Shredder, is all bosses: there they come while its own enemies are about) */
+	if (list_through && !(area == 9u && enemies_on_screen != 0u))
 		return;
 	for (unsigned seat = 0; seat < SEATS; seat++)
 		if (in_play(seat))
@@ -7270,9 +7292,9 @@ void mod_turtle_arrivals(int list_through)
 	moved = 0u;
 	last_arrival = tmnt_board.frame;
 	if (object && getenv("TMNT_GOONS_LOG"))
-		fprintf(stderr, "goon %u frame %llu comes in from the %s (type %u, at player %u's depth)\n",
+		fprintf(stderr, "goon %u frame %llu comes in from the %s (type %u, at player %u's depth, area %u)\n",
 			(unsigned)((object - OBJECT_ADDRESS(0)) / 0x50u), (unsigned long long)tmnt_board.frame,
-			screen_x >= MOD_SCREEN_RIGHT ? "right" : screen_x < MOD_SCREEN_LEFT ? "left" : "ground", type, player);
+			screen_x >= MOD_SCREEN_RIGHT ? "right" : screen_x < MOD_SCREEN_LEFT ? "left" : "ground", type, player, (unsigned)area);
 }
 
 /* ---- the stage's ledges ---- */
@@ -12824,8 +12846,8 @@ static void krusty_cliff(void)
    axe, a gun, a boomerang and stars (its kinds 00, 01, 02, 03, 05, 07, 09, 0B and 0D), one each 192 pixels the
    screen moves on or after 8 seconds while it is held, three in four from the side it moves toward and the rest from
    behind, at the depth of a player in play; none while as many are about as the players allow (2 for one or two,
-   then one a player), none once the camera is at the boss's part or the stage is over. TMNT_NO_FOOT=1 leaves them
-   out. */
+   then one a player), none once the camera is at the boss's part or the stage is over; on the power plant, all
+   scenes and bosses, while a boss fights (power_plant_fighting). TMNT_NO_FOOT=1 leaves them out. */
 static const uint8_t k_foot_kinds[9] = { 0x00, 0x01, 0x02, 0x03, 0x05, 0x07, 0x09, 0x0B, 0x0D };
 
 /* one of them, or (with 'thrown') a thing one throws: its knife, spear, axe, shot, boomerang or star */
@@ -12852,6 +12874,7 @@ static void foot_arrivals(void)
 	static int heading;
 	static unsigned arrivals;
 	static bool boss_part;          /* (the camera has come to the boss's part: none from then on, though it goes back) */
+	static bool plant_foot;         /* (some came on the power plant, to go when its boss stops fighting) */
 	unsigned seats[SEATS], playing = 0, limit, player;
 	uint32_t object = 0, free = 0;
 	int x_step, screen_x;
@@ -12860,8 +12883,21 @@ static void foot_arrivals(void)
 	if (!mod_foot_wanted() || getenv("TMNT_STAGE_EMPTY")    /* (none: OPTIONS > MOD, TMNT_NO_FOOT; or a stage played empty) */
 		|| mod_springfield_opening_left())                 /* (... nor in Springfield's opening) */
 		return;
-	if (mod_power_plant())          /* (nor on the power plant: its scenes and its two bosses alone, as there) */
+	/* (the power plant is all scenes and its two bosses: they come while a boss fights, and those about go when it
+	   stops, as at a stage's end, so that the scenes between have none) */
+	if (mod_power_plant() && !power_plant_fighting())
+	{
+		if (plant_foot)
+		{
+			for (uint32_t about = OBJECT_ADDRESS(4); about < OBJECT_ADDRESS(60); about += 0x50u)
+				if (OBJECT(about)->flags != 0u && foot_kind(about, true))
+					remove_object(about);
+			enemies_on_screen = 0u;         /* (the game's count of them, as mod_springfield_clear_enemies leaves it) */
+			plant_foot = false;
+		}
+		last_arrival = tmnt_board.frame;
 		return;
+	}
 	if (tmnt_board.frame > last_frame + 60u)        /* (a stage starts) */
 	{
 		moved = 0u;
@@ -12870,6 +12906,7 @@ static void foot_arrivals(void)
 		heading = 0;
 		arrivals = 0u;
 		boss_part = false;
+		plant_foot = false;
 	}
 	last_frame = tmnt_board.frame;
 	x_step = (int)(int32_t)(spawn_x - x_before);
@@ -12885,7 +12922,7 @@ static void foot_arrivals(void)
 		? mod_simpsons_camera_most()
 		: mod_krustyland() ? 0x74F : 1359) - 8)
 		boss_part = true;
-	if (mod_simpsons_controls_cut() || boss_part)
+	if (mod_simpsons_controls_cut() || (boss_part && !mod_power_plant()))
 		return;
 	for (unsigned seat = 0; seat < SEATS; seat++)
 		if (in_play(seat))
@@ -12918,11 +12955,13 @@ static void foot_arrivals(void)
 	                                   Channel 6's platform) */
 		OBJECT(object)->height = (uint16_t)(OBJECT(SEAT_OBJECT(player))->floor_height << 8);
 	if (getenv("TMNT_GOONS_LOG"))
-		fprintf(stderr, "foot %u frame %llu: a Foot soldier of kind %02x arrives beside the stage's own\n",
-			(unsigned)((object - OBJECT_ADDRESS(0)) / 0x50u), (unsigned long long)tmnt_board.frame, OBJECT(object)->kind);
+		fprintf(stderr, "foot %u frame %llu: a Foot soldier of kind %02x arrives beside the stage's own (stage %u)\n",
+			(unsigned)((object - OBJECT_ADDRESS(0)) / 0x50u), (unsigned long long)tmnt_board.frame, OBJECT(object)->kind,
+			mod_stage_chosen());
 	arrivals++;
 	moved = 0u;
 	last_arrival = tmnt_board.frame;
+	plant_foot = plant_foot || mod_power_plant();
 }
 
 /* That game's things of the stage, as its own list has them (the stage's file: mod/tools/build_stage.py from its
@@ -23770,6 +23809,19 @@ static void plant_end_frame(void)
 	}
 }
 
+/* whether one of its bosses fights, the players' controls theirs: Smithers from his fight's start until he is beaten,
+   Mr. Burns' robot in its fight until it is gone (foot_arrivals: the Foot soldiers come meanwhile) */
+static bool power_plant_fighting(void)
+{
+	if (g_sm.put && !g_sm.beaten && g_sm.object != 0u && OBJECT(g_sm.object)->flags != 0u)
+	{
+		const uint8_t step = goon_of(g_sm.object)->step;
+
+		return step >= SS_FIGHT && !(step >= SS_BEATEN && step <= SS_VANISH);
+	}
+	return g_br.act == BV_FIGHT && !g_br.gone;
+}
+
 /* (with no boss, for tests: the stage is over 300 frames after its opening) */
 static bool power_plant_over(void)
 {
@@ -24441,7 +24493,7 @@ void mod_goon_frame(void)
 }
 
 /* an object of the goon's kind run for a frame; 0 when the object is none */
-uint32_t mod_goon_run(uint32_t object)
+static uint32_t goon_run(uint32_t object)
 {
 	goon *g = goon_of(object);
 
@@ -24451,6 +24503,10 @@ uint32_t mod_goon_run(uint32_t object)
 		return 0u;
 	if ((OBJECT(object)->kind & 0x7Fu) != GOON_KIND)
 		return 0u;
+	/* (on the turtle game's skateboard ride, area 6, it and what it throws are carried on with the screen, 6 a frame,
+	   as that game's own enemies and their things are there: objects/states.c, air_attacks.c's carry_with_ride) */
+	if (area == 6u && !mod_springfield())
+		OBJECT(object)->x += 0x600u;
 	g_type = g->type;
 	g_block = g->block ? g->block : g->type;
 	if (g->type == 36u && g->hat == 0u && OBJECT(object)->routine != ENTER)         /* (a robot is about: its tune) */
@@ -24702,4 +24758,38 @@ uint32_t mod_goon_run(uint32_t object)
 		break;
 	}
 	return 1u;
+}
+
+/* On the turtle game's skateboard ride, area 6, an enemy of the other game's rides a rocket skateboard, as that game's
+   own Foot soldiers there do (objects/states.c, enemy_skateboard_think): the board is its shadow, drawn under it on the
+   road while its contacts' bit 7 is set (what nothing but the drawing reads of an enemy's), the board's flame
+   flickering every 4 frames; set after its frame, whose moves work its contacts out afresh. Not those that fly or
+   float (the devil on a cloud, the saxophone, the ghost on a rope, the swarm), the clown on its ball, nor the animals,
+   the things to throw and what is thrown (all carried on with the ride all the same: goon_run). */
+static bool rides_board(uint32_t object)
+{
+	const goon *g = goon_of(object);
+
+	return area == 6u && !mod_springfield() && OBJECT(object)->flags != 0u && (OBJECT(object)->kind & 0x7Fu) == GOON_KIND
+		&& g->hat == 0u && !animal(g->type) && !flyer(g->type) && g->type != 27u && g->type != 30u && g->type != 31u;
+}
+
+uint32_t mod_goon_run(uint32_t object)
+{
+	const uint32_t ran = goon_run(object);
+
+	if (ran && rides_board(object))
+	{
+		OBJECT(object)->shadow = (frame_count & 4u) == 0u ? skateboard_shadow_ADDRESS : skateboard_shadow_2_ADDRESS;
+		OBJECT(object)->contacts |= 0x80u;
+	}
+	return ran;
+}
+
+/* How many pixels lower than its place an object's own sprites are drawn (engine/sprites.c; not its shadow): a rider
+   of the skateboard ride's 3, its feet in the middle of its board's deck, as the ride's own Foot soldiers' are on
+   theirs (the other game's enemies' feet are at their place, the board's top 6 above it there) */
+int mod_object_lower(uint32_t object)
+{
+	return object >= OBJECT_ADDRESS(0) && rides_board(object) ? 3 : 0;
 }
