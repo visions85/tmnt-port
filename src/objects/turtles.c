@@ -666,6 +666,15 @@ uint32_t turtle_skateboard_shadow(void)
 		object += 0x50u;
 		shadows += 8u;
 	} while (object < OBJECT_ADDRESS(4));
+	/* MOD: players 5 to 8 too, in the second bank of seats, whoever they play: each on the board of its seat among the
+	   four's (5 on player 1's, 6 on 2's...), the board's four colours being the four's (shown: build_draw_list) */
+	for (unsigned seat = 4u; seat < SEATS; seat++)
+		OBJECT(SEAT_OBJECT(seat))->shadow = SHADOW_ENTRY(skateboard_shadows_ADDRESS + 8u * (seat & 3u) + ((frame_count & 4u) != 0u ? 4u : 0u));
+	/* MOD: but Bart, in any seat, rides his own skateboard there, which his pictures show him on: no second board under
+	   it, the common shadow instead */
+	for (unsigned seat = 0u; seat < SEATS; seat++)
+		if (mod_player_character[seat] == 5u)
+			OBJECT(SEAT_OBJECT(seat))->shadow = common_shadow_ADDRESS;
 	return object;
 }
 

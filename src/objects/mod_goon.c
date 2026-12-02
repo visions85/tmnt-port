@@ -7199,8 +7199,12 @@ static uint32_t arrive(unsigned type, unsigned player, int screen_x)
 	OBJECT(object)->kind = GOON_KIND;
 	OBJECT(object)->routine = ENTER;
 	OBJECT(object)->parameter = (uint8_t)type;
-	OBJECT(object)->x = OBJECT(turtle)->x + (uint32_t)((screen_x - (int16_t)OBJECT(turtle)->screen_x) * 256);
-	OBJECT(object)->y = OBJECT(turtle)->y;
+	/* (its place in the area from the screen's, as the engine works one out from the other for an object that is no
+	   player, objects/mod_pickups.c's start: a player's own x and y are its place on the screen, which the area's
+	   scroll is not in; taken for the area's, they put it off by the scroll's way from its start, thousands of pixels
+	   on the skateboard ride, where it could never catch up) */
+	OBJECT(object)->x = (uint32_t)((screen_x - 0x1A0) * 256) + (spawn_x & ~0xFFu);
+	OBJECT(object)->y = (uint32_t)(((int16_t)OBJECT(turtle)->screen_y - 0x100) * 256) + (spawn_y & ~0xFFu);
 	OBJECT(object)->height = (uint16_t)(OBJECT(turtle)->floor_height << 8);
 	goon_of(object)->hat = 0u;
 	g_put_way[((object - OBJECT_ADDRESS(0)) / 0x50u) & 63u] = 0u;
@@ -24786,10 +24790,20 @@ uint32_t mod_goon_run(uint32_t object)
 	return ran;
 }
 
-/* How many pixels lower than its place an object's own sprites are drawn (engine/sprites.c; not its shadow): a rider
-   of the skateboard ride's 3, its feet in the middle of its board's deck, as the ride's own Foot soldiers' are on
-   theirs (the other game's enemies' feet are at their place, the board's top 6 above it there) */
+/* How many pixels lower than its place an object's own sprites are drawn (engine/sprites.c, console/wide.c; not its
+   shadow): on the skateboard ride, its feet in the middle of its board's deck. A goon on its rocket skateboard 3, as
+   the ride's own Foot soldiers' are on theirs (the other game's enemies' feet are at their place, the board's top 6
+   above it there); a player playing one of the other game's characters 5, as the turtles' are on theirs (that game's
+   pictures' feet at their place, the turtles' 5 lower), but Bart, on his own skateboard there (turtle_skateboard_shadow) */
 int mod_object_lower(uint32_t object)
 {
-	return object >= OBJECT_ADDRESS(0) && rides_board(object) ? 3 : 0;
+	if (object < OBJECT_ADDRESS(0))
+		return 0;
+	if (rides_board(object))
+		return 3;
+	if (stage == 6u && !mod_springfield() && is_seat_object(object))
+		for (unsigned seat = 0u; seat < SEATS; seat++)
+			if (SEAT_OBJECT(seat) == object)
+				return mod_player_character[seat] >= 4u && mod_player_character[seat] != 5u ? 5 : 0;
+	return 0;
 }

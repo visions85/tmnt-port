@@ -833,14 +833,15 @@ uint32_t draw_sprites(uint32_t object)
 				{
 					const bool on_board = (int16_t)left < SCREEN_RIGHT && SPRITE_SIZE(size)->left < (int16_t)left;
 
-					bottom = (uint16_t)(OBJECT(object)->height_whole + SPRITE(sprite)->y + OBJECT(object)->screen_y);
+					bottom = (uint16_t)(OBJECT(object)->height_whole + SPRITE(sprite)->y + OBJECT(object)->screen_y
+						- mod_object_lower(object));    /* MOD: (a rider of the skateboard ride drawn lower on its board) */
 					if (mod_zoom)
 					{
 						const int middle = SPRITE(sprite)->y - (mod_down ? (mod_count - 2 * mod_index) * mod_height
 							: mod_height) / 2;
 
 						bottom = (uint16_t)(OBJECT(object)->height_whole + (middle < 0 ? -((mod_step_y * -middle) >> 8)
-							: (mod_step_y * middle) >> 8) + mod_height / 2 + OBJECT(object)->screen_y);
+							: (mod_step_y * middle) >> 8) + mod_height / 2 + OBJECT(object)->screen_y - mod_object_lower(object));
 					}
 					if (mod_zoom ? (int16_t)bottom - mod_height / 2 > -0x80 && (int16_t)bottom - mod_height / 2 < 0x180
 						: (int16_t)bottom >= 0 && (int16_t)bottom < SPRITE_SIZE(size)->bottom)

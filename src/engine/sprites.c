@@ -95,9 +95,15 @@ uint32_t build_draw_list(void)
 	next_object = OBJECT_ADDRESS(0);
 	(void)draw_list_place;
 	/* (MOD: players 5 to 8's turtles first, in the second bank: the 16 bits the list keeps of an object are its
-	   place there as well, the work RAM's 060000 implied) */
+	   place there as well, the work RAM's 060000 implied; on the skateboard ride, their boards shown as the four's
+	   are, their shadows turtle_skateboard_shadow's boards and the contacts' bit 7 the drawing's test for a shadow,
+	   which the four have there and these seats' routines leave off: set after the frame's collisions) */
 	for (unsigned seat = 4; seat < SEATS; seat++)
+	{
+		if (stage == 6u && !mod_springfield() && (OBJECT(SEAT_OBJECT(seat))->flags & 1u) != 0u)
+			OBJECT(SEAT_OBJECT(seat))->contacts |= 0x80u;
 		draw_list_take(SEAT_OBJECT(seat), &drawn_count, &first_slot, &next_object);
+	}
 	for (unsigned seat = 4; seat < SEATS; seat++)   /* (and their markers, while their turtles are there) */
 	{
 		const uint32_t marker = mod_seat_marker_object(seat);

@@ -826,14 +826,15 @@ int mod_simpsons_camera_most(void)
 
 /* WIDE (the console version's): how far the backdrop's map goes past the board's 320 columns at its left and its
    right now, for the sides the console shows (console/wide.c); 0 when not on the backdrop's map (a scene's picture:
-   the board's 320) */
+   the board's 320). Not one of the other game's stages: 0, and the caller's room as it was (the turtle game's own
+   stages measure theirs from their layers; set to 0 here before, it left them no room at all: no WIDE there) */
 int mod_stage_room(int *left, int *right)
 {
 	const mod_stage_view *stage = mod_stage();
 
-	*left = *right = 0;
 	if (!stage || !stage->on)
 		return 0;
+	*left = *right = 0;
 	if (stage->picture_on && stage->picture_wide)  /* (a bonus stage's pictures: their sides made, as wide as WIDE goes) */
 	{
 		*left = *right = 0x200;
