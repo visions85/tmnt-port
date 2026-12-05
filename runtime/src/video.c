@@ -1110,21 +1110,6 @@ static void draw_stage_picture(const mod_stage_view *stage)
 				   288 columns, round its map's end at the left: mod/tools/build_stage.py, BONUS_SIDES) */
 				const int back_x = stage->picture_wide ? ((map_x + (stage->wave_on ? stage->wave[y & 255] : 0)) % wide + wide) % wide
 					: map_x + (stage->wave_on ? stage->wave[y & 255] : 0);
-				const int fix_column = (x + 8 * MOD_FIX_LEFT) >> 3;    /* (from MOD_FIX_LEFT left of the board's) */
-				const uint16_t fix = stage->fix_on && (y - 16) >= 0 && ((y - 16) >> 3) < MOD_FIX_ROWS && x + 8 * MOD_FIX_LEFT >= 0
-					&& fix_column < MOD_FIX_COLUMNS ? stage->fix[(y - 16) >> 3][fix_column] : 0;
-
-				if (fix)        /* (a bonus stage's fixed layer, over its pictures) */
-				{
-					const int tile = stage->fix_first + ((fix - 1) & 0xFF);
-					const int fix_pen = stage->cells[64 * tile + 8 * ((y - 16) & 7) + (x & 7)] & 15;
-
-					if (fix_pen)
-					{
-						line[x] = (uint16_t)(STAGE_PEN + 16 * stage->fix_row[(fix - 1) >> 8 & 1] + fix_pen);
-						continue;
-					}
-				}
 
 				if (pen == 0)   /* (the back one's lines put across by Dreamland's wave) */
 					pen = picture_pen(stage, which, back_x, map_y);
@@ -1155,6 +1140,35 @@ static void draw_stage_picture(const mod_stage_view *stage)
 			const int pen = (cell & 0xFFF) < stage->tiles ? stage->cells[64 * (cell & 0xFFF) + 8 * (map_y & 7) + (map_x & 7)] & 15 : 0;
 
 			line[x] = (uint16_t)(pen ? STAGE_PEN + 16 * (cell >> 12) + pen : STAGE_PEN);
+		}
+	}
+}
+
+/* MOD: a bonus stage's fixed layer (its results' boxes, their texts and points; its title card's HIT BUTTONS), over
+   its pictures and over the sprites, as that game's fixed layer is in front of all (its balloons, its figures) */
+static void draw_stage_fix(const mod_stage_view *stage)
+{
+	if (!stage->fix_on || stage->picture_cell != 4)
+		return;
+	for (int y = CLIP_TOP; y <= CLIP_BOTTOM; y++)
+	{
+		uint16_t *line = &g_bitmap[y * BITMAP_WIDTH + BITMAP_LEFT];
+
+		if (y - 16 < 0 || ((y - 16) >> 3) >= MOD_FIX_ROWS)
+			continue;
+		for (int x = CLIP_LEFT - g_left; x <= CLIP_RIGHT + g_right; x++)
+		{
+			const int fix_column = (x + 8 * MOD_FIX_LEFT) >> 3;    /* (from MOD_FIX_LEFT left of the board's) */
+			const uint16_t fix = x + 8 * MOD_FIX_LEFT >= 0 && fix_column < MOD_FIX_COLUMNS ? stage->fix[(y - 16) >> 3][fix_column] : 0;
+
+			if (fix)
+			{
+				const int tile = stage->fix_first + ((fix - 1) & 0xFF);
+				const int fix_pen = stage->cells[64 * tile + 8 * ((y - 16) & 7) + (x & 7)] & 15;
+
+				if (fix_pen)
+					line[x] = (uint16_t)(STAGE_PEN + 16 * stage->fix_row[(fix - 1) >> 8 & 1] + fix_pen);
+			}
 		}
 	}
 }
@@ -1451,6 +1465,7 @@ void tmnt_video_vblank_start(tmnt_frame *frame)
 			{
 				draw_stage_picture(stage);
 				draw_sprites();
+				draw_stage_fix(stage);
 				if (stage->picture_bars && !stage->picture_wide)        /* (... but for what is past its sides,
 				                                                           which that game's screen does not show) */
 					for (int y = CLIP_TOP; y <= CLIP_BOTTOM; y++)

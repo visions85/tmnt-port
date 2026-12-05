@@ -18379,11 +18379,15 @@ static void db_piece_run(uint32_t object, goon *t)
 #define BN_PIECES       87u             /* (its blocks: that game's kind 0E, the family's 0A to 0D, and the rest) */
 #define BN_FAMILY       88u
 #define BN_MISC         92u
-#define BN_TURTLES      93u             /* (the turtles' own frames held: mapping.py's TURTLE_POSES, 10 a turtle) */
+#define BN_TURTLES      93u             /* (the turtles' own frames held: mapping.py's TURTLE_POSES, 8 a turtle) */
 #define BN_SEATS        8u
 #define BN_DEMO         BN_SEATS        /* (the title card's player showing how: a seat of its own) */
-enum { TP_ASLEEP, TP_UP_1, TP_UP_2, TP_UP_3, TP_UP_4, TP_DAZED, TP_STAND, TP_CROUCH, TP_CROUCH_2, TP_HANG, TP_POSES };
-#define TP_PICTURES     (1u + 4u * TP_POSES)    /* (then each turtle's picture of the choice screen: its balloon) */
+enum { TP_ASLEEP, TP_UP_1, TP_UP_2, TP_UP_3, TP_UP_4, TP_DAZED, TP_STAND, TP_HANG, TP_POSES };
+#define TP_PICTURES     (1u + 4u * TP_POSES)    /* (then each turtle's head: its balloon) */
+#define TP_PUMP_FRAMES  4u              /* (then each turtle at the pump: standing, its stroke's three; build_simpsons.py's
+                                           TURTLE_PUMP) */
+#define TP_PUMPING      (TP_PICTURES + 4u)
+#define TP_PUMPS        (TP_PUMPING + 4u * TP_PUMP_FRAMES)       /* (then the pump at each of those frames) */
 enum { B2_WAIT, B2_LEVEL, B2_END_POSE = 6, B2_FULL, B2_SHAKE, B2_SQUASH, B2_JUMPS, B2_BOUNCE };    /* (bonus 2's seats' states) */
 #define BN_TITLE_WAIT   192u
 #define BN_SKIP         210u
@@ -19169,12 +19173,15 @@ static void bn2_set_up_seats(void)
 /* ---- the first bonus stage's contest (that game's src/bonus/balloon.c) ----
 
    Each seat's character stands at a pump with a hose to its balloon: one of the family at its own pump (0A to 0D's 81
-   idle, 82 pumping), its balloon its own head (85 empty, 86 blown up, drawn as big as its zooms say); a turtle in its
-   own frames (standing, crouched and up as it pumps), its balloon its picture of the choice screen (mapping.py's
-   TURTLE_POSES' block's last four), as tall as that game's Krusty head (its stand-ins' balloon).
+   idle, 82 pumping), its balloon its own head (85 empty, 86 blown up, drawn as big as its zooms say); a turtle at the
+   pump as the family are, facing out, in frames of its own (b1_pump: mod/art/turtle_pump, each with its own weapons),
+   its balloon its own head in the cartoon's look (mapping.py's
+   TURTLE_POSES' block's last four: mod/art/turtle_heads), three quarters as big as its zooms say (round, so that
+   full it is as wide as a seat's room).
    Its places that game's (balloons at 7C, BC, FC, 13C across, 28 up; the pumps and hoses at 92, D0, 110, 14E); players
    5 to 8's in a second row just behind, on the road still: 20 back, 8 to the right, their balloons on longer hoses
-   above the first row's (B1_HIGH), every balloon no taller full than B1_BAND (b1_fit), all three quarters their size. Each press of attack
+   above the first row's (B1_HIGH), every balloon no taller full than B1_BAND (b1_fit), all three quarters their size
+   (their balloons as much lower and nearer their pumps, on their hoses' tops). Each press of attack
    or jump (the computer's every so many frames, as there: bonus_1_set_absent_rates) pumps, and for 16 frames the
    balloon grows (1C00 in its step's terms) on an axis by chance (up three times in four), the other when that one is
    at its most; then, with no press, it shrinks (1800). Its size from A0 to 1A0: full ends the contest, or the time up
@@ -19203,12 +19210,12 @@ static unsigned b1_zoom(const typeof(g_bn.s[0]) *s, unsigned zoom)
 
 /* crowded (more than four, the second row's balloons over the first's): how much less tall (40 as it is) a seat's
    balloon is drawn, so that full (as tall as that game's zoom 20 makes it, its head twice its height) it is at most
-   B1_BAND high; the heads' own heights (0A to 0D's 86: Marge's hair, Homer, Bart, Lisa) and a turtle's picture's as
-   it is drawn (two thirds of 128) */
+   B1_BAND high; the heads' own heights (0A to 0D's 86: Marge's hair, Homer, Bart, Lisa) and a turtle's head's to
+   its balloon's knot as it is drawn (mod/art/turtle_heads, the tallest: three quarters of 103) */
 static unsigned b1_fit(const typeof(g_bn.s[0]) *s)
 {
 	static const uint8_t k_tall[4] = { 127, 96, 96, 96 };
-	const unsigned tall = s->turtle ? 85u : k_tall[s->member & 3u], full = 0x20u * (unsigned)s->zoom / 0x40u;
+	const unsigned tall = s->turtle ? 78u : k_tall[s->member & 3u], full = 0x20u * (unsigned)s->zoom / 0x40u;
 	const unsigned fit = (tall * 0x40u * 0x40u + full * B1_BAND - 1u) / (full * B1_BAND);
 
 	return s->zoom == 0x40 || g_bn.one_row || fit < 0x40u ? 0x40u : fit;      /* (in one row as there) */
@@ -19224,19 +19231,22 @@ static void b1_draw(unsigned seat)
 	typeof(g_bn.s[0]) *s = &g_bn.s[seat];
 	const bool empty = (s->width >> 8) == 0xB0u && (s->height >> 8) == 0xB0u;
 	const int bz = s->bz >> 8;
+	/* (its balloon across from its pump as there, as much nearer as it is smaller: over its hose's top) */
+	const int x = s->glove_x - bn2_scale(s, s->glove_x - s->x);
 
 	if (s->flight != BF_GONE)
 	{
-		/* (the balloon: the family's own head, the empty head at its own size; a turtle's its picture of the choice
-		   screen, two thirds as big as its zooms say: as tall as the Krusty head that game's stand-ins have) */
+		/* (the balloon: the family's own head, the empty head at its own size; a turtle's its own head three quarters
+		   as big as its zooms say, small while it is empty: round, as wide full as a seat's room; crowded, less wide
+		   as much as less tall, so that its face keeps its shape) */
 		if (s->turtle)
-			s->head = bn_put(s->head, BN_TURTLES, TP_PICTURES + s->turtle_number, s->x, s->y, bz, false);
+			s->head = bn_put(s->head, BN_TURTLES, TP_PICTURES + s->turtle_number, x, s->y, bz, false);
 		else
-			s->head = bn_put(s->head, BN_FAMILY + s->member, empty ? 0x85u : 0x86u, s->x, s->y, bz, false);
+			s->head = bn_put(s->head, BN_FAMILY + s->member, empty ? 0x85u : 0x86u, x, s->y, bz, false);
 		if (s->head && s->turtle)
 		{
-			goon_of(s->head)->zoom = b1_byte((s->width >> 8) * (unsigned)s->zoom / 0x40u * 3u / 2u);
-			goon_of(s->head)->zoom_y = b1_byte((s->height >> 8) * (unsigned)s->zoom / 0x40u * 3u / 2u * b1_fit(s) / 0x40u);
+			goon_of(s->head)->zoom = b1_byte(b1_zoom(s, s->width >> 8) * 4u / 3u * b1_fit(s) / 0x40u);
+			goon_of(s->head)->zoom_y = b1_byte((s->height >> 8) * (unsigned)s->zoom / 0x40u * 4u / 3u * b1_fit(s) / 0x40u);
 			OBJECT(s->head)->colour = (uint8_t)s->turtle_number;
 		}
 		else if (s->head)
@@ -19264,15 +19274,17 @@ static void b1_pump(unsigned seat, unsigned how)
 {
 	typeof(g_bn.s[0]) *s = &g_bn.s[seat];
 
-	if (s->turtle)          /* (a turtle beside the pump, crouching and up as it pumps; the pump alone, that game's) */
+	if (s->turtle)          /* (a turtle at the pump as the family are, facing out: standing, or its stroke's three
+				   frames 4 ticks each, crouching lower, the pump's handle down with its fists; the pump in
+				   front of it; flown, the pump alone) */
 	{
-		const unsigned pose = how == 1u ? ((tmnt_board.frame >> 2) & 1u ? TP_CROUCH : TP_CROUCH_2) : TP_STAND;
+		const unsigned frame = how == 1u ? 1u + (unsigned)(tmnt_board.frame / 4u) % (TP_PUMP_FRAMES - 1u) : 0u;
 
-		s->pump = bn_put(s->pump, BN_FAMILY, 0x8Fu, s->glove_x, s->y, 0, false);
+		s->pump = bn_put(s->pump, BN_TURTLES, TP_PUMPS + frame, s->glove_x, s->y, 0, false);
 		if (how == 2u)
 			bn_off(&s->glove);
 		else
-			s->glove = bn_put(s->glove, BN_TURTLES, 1u + s->turtle_number * TP_POSES + pose, s->glove_x - bn2_scale(s, 0x14), s->y + 1, 0, false);
+			s->glove = bn_put(s->glove, BN_TURTLES, TP_PUMPING + s->turtle_number * TP_PUMP_FRAMES + frame, s->glove_x, s->y + 1, 0, false);
 	}
 	else                    /* (one of the family at its pump; flown, the pump alone) */
 		s->glove = bn_put(s->glove, BN_FAMILY + (how == 2u ? 0u : s->member), how == 2u ? 0x8Fu : how == 1u ? 0x82u : 0x81u,
@@ -19328,7 +19340,8 @@ static void b1_seat_set_up(unsigned seat, unsigned cpu_character, unsigned playe
 	}
 	s->width = s->height = 0xB000u;
 	s->high = !g_bn.one_row && seat >= 4u && seat != BN_DEMO && s->zoom != 0x40;
-	s->bz = (s->high ? B1_HIGH : B1_LOW) << 8;
+	/* (its balloon's height as much less as its hose is shorter, smaller: the hose up to its knot) */
+	s->bz = (B1_LOW * 0x40 / (int)s->zoom + (s->high ? B1_HIGH - B1_LOW : 0)) << 8;
 	s->fz = 2 << 8;
 	s->bzs = s->fzs = 0;
 	s->growing = 0u;
