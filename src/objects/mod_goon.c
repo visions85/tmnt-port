@@ -3991,7 +3991,7 @@ int mod_object_behind(uint32_t object)
 	if (mc_behind(object))          /* (a player rising on Moe's Tavern's platform: moes_closing) */
 		return 1;
 	return object >= OBJECT_ADDRESS(0) && (OBJECT(object)->kind & 0x7Fu) == GOON_KIND
-		&& (!goon_of(object)->hat || goon_of(object)->hat == 14u) && goon_of(object)->front == 2u;
+		&& (!goon_of(object)->hat || goon_of(object)->hat == 14u || goon_of(object)->hat == 11u) && goon_of(object)->front == 2u;
 }
 
 /* ---- the ghost on a rope ---- */
@@ -4275,8 +4275,8 @@ static bool animal(unsigned type)
 {
 	return (type >= 37u && type <= 44u) || (type >= 46u && type <= 49u) || type == 53u || type == 54u || type == 56u
 		|| type == 62u || (type >= 65u && type <= 67u) || (type >= 69u && type <= 72u) || type == 74u || (type >= 78u && type <= 84u)
-		|| type == 95u || type == 96u || type == 108u || type == 109u;
-	/* (108 Smithers's bomb to throw back, 109 Channel 6's moon set's prop; 40 the bluebird, 41 the rabbit that stands about, 42 to 44, 46 to 48, 53, 54 and 56 things, 49 the car's top, 62 a
+		|| type == 95u || type == 96u || type == 108u || type == 109u || type == 114u;
+	/* (108 Smithers's bomb to throw back, 109 Channel 6's moon set's prop, 114 the forest's rock; 40 the bluebird, 41 the rabbit that stands about, 42 to 44, 46 to 48, 53, 54 and 56 things, 49 the car's top, 62 a
 	   cemetery barrel's body, 65 to 67 Moe's Tavern's things, 69 to 72 and 74 Springfield Butte's, 78 to 84 Dreamland's
 	   letters, 95 and 96 Channel 6's telephone and throwing star) */
 }
@@ -4291,7 +4291,8 @@ static bool obstacle(unsigned type)
 		|| (type >= 65u && type <= 67u) || (type >= 69u && type <= 72u) || type == 74u || (type >= 78u && type <= 84u)
 		|| type == 95u || type == 96u   /* (Channel 6's telephone and throwing star) */
 		|| type == 108u                 /* (the power plant's: Smithers's bomb to throw back at him) */
-		|| type == 109u;                /* (Channel 6's moon set's prop) */
+		|| type == 109u                 /* (Channel 6's moon set's prop) */
+		|| type == 114u;                /* (the forest's rock) */
 }
 
 static unsigned obstacle_look(unsigned type)
@@ -5511,6 +5512,9 @@ enum { MC_HIDDEN, MC_RISEN, MC_COMING, MC_WAIT, MC_LOOK, MC_WIND_UP, MC_SWING, M
 static uint32_t moes_thing(const uint8_t *record, int screen_x, int depth);
 static uint32_t channel6_thing(const uint8_t *record, int screen_x, int depth);
 static void channel6_thing_run(uint32_t object, goon *t);
+static uint32_t forest_thing(const uint8_t *record, int screen_x, int depth);
+static void forest_thing_run(uint32_t object, goon *t);
+#define FT_TYPE 113u                    /* (the forest's things: their looks) */
 static void channel6_robot(void);
 static void gang_hit(uint32_t object, goon *g);
 static void gang(uint32_t object, goon *g);
@@ -7777,6 +7781,12 @@ static void run_prop(uint32_t object, goon *p)
 				p->stay = 0x40u;
 				OBJECT(object)->flags |= 0x40u;
 			}
+			if (p->variant == 13u)      /* (a man in a hat: from the screen's side, at his speed, for his frames) */
+			{
+				OBJECT(object)->x_speed = (int16_t)-(int)p->lying;
+				p->stay = p->kept;
+				OBJECT(object)->flags |= 0x40u;
+			}
 			if (p->variant == 5u || p->variant == 6u || p->variant == 11u)  /* (one that can be hit) */
 			{
 				OBJECT(object)->flags |= 2u;
@@ -7805,6 +7815,15 @@ static void run_prop(uint32_t object, goon *p)
 		OBJECT(object)->health_bars = 0x40u;
 		OBJECT(object)->health = 0x10u;
 		OBJECT(object)->flags &= (uint8_t)~0xEu;
+		if (p->variant == 13u)          /* (a man in a hat: he flinches, as there with its sound 6300, then walks off) */
+		{
+			effect(0x6300u, 0xA8u);
+			prop_look(object, p->paces + 2u);
+			p->stay = (uint16_t)prop_time(p->paces + 2u);
+			OBJECT(object)->x_speed = 0;
+			p->step = 3u;
+			return;
+		}
 		effect(MOD_SOUND_HIT, 0xA8u);
 		if (p->variant == 11u)          /* (the restaurant's door: it calls its owner over) */
 		{
@@ -8184,6 +8203,95 @@ static void run_prop(uint32_t object, goon *p)
 		{
 			prop_look(object, p->bob);
 			p->step = 4u;
+		}
+		break;
+	/* One of the two men in hats (that game's police_car_update, type E9, kinds C4 and C3 as its arrivals give them:
+	   the cemetery's gangsters' looks): he walks in from the screen's side (his look walking, its 'way'), left at his
+	   speed for his frames, as there holding none of the scroll here; arrives (his look 'level', the next taunting,
+	   the one after hurt); taunts 128 frames, and walks off to the right at 2 a frame. From his arrival a player's blow
+	   makes him flinch (his look hurt), and then he walks off. */
+	case 13:
+		switch (p->step)
+		{
+		case 0:                 /* (walking in) */
+			if (p->stay != 0u)
+			{
+				OBJECT(object)->x += (uint32_t)(int32_t)OBJECT(object)->x_speed;
+				if (--p->stay != 0u)
+					break;
+			}
+			OBJECT(object)->x_speed = 0;
+			prop_look(object, p->paces);
+			p->stay = (uint16_t)prop_time(p->paces);
+			p->step = 1u;
+			OBJECT(object)->flags |= 2u;    /* (from now on he can be hit) */
+			OBJECT(object)->health_bars = 0x40u;
+			OBJECT(object)->health = 0x10u;
+			break;
+		case 1:                 /* (arriving) */
+			if (--p->stay == 0u)
+			{
+				prop_look(object, p->paces + 1u);
+				p->stay = 128u;
+				p->step = 2u;
+			}
+			break;
+		case 2:                 /* (taunting) */
+		case 3:                 /* (hurt) */
+			if (--p->stay == 0u)
+			{
+				OBJECT(object)->flags &= (uint8_t)~0x4Eu;   /* (facing right, and no more to be hit) */
+				prop_look(object, p->bob);
+				OBJECT(object)->x_speed = 0x200;
+				p->step = 4u;
+				if (getenv("TMNT_GOONS_LOG"))
+					fprintf(stderr, "frame %llu: a man in a hat walks off\n", (unsigned long long)tmnt_board.frame);
+			}
+			break;
+		default:                /* (walking off: gone once off the screen) */
+			OBJECT(object)->x += (uint32_t)(int32_t)OBJECT(object)->x_speed;
+			break;
+		}
+		break;
+	/* A cloud (that game's looping_scenery, type 25): it comes in from that game's x 1A0 on the screen and goes left at
+	   its speed ('lying', 256ths of a pixel a frame) as well as with the scroll; 32 left of the screen's side it comes
+	   round again 512 further right (that game's x 0000 to 01FF; on a wider screen, as far past its sides). */
+	case 14:
+		{
+			const int low = MOD_SCREEN_LEFT - 0x40, span = MOD_SCREEN_RIGHT - MOD_SCREEN_LEFT + 0xC0;
+
+			if (p->step == 0u)
+			{
+				OBJECT(object)->x += (uint32_t)((0x1A0 + 0x20 - (int16_t)OBJECT(object)->screen_x) * 256);
+				p->step = 1u;
+				break;
+			}
+			OBJECT(object)->x -= p->lying;
+			if ((int16_t)OBJECT(object)->screen_x < low)
+				OBJECT(object)->x += (uint32_t)(span * 256);
+		}
+		break;
+	/* The shutter (that game's rising_scenery, type 16): once the scroll is at its place ('lying') it rises, 2 a frame
+	   with its sound, for 64 frames, behind the scenery's front, and is gone. */
+	case 15:
+		if (p->step == 0u && p->lying != 0u && scroll >= (int)p->lying)
+		{
+			effect(0x4600u, 0u);
+			p->front = 2u;
+			p->stay = 64u;
+			p->step = 1u;
+		}
+		else if (p->step == 1u)
+		{
+			OBJECT(object)->height = (uint16_t)(OBJECT(object)->height + 0x200u);
+			if (--p->stay == 0u)
+			{
+				if (getenv("TMNT_GOONS_LOG"))
+					fprintf(stderr, "frame %llu: the shutter has risen\n", (unsigned long long)tmnt_board.frame);
+				p->hat = 0u;
+				remove_object(object);
+				return;
+			}
 		}
 		break;
 	/* A leaf off the tree (that game's shaken_bit): it drifts down, 1 a frame and an eighth across, for 32 frames
@@ -10804,6 +10912,11 @@ static void run_krusty_thing(uint32_t object, goon *t)
 		butte_thing_run(object, t);
 		return;
 	}
+	if (t->type == FT_TYPE)         /* (one of the forest's: its section) */
+	{
+		forest_thing_run(object, t);
+		return;
+	}
 	if (t->type == 68u)             /* (the football player's football, a piece of his line) */
 	{
 		fb_thing_run(object, t);
@@ -11416,6 +11529,8 @@ static uint32_t krusty_thing(const uint8_t *record, int screen_x, int depth)
 		return dreamland_thing(record, screen_x, depth);
 	if (mod_channel6() && which >= 40u)     /* (Channel 6's own: its section; its trees are Krustyland's) */
 		return channel6_thing(record, screen_x, depth);
+	if (mod_forest())                       /* (the forest's: its section) */
+		return forest_thing(record, screen_x, depth);
 	if (which == 9u)
 		g_girls_leaving = 0u;
 	if (which == 10u && param == 2u)        /* (that game's scripts: 2 the crawling man, from the screen's left side
@@ -13944,6 +14059,302 @@ static void moes_thing_run(uint32_t object, goon *t)
 		moes_barrel(object, t);
 		break;
 	}
+}
+
+/* ---- the forest's things ----
+
+   The forest's things of its list 1, as that game has them (its objects/scripted_object.c and floor_scenery.c,
+   items.c), each an object that shows a look of their block (FT_TYPE, in the forest's palette: mod/tools/mapping.py)
+   and does what it does there. The stage's file has a record of type THING for each (mod/tools/build_stage.py,
+   FOREST_THINGS): its 'way' which, its number that game's param, its height its z:
+     48  one on that game's scripts (scripted_object, type E9; the program's scripted_object_scripts, 03D8B5, by the
+         param): 0 the frog on the cemetery's sign, which waits until the screen has brought it to 0A0 across, hops
+         down onto the sign's foot and onto the ground, and hops off into the distance, smaller each frame; 6 (and
+         86) a small frog at its place, which waits the same and hops five times to the right, the last smaller each
+         frame, and is gone; 7 to 9 the birds that fly off far back at the forest's end, small, rising and turning
+         away. The scripts' commands are theirs (FT_ below): the frames a wait, a look, a place (on its screen: as
+         Springfield Butte's bluebird is turned), speeds and their accelerations (8.8, the turtle game's: larger y
+         further back), a landing at a height (once falling to it), a sound, a zoom (40 its own size) and its step,
+         a wait for the screen to bring it to a place across. As there it is gone 32 left of the screen's side or 33
+         past its right
+     49  a piece of the moon (looping_scenery_leaving, type E8, kind 0F: its param 4 the animation 18, 7 the 1B), which
+         comes in from that game's x 1A0 on the screen, left at its speed (looping_scenery_moves: 24 and 30 256ths a
+         frame) as well as with the scroll, round again 512 further right while the scroll is short of 06B0, and
+         after that gone once it is off the screen
+     50  the slingshot lying where its record is (a pickup's, mod_pickups.c), as Moe's Tavern's
+   Its rocks to throw are a goon's type of their own (114), lying. */
+enum { FT_SCRIPT = 48, FT_MOON, FT_LAID_ITEM };
+enum { FL_SIT, FL_HOP, FL_BIRD, FL_MOON_4, FL_MOON_7 };
+/* (the scripts' commands, and their operands) */
+enum { FT_END, FT_WAIT, FT_LOOK, FT_HIDE, FT_PLACE, FT_SPEEDS, FT_ACCEL, FT_LAND, FT_SOUND, FT_ZOOM, FT_ZOOM_STEP,
+	FT_WAIT_X };
+typedef struct { uint8_t op; int16_t a, b, c; } ft_command;
+
+/* the hops of the frog on the sign (script 0) and of the small frogs (6) */
+#define FT_HOP(x, y, z, land) { FT_LOOK, FL_HOP, 0, 0 }, { FT_SOUND, 0x2F00, 0, 0 }, { FT_SPEEDS, x, y, z }, \
+	{ FT_ACCEL, 0, 0, -96 }, { FT_LAND, land, 0, 0 }
+static const ft_command k_ft_sign_frog[] = {
+	{ FT_PLACE, 0x174, 0xC8, 0x3A }, { FT_LOOK, FL_SIT, 0, 0 }, { FT_WAIT_X, 0xA0, 0, 0 },
+	FT_HOP(512, 0, 512, 0x24), { FT_LOOK, FL_SIT, 0, 0 }, { FT_WAIT, 0x30, 0, 0 },
+	FT_HOP(512, 0, 512, 0), { FT_LOOK, FL_SIT, 0, 0 }, { FT_WAIT, 0x50, 0, 0 },
+	{ FT_ZOOM, 0x40, 0, 0 }, { FT_ZOOM_STEP, 2, 0, 0 },
+	FT_HOP(512, 128, 1024, 0), { FT_SOUND, 0x2F00, 0, 0 }, { FT_SPEEDS, 384, 96, 1024 }, { FT_ACCEL, 0, 0, -96 },
+	{ FT_LAND, 0, 0, 0 }, { FT_SOUND, 0x2F00, 0, 0 }, { FT_SPEEDS, 256, 48, 1024 }, { FT_ACCEL, 0, 0, -96 },
+	{ FT_LAND, 8, 0, 0 }, { FT_SOUND, 0x4800, 0, 0 }, { FT_END, 0, 0, 0 } };
+static const ft_command k_ft_small_frog[] = {
+	{ FT_ZOOM, 0x80, 0, 0 }, { FT_LOOK, FL_SIT, 0, 0 }, { FT_WAIT_X, 0xA0, 0, 0 },
+	FT_HOP(576, 0, 576, 0), { FT_LOOK, FL_SIT, 0, 0 }, { FT_WAIT, 0x38, 0, 0 },
+	FT_HOP(576, 0, 576, 0), { FT_LOOK, FL_SIT, 0, 0 }, { FT_WAIT, 0x30, 0, 0 },
+	FT_HOP(640, 0, 576, 0), { FT_LOOK, FL_SIT, 0, 0 }, { FT_WAIT, 0x3C, 0, 0 },
+	FT_HOP(576, 0, 576, 0), { FT_LOOK, FL_SIT, 0, 0 }, { FT_WAIT, 0x34, 0, 0 },
+	{ FT_ZOOM_STEP, 9, 0, 0 }, FT_HOP(576, 0, 576, 0), { FT_END, 0, 0, 0 } };
+static const ft_command k_ft_bird_7[] = {
+	{ FT_HIDE, 0, 0, 0 }, { FT_PLACE, 0xB0, 0xF0, 0x18 }, { FT_ZOOM, 0xFF, 0, 0 }, { FT_WAIT, 1, 0, 0 },
+	{ FT_SPEEDS, 0, 0, 240 }, { FT_ACCEL, 12, 0, -1 }, { FT_LOOK, FL_BIRD, 0, 0 }, { FT_WAIT, 0x40, 0, 0 },
+	{ FT_ACCEL, 0, 0, 1 }, { FT_WAIT, 0xC0, 0, 0 }, { FT_END, 0, 0, 0 } };
+static const ft_command k_ft_bird_8[] = {
+	{ FT_HIDE, 0, 0, 0 }, { FT_PLACE, 0xC2, 0xF0, 0x05 }, { FT_ZOOM, 0xFF, 0, 0 }, { FT_WAIT, 1, 0, 0 },
+	{ FT_LOOK, FL_BIRD, 0, 0 }, { FT_WAIT, 0x10, 0, 0 }, { FT_SPEEDS, 128, 0, 480 }, { FT_ACCEL, 16, 0, -2 },
+	{ FT_WAIT, 0x40, 0, 0 }, { FT_ACCEL, 0, 0, 0 }, { FT_WAIT, 0xC0, 0, 0 }, { FT_END, 0, 0, 0 } };
+static const ft_command k_ft_bird_9[] = {
+	{ FT_HIDE, 0, 0, 0 }, { FT_PLACE, 0x101, 0xF0, 0x05 }, { FT_ZOOM, 0xFF, 0, 0 }, { FT_WAIT, 0x28, 0, 0 },
+	{ FT_LOOK, FL_BIRD, 0, 0 }, { FT_SPEEDS, -256, 0, 384 }, { FT_ACCEL, 24, 0, -1 }, { FT_WAIT, 0x40, 0, 0 },
+	{ FT_ACCEL, 0, 0, 0 }, { FT_WAIT, 0xC0, 0, 0 }, { FT_END, 0, 0, 0 } };
+#undef FT_HOP
+
+/* (each one's accelerations and its zoom's step, by its object's slot) */
+static int16_t g_ft_accel[64][3];
+static uint8_t g_ft_zoom_step[64];
+
+static const ft_command *ft_script(unsigned param)
+{
+	switch (param & 0x7Fu)
+	{
+	case 0: return k_ft_sign_frog;
+	case 6: return k_ft_small_frog;
+	case 7: return k_ft_bird_7;
+	case 8: return k_ft_bird_8;
+	case 9: return k_ft_bird_9;
+	default: return NULL;
+	}
+}
+
+static unsigned ft_slot(uint32_t object)
+{
+	return (unsigned)((object - OBJECT_ADDRESS(0)) / 0x50u) & 63u;
+}
+
+static void ft_log(uint32_t object, const char *what)
+{
+	if (getenv("TMNT_GOONS_LOG"))
+		fprintf(stderr, "thing %u frame %llu: the forest's %s\n", ft_slot(object), (unsigned long long)tmnt_board.frame, what);
+}
+
+/* one of them put in from its record (krusty_thing) */
+static uint32_t forest_thing(const uint8_t *record, int screen_x, int depth)
+{
+	const unsigned which = record[7], param = record[8], height = record[5];
+	uint32_t object = 0u;
+
+	switch (which)
+	{
+	case FT_SCRIPT:
+		{
+			const ft_command *script = ft_script(param);
+			int x = screen_x, at = depth, up = (int)height;
+
+			if (script == NULL)
+				return 0u;
+			/* (a place its script puts it at before its first wait: that game's on its screen) */
+			for (const ft_command *command = script; command->op != FT_END && command->op != FT_WAIT
+				&& command->op != FT_WAIT_X; command++)
+				if (command->op == FT_PLACE)
+				{
+					x = command->a + 0x20;
+					at = command->b - 0x88 + mod_simpsons_camera_y();
+					up = command->c;
+				}
+			object = kt_make_of(FT_TYPE, which, param, x, at, (unsigned)up, FL_SIT);
+			if (!object)
+				return 0u;
+			goon_of(object)->paces = 0u;            /* (its script's next command) */
+			goon_of(object)->kept = 0xFFu;          /* (no landing to wait for) */
+			goon_of(object)->step = 0u;
+			g_ft_accel[ft_slot(object)][0] = g_ft_accel[ft_slot(object)][1] = g_ft_accel[ft_slot(object)][2] = 0;
+			g_ft_zoom_step[ft_slot(object)] = 0u;
+		}
+		break;
+	case FT_MOON:
+		object = kt_make_of(FT_TYPE, which, param, screen_x, depth, height, param == 7u ? FL_MOON_7 : FL_MOON_4);
+		if (object)
+			goon_of(object)->lying = param == 7u ? 0x30u : 0x24u;   /* (its speed: looping_scenery_moves) */
+		break;
+	case FT_LAID_ITEM:
+		object = kt_make_of(FT_TYPE, which, param, screen_x, depth, 0u, FL_SIT);
+		if (object)
+		{
+			mod_lay_thing(object, param, height);
+			kt_gone(object, goon_of(object));
+		}
+		return 0u;
+	default:
+		return 0u;
+	}
+	if (object && getenv("TMNT_GOONS_LOG"))
+		fprintf(stderr, "thing %u frame %llu: the forest's thing %u (param %02x) comes\n", ft_slot(object),
+			(unsigned long long)tmnt_board.frame, which, param);
+	return object;
+}
+
+/* its script's commands from the next, until one waits (false: it is over, and gone) */
+static bool ft_commands(uint32_t object, goon *t)
+{
+	const ft_command *script = ft_script(t->bob);
+	const unsigned slot = ft_slot(object);
+
+	if (script == NULL)
+		return false;
+	for (;;)
+	{
+		const ft_command *command = &script[t->paces++];
+
+		switch (command->op)
+		{
+		case FT_END:
+			return false;
+		case FT_WAIT:
+			t->stay = (uint16_t)command->a;
+			return true;
+		case FT_WAIT_X:
+			t->lying = (uint16_t)command->a;
+			return true;
+		case FT_LAND:
+			t->kept = (uint8_t)command->a;
+			return true;
+		case FT_LOOK:
+			OBJECT(object)->flags |= 0x80u;
+			kt_look(object, (unsigned)command->a);
+			break;
+		case FT_HIDE:
+			OBJECT(object)->flags &= (uint8_t)~0x80u;
+			break;
+		case FT_PLACE:          /* (put there when it was made: forest_thing) */
+			break;
+		case FT_SPEEDS:
+			OBJECT(object)->x_speed = command->a;
+			OBJECT(object)->y_speed = command->b;
+			OBJECT(object)->height_speed = command->c;
+			break;
+		case FT_ACCEL:
+			g_ft_accel[slot][0] = command->a;
+			g_ft_accel[slot][1] = command->b;
+			g_ft_accel[slot][2] = command->c;
+			break;
+		case FT_SOUND:
+			effect((uint16_t)command->a, 0u);
+			break;
+		case FT_ZOOM:
+			t->zoom = (uint8_t)command->a;
+			break;
+		case FT_ZOOM_STEP:
+			g_ft_zoom_step[slot] = (uint8_t)command->a;
+			break;
+		}
+	}
+}
+
+/* one on that game's scripts: its speeds, its zoom and its place go on, until what it waits for comes */
+static void forest_scripted(uint32_t object, goon *t)
+{
+	const unsigned slot = ft_slot(object);
+
+	if (t->step == 0u)              /* (its first frame: its commands up to its first wait) */
+	{
+		t->step = 1u;
+		if (!ft_commands(object, t))
+			kt_gone(object, t);
+		return;
+	}
+	if ((int16_t)OBJECT(object)->screen_x < MOD_SCREEN_LEFT - 0x20 || (int16_t)OBJECT(object)->screen_x > MOD_SCREEN_RIGHT + 0x21)
+	{
+		kt_gone(object, t);
+		return;
+	}
+	OBJECT(object)->x_speed = (int16_t)(OBJECT(object)->x_speed + g_ft_accel[slot][0]);
+	OBJECT(object)->y_speed = (int16_t)(OBJECT(object)->y_speed + g_ft_accel[slot][1]);
+	OBJECT(object)->height_speed = (int16_t)(OBJECT(object)->height_speed + g_ft_accel[slot][2]);
+	if (t->zoom != 0u && g_ft_zoom_step[slot] != 0u)
+		t->zoom = (uint8_t)(t->zoom + g_ft_zoom_step[slot] > 0xFFu ? 0xFFu : t->zoom + g_ft_zoom_step[slot]);
+	OBJECT(object)->x += (uint32_t)(int32_t)OBJECT(object)->x_speed;
+	OBJECT(object)->y += (uint32_t)(int32_t)OBJECT(object)->y_speed;
+	{
+		const int height = (int)OBJECT(object)->height + OBJECT(object)->height_speed;
+
+		OBJECT(object)->height = (uint16_t)(height > 0 ? height : 0);
+	}
+	if (t->lying != 0u)             /* (waiting for the screen to bring it to its place across) */
+	{
+		if ((int16_t)OBJECT(object)->screen_x - 0x20 > (int)t->lying)
+			return;
+		t->lying = 0u;
+	}
+	else if (t->kept != 0xFFu)      /* (waiting to land at its height) */
+	{
+		if (OBJECT(object)->height_speed > 0 || (int)OBJECT(object)->height_whole > (int)t->kept)
+			return;
+		OBJECT(object)->height = (uint16_t)(t->kept << 8);
+		t->kept = 0xFFu;
+		OBJECT(object)->x_speed = OBJECT(object)->y_speed = OBJECT(object)->height_speed = 0;
+		g_ft_accel[slot][0] = g_ft_accel[slot][1] = g_ft_accel[slot][2] = 0;
+	}
+	else if (t->stay > 1u)
+	{
+		t->stay--;
+		return;
+	}
+	if (!ft_commands(object, t))
+	{
+		ft_log(object, "scripted thing is over");
+		kt_gone(object, t);
+	}
+}
+
+/* a piece of the moon: in from the screen's right, round again until the scroll is at 06B0, then gone off the screen */
+static void forest_moon(uint32_t object, goon *t)
+{
+	if (t->step == 0u)
+	{
+		OBJECT(object)->x += (uint32_t)((0x1A0 + 0x20 - (int16_t)OBJECT(object)->screen_x) * 256);
+		t->front = 2u;
+		t->step = 1u;
+		return;
+	}
+	OBJECT(object)->x -= t->lying;
+	if (t->step == 1u)
+	{
+		const int low = MOD_SCREEN_LEFT - 0x40, span = MOD_SCREEN_RIGHT - MOD_SCREEN_LEFT + 0xC0;
+
+		if ((int16_t)OBJECT(object)->screen_x < low)
+			OBJECT(object)->x += (uint32_t)(span * 256);
+		if (mod_simpsons_camera_x() >= 0x6B0)
+			t->step = 2u;
+	}
+	else if ((int16_t)OBJECT(object)->screen_x < MOD_SCREEN_LEFT - 0x40 || (int16_t)OBJECT(object)->screen_x > MOD_SCREEN_RIGHT + 0x40)
+	{
+		ft_log(object, "moon's piece is gone");
+		kt_gone(object, t);
+		return;
+	}
+	if (OBJECT(object)->frame_time == 0u)
+		kt_look(object, t->sweep_way);
+}
+
+static void forest_thing_run(uint32_t object, goon *t)
+{
+	if (t->variant == FT_MOON)
+		forest_moon(object, t);
+	else
+		forest_scripted(object, t);
 }
 
 /* ---- Channel 6's things ----
