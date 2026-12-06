@@ -1345,8 +1345,10 @@ static void start_chosen_game(void)
 /* MOD: CPU players on the choice (src/system/mod_cpu.c). A player not yet picked presses DOWN: a CPU player on the
    first free seat, on a character none has picked, at the level the last one was given; he sets it up: LEFT and
    RIGHT its character, UP and DOWN its level (1 to 8), attack or START picks it, jump takes it away. UP (not
-   setting one up) sets up again the last CPU player picked. A CPU player's seat's own START or attack takes it
-   over: a player's. The game starts when every one in has picked, a player among them. */
+   setting one up) sets up again the last CPU player picked. The one who opened the choice, not picked, takes the CPU
+   players on it away with jump, the last first (the last choice's come back on the next), before jump takes him back
+   to the menu. A CPU player's seat's own START or attack takes it over: a player's. The game starts when every one
+   in has picked, a player among them. */
 
 /* whether a player is setting up a seat's CPU player */
 static bool cpu_edited(int seat)
@@ -1355,6 +1357,30 @@ static bool cpu_edited(int seat)
 		if (console.choice_editing[player] == seat)
 			return true;
 	return false;
+}
+
+/* the last CPU player picked that no one is setting up (-1: none): UP sets it up again, the jump of the one who
+   opened the choice takes it away */
+static int last_cpu(void)
+{
+	for (int seat = CONSOLE_PLAYERS - 1; seat >= 0; seat--)
+		if (console.choice_turtle[seat] >= 0 && console.choice_cpu[seat] && console.choice_picked[seat] && !cpu_edited(seat))
+			return seat;
+	return -1;
+}
+
+/* a CPU player taken away: its seat free, and the next choice without it */
+static void take_cpu_away(int seat)
+{
+	console.choice_turtle[seat] = -1;
+	console.choice_cpu[seat] = 0;
+	console.choice_picked[seat] = false;
+	console.choice_nes[seat] = false;
+	if (seat < 8 && console_settings.cpu_level[seat])
+	{
+		console_settings.cpu_level[seat] = 0;
+		console_settings.changed = true;
+	}
 }
 
 /* DOWN: a CPU player on the first free seat, the player setting it up */
@@ -1382,15 +1408,14 @@ static bool add_cpu(int player)
 /* UP: the last CPU player picked set up again */
 static bool edit_cpu(int player)
 {
-	for (int seat = CONSOLE_PLAYERS - 1; seat >= 0; seat--)
-		if (console.choice_cpu[seat] && console.choice_picked[seat] && !cpu_edited(seat))
-		{
-			console.choice_picked[seat] = false;
-			console.choice_editing[player] = seat;
-			queue_sound_command(MOVE_SOUND);
-			return true;
-		}
-	return false;
+	const int seat = last_cpu();
+
+	if (seat < 0)
+		return false;
+	console.choice_picked[seat] = false;
+	console.choice_editing[player] = seat;
+	queue_sound_command(MOVE_SOUND);
+	return true;
 }
 
 /* a player setting up a CPU player */
@@ -1407,10 +1432,7 @@ static void cpu_setup(int player, uint32_t pressed, bool shown)
 	}
 	if (pressed & ACTION_BIT(ACTION_BACK))
 	{
-		*turtle = -1;
-		*level = 0;
-		console.choice_picked[seat] = false;
-		console.choice_nes[seat] = false;
+		take_cpu_away(seat);
 		console.choice_editing[player] = -1;
 		console.choice_start_frames[player] = 0;
 		return;
@@ -1514,6 +1536,8 @@ static void choice_page(const uint32_t player_pressed[CONSOLE_PLAYERS])
 				*chosen = false;
 			else if (player != console.chooser)
 				*turtle = -1;
+			else if (last_cpu() >= 0)    /* (MOD: the CPU players on the choice taken away first, the last first) */
+				take_cpu_away(last_cpu());
 			else
 			{
 				free_play = 0u;
@@ -2350,7 +2374,8 @@ static void choice_overlay(void)
 		}
 		drawn[turtle]++;
 	}
-	/* (MOD: a CPU player being set up: its keys; else, by turns, joining and DOWN's CPU player) */
+	/* (MOD: a CPU player being set up: its keys, and by turns the NES look; else, by turns, joining, DOWN's CPU player,
+	   the NES look, and with CPU players on the choice the jump that takes them away and UP that sets them up) */
 	for (int player = 0; player < CONSOLE_PLAYERS && console.page == PAGE_CHOICE; player++)
 		if (console.choice_editing[player] >= 0)
 		{
@@ -2363,7 +2388,7 @@ static void choice_overlay(void)
 				return;
 			}
 			if (console.choice_turtle[seat] >= 0 && console.choice_turtle[seat] < 4 && mod_nes_available()
-				&& (console.page_frames / 48) % 2 == 1)
+				&& (console.page_frames / 48) % 3 == 2)
 			{
 				draw_game_letters_centred(target, CHOICE_JOIN_Y, 1, player_colours[player], "HOLD START FOR THE NES LOOK");
 				return;
@@ -2379,14 +2404,21 @@ static void choice_overlay(void)
 			draw_game_letters_centred(target, CHOICE_JOIN_Y, 1, player_colours[player], "KEEP HOLDING START: NES LOOK");
 			return;
 		}
-	if (console.page == PAGE_CHOICE && !console.ronin && mod_nes_available() && (console.page_frames / 32) % 3 == 2)
+	const bool cpu_on = console.page == PAGE_CHOICE && last_cpu() >= 0;
+	const int turn = (console.page_frames / 32) % (cpu_on ? 5 : 3);
+
+	if (console.page == PAGE_CHOICE && !console.ronin && mod_nes_available() && turn == 2)
 		draw_game_letters_centred(target, CHOICE_JOIN_Y, 1, GAME_LETTERS_OWN, "HOLD START FOR THE NES LOOK");
-	else if (console.page == PAGE_CHOICE && in < CONSOLE_PLAYERS && !console.ronin && (console.page_frames / 32) % 3 == 1
+	else if (console.page == PAGE_CHOICE && in < CONSOLE_PLAYERS && !console.ronin && turn == 1
 		&& cpu_players_allowed())
 		draw_game_letters_centred(target, CHOICE_JOIN_Y, 1, GAME_LETTERS_OWN, "DOWN ADDS A CPU PLAYER");
-	else if ((console.page_frames / 32) % 3 == 0 && console.page == PAGE_CHOICE && in < CONSOLE_PLAYERS && !console.ronin)
+	else if (turn == 0 && console.page == PAGE_CHOICE && in < CONSOLE_PLAYERS && !console.ronin)
 		draw_game_letters_centred(target, CHOICE_JOIN_Y, 1, GAME_LETTERS_OWN,
 			console_coins_on() ? "INSERT COIN TO PLAY" : "PRESS START TO JOIN");    /* (COINS: a coin picks) */
+	else if (turn == 3 && cpu_on && !console.choice_picked[console.chooser])
+		draw_game_letters_centred(target, CHOICE_JOIN_Y, 1, player_colours[console.chooser], "JUMP REMOVES A CPU PLAYER");
+	else if (turn == 4 && cpu_on)
+		draw_game_letters_centred(target, CHOICE_JOIN_Y, 1, GAME_LETTERS_OWN, "UP CHANGES A CPU PLAYER");
 }
 
 /* The pause's picture: the frame it stopped at in grey, PAUSE and its lines over it in the game's letters (as
