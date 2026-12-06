@@ -84,6 +84,7 @@ static const int wide_crops[WIDE_KINDS] = { 0, 9, 0, 13 };
 #define CHOICE_HEADING_Y    44
 #define CHOICE_NAME_Y       188
 #define CHOICE_JOIN_Y       206          /* PRESS START TO JOIN, under the pictures */
+#define START_GAME_Y        62           /* MOD: START GAME, between the heading and the eight pictures */
 /* MOD: with the mod's eight characters, eight pictures half their size, 38 pixels a character across, in the middle
    of what the window shows (the picture's first 6 columns left out)
    (src/system/mod_select.c, mod_choice_pictures); their short names under them, a row lower every other one, and
@@ -342,6 +343,8 @@ static bool picked(uint32_t pressed)
 }
 
 #define NES_HOLD    40    /* MOD: the frames START is held on a turtle on the choice for its NES look */
+
+bool console_choice_auto_start;    /* MOD: console.h */
 
 /* MOD: the choice for The Simpsons itself (simpsons.c: its ARCADE, on its own title): its four characters alone,
    each its seat at its cabinet, no CPU players; the next choice's (g_simpsons_next) taken by choose_turtle */
@@ -1347,8 +1350,24 @@ static void start_chosen_game(void)
    RIGHT its character, UP and DOWN its level (1 to 8), attack or START picks it, jump takes it away. UP (not
    setting one up) sets up again the last CPU player picked. The one who opened the choice, not picked, takes the CPU
    players on it away with jump, the last first (the last choice's come back on the next), before jump takes him back
-   to the menu. A CPU player's seat's own START or attack takes it over: a player's. The game starts when every one
-   in has picked, a player among them. */
+   to the menu. A CPU player's seat's own START or attack brings its player in, the CPU player moved to a free seat (with none,
+   taken over). The game starts on START GAME, a picked player's START or attack, once every one in has picked, a
+   player among them (console_choice_auto_start: at once, as it was); a picked player still adds and sets up CPU
+   players with DOWN and UP. */
+
+/* MOD: whether START GAME starts the game: every one in has picked, a player among them */
+static bool choice_ready(void)
+{
+	int in = 0, picked_count = 0, players = 0;
+
+	for (int player = 0; player < CONSOLE_PLAYERS; player++)
+	{
+		in += console.choice_turtle[player] >= 0;
+		picked_count += console.choice_turtle[player] >= 0 && console.choice_picked[player];
+		players += console.choice_turtle[player] >= 0 && !console.choice_cpu[player];
+	}
+	return in > 0 && picked_count == in && players > 0;
+}
 
 /* whether a player is setting up a seat's CPU player */
 static bool cpu_edited(int seat)
@@ -1492,6 +1511,7 @@ static void choice_page(const uint32_t player_pressed[CONSOLE_PLAYERS])
 {
 	const bool shown = scene == 1u && scene_step >= 4u;
 	int in = 0, picked_count = 0, players = 0;
+	bool start_game = false;    /* (MOD: START GAME pressed) */
 
 	if (console.restarting)
 	{
@@ -1575,7 +1595,17 @@ static void choice_page(const uint32_t player_pressed[CONSOLE_PLAYERS])
 			continue;
 		}
 		if (*chosen)
+		{
+			/* (MOD: picked, his START or attack is START GAME's, once every one in has picked; DOWN and UP his CPU
+			   players' still) */
+			if (shown && picked(pressed))
+				start_game = true;
+			else if (shown && cpu_players_allowed() && (pressed & ACTION_BIT(ACTION_DOWN)))
+				add_cpu(player);
+			else if (shown && cpu_players_allowed() && (pressed & ACTION_BIT(ACTION_UP)))
+				edit_cpu(player);
 			continue;
+		}
 		if (shown && cpu_players_allowed() && (pressed & ACTION_BIT(ACTION_DOWN)) && add_cpu(player))
 			continue;    /* (MOD: a CPU player added, set up by him) */
 		if (shown && cpu_players_allowed() && (pressed & ACTION_BIT(ACTION_UP)) && edit_cpu(player))
@@ -1623,7 +1653,8 @@ static void choice_page(const uint32_t player_pressed[CONSOLE_PLAYERS])
 	}
 	if (console.choice_turtle[console.chooser] >= 0)
 		console.turtle = console.choice_turtle[console.chooser];
-	if (in > 0 && picked_count == in && players > 0)    /* (MOD: a player among them) */
+	if (in > 0 && picked_count == in && players > 0    /* (MOD: a player among them) */
+		&& (start_game || console_choice_auto_start || console.ronin))    /* (MOD: on START GAME; RONIN at once) */
 		start_chosen_game();
 }
 
@@ -2399,6 +2430,27 @@ static void choice_overlay(void)
 		}
 		drawn[turtle]++;
 	}
+	/* (MOD: START GAME, a button between the heading and the pictures (with four, over the line under them, once
+	   lit): dim till every one in has picked, a player among them; then lit, its frame blinking, and START starts the
+	   game) */
+	const bool ready = console.page == PAGE_CHOICE && choice_ready() && !console.ronin && !console_choice_auto_start;
+
+	if (console.page == PAGE_CHOICE && !console.ronin && !console_choice_auto_start && (eight || ready))
+	{
+		static const char label[] = "START GAME";
+		const int width = draw_game_letters_width(label, 1) + 24, height = GAME_LETTER + 10;
+		const int x = draw_centred_x(target, width), y = eight ? START_GAME_Y : CHOICE_JOIN_Y - 5;
+		const uint32_t edge = !ready ? 0x505050u : (console.page_frames & 16) ? CHOSEN_COLOUR : 0xFFFFFFu;
+
+		draw_fill(target, x, y, width, height, ready ? 0x203060u : 0x101010u);
+		draw_fill(target, x, y, width, 1, edge);
+		draw_fill(target, x, y + height - 1, width, 1, edge);
+		draw_fill(target, x, y, 1, height, edge);
+		draw_fill(target, x + width - 1, y, 1, height, edge);
+		draw_game_letters_centred(target, y + 5, 1, ready ? GAME_LETTERS_OWN : 0x606060u, label);
+		if (!eight)
+			return;    /* (four pictures: the button over the line) */
+	}
 	/* (MOD: a CPU player being set up: its keys, and by turns the NES look; else, by turns, joining, DOWN's CPU player,
 	   the NES look, and with CPU players on the choice the jump that takes them away and UP that sets them up) */
 	for (int player = 0; player < CONSOLE_PLAYERS && console.page == PAGE_CHOICE; player++)
@@ -2430,7 +2482,7 @@ static void choice_overlay(void)
 			return;
 		}
 	const bool cpu_on = console.page == PAGE_CHOICE && last_cpu() >= 0;
-	const int turn = (console.page_frames / 32) % (cpu_on ? 5 : 3);
+	const int turns = (cpu_on ? 5 : 3) + (ready ? 1 : 0), turn = (console.page_frames / 32) % turns;
 
 	if (console.page == PAGE_CHOICE && !console.ronin && mod_nes_available() && turn == 2)
 		draw_game_letters_centred(target, CHOICE_JOIN_Y, 1, GAME_LETTERS_OWN, "HOLD START FOR THE NES LOOK");
@@ -2444,6 +2496,8 @@ static void choice_overlay(void)
 		draw_game_letters_centred(target, CHOICE_JOIN_Y, 1, player_colours[console.chooser], "JUMP REMOVES A CPU PLAYER");
 	else if (turn == 4 && cpu_on)
 		draw_game_letters_centred(target, CHOICE_JOIN_Y, 1, GAME_LETTERS_OWN, "UP CHANGES A CPU PLAYER");
+	else if (ready && turn == turns - 1)
+		draw_game_letters_centred(target, CHOICE_JOIN_Y, 1, CHOSEN_COLOUR, "PRESS START TO START THE GAME");
 }
 
 /* The pause's picture: the frame it stopped at in grey, PAUSE and its lines over it in the game's letters (as

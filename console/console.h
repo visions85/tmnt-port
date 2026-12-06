@@ -62,6 +62,10 @@ void console_controls(const uint8_t pressed[CONSOLE_PLAYERS], uint8_t starts);
 /* MOD: each player's START held this frame (bit n: player n's), from the port before console_controls: a START held
    on a turtle on the choice picks its NES look */
 void console_starts_held(uint8_t held);
+/* MOD: the choice starts the game once every one in has picked, as it used to (true), not on START GAME (a picked
+   player's START or attack: false, the default). The headless runner sets it true for the checks' scripts, timed to
+   it, but with --start-button */
+extern bool console_choice_auto_start;
 /* MOD: The Simpsons played as itself (console/simpsons.c): whether its picture shows (whole, its 320 columns), its
    sound (stereo, NULL when it does not show), and each set's EEPROM (version: 0 the World set's, simpsons.eeprom;
    1 the Japanese set's, simpsons2pj.eeprom), which the port keeps (given before its start; read back when its test

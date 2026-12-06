@@ -11,7 +11,8 @@
  *    Usage: tmnt_headless [--frames N] [--hashes FILE] [--video-hashes FILE] [--sound-hashes FILE] [--script FILE]
  *                         [--service] [--assets FOLDER or PACK] [--dump FRAME --dump-dir DIR] [--write-pack FILE]
  *                         [--video-dump FRAME ... --video-dir DIR]
- *                         (tmnt_console_headless: [--actions FILE] [--wide 1|2|3] [--wide-hashes FILE])
+ *                         (tmnt_console_headless: [--actions FILE] [--wide 1|2|3] [--wide-hashes FILE]
+ *                         [--start-button])
  *    The game's data is its assets (game/assets.h), the files tools/extract_assets.py writes from the
  *    player's ROM set (or the game's first run, runtime/src/extract.c): --assets (a folder, or a pack: a file
  *    whose name ends in .assets), or the folder 'assets', or where there is none the pack tmnt.assets, in the
@@ -33,7 +34,9 @@
  *    game). Each picture --video-dump writes says where the console stands, on the standard output. --wide-hashes
  *    FILE writes, each frame, the hash of the picture WIDE draws (tmnt_video_wide_frame, before the console's own
  *    picture over it: "FRAME HASH WIDTH LEFT", the hash as --video-hashes' over its columns; the board's 320 where
- *    WIDE is off), so a change to the video is seen in every frame of it.
+ *    WIDE is off), so a change to the video is seen in every frame of it. MOD: its choice starts the game once every
+ *    one in has picked, as the scripts were made for; --start-button makes it wait for START GAME (a picked player's
+ *    START or attack), as the window's does.
  *
  *    MOD: --simpsons-script FILE runs the other game itself (runtime/src/mod_attract.c, its library) on one of its
  *    own control scripts (simpsons-decomp's tests/controls/), a frame of it in each of this game's whatever this
@@ -76,7 +79,7 @@ __declspec(dllimport) void __stdcall Sleep(unsigned long milliseconds);
 #define USAGE "Usage: tmnt_headless [--frames N] [--hashes FILE] [--video-hashes FILE] [--sound-hashes FILE]" \
 	" [--script FILE] [--service] [--assets FOLDER or PACK] [--dump FRAME --dump-dir DIR] [--write-pack FILE]" \
 	" [--video-dump FRAME ... --video-dir DIR] (tmnt_console_headless: [--actions FILE] [--wide 1|2|3]" \
-	" [--wide-hashes FILE] [--press-start blink|on|off]) [--simpsons-script FILE [--simpsons-hashes FILE]" \
+	" [--wide-hashes FILE] [--press-start blink|on|off] [--start-button]) [--simpsons-script FILE [--simpsons-hashes FILE]" \
 	" [--simpsons-video-hashes FILE] [--simpsons-sound-hashes FILE] [--simpsons-frames N] [--simpsons-restart-at N]]" \
 	" [--simpsons-version world|japan] [--simpsons-japanese LIST] [--simpsons-video-dump FRAME ...]\n"
 #define MAX_VIDEO_DUMPS 64
@@ -533,6 +536,9 @@ int main(int argc, char **argv)
 	bool frames_given = false;
 	bool service = false;
 
+#ifdef TMNT_CONSOLE
+	console_choice_auto_start = true;    /* (MOD: the scripts' choice as it was; --start-button: START GAME) */
+#endif
 	for (int index = 1; index < argc; index++)
 	{
 		if (strcmp(argv[index], "--frames") == 0 && index + 1 < argc)
@@ -620,6 +626,8 @@ int main(int argc, char **argv)
 #endif
 		else if (strcmp(argv[index], "--pace") == 0)
 			pace = true;
+		else if (strcmp(argv[index], "--start-button") == 0)
+			console_choice_auto_start = false;    /* (MOD: the choice's START GAME, as the window's) */
 		else if (strcmp(argv[index], "--wide-check") == 0)
 			wide_check = true;
 		else if (strcmp(argv[index], "--wide-hashes") == 0 && index + 1 < argc)
