@@ -1512,12 +1512,34 @@ static void choice_page(const uint32_t player_pressed[CONSOLE_PLAYERS])
 		}
 		if (*turtle >= 0 && console.choice_cpu[player])
 		{
-			/* (MOD: a CPU player's seat: its own START or attack takes it over, as it is set up too: cpu_setup lets it
-			   go) */
+			/* (MOD: a CPU player's seat: its own START or attack brings its player in on it, the CPU player moved to the
+			   first free seat as it is, set up or not; with every seat taken, he takes the CPU player over, as it is
+			   set up too: cpu_setup lets it go) */
 			if (shown && picked(pressed))
 			{
-				console.choice_cpu[player] = 0;
-				*chosen = false;
+				int to = 0;
+
+				while (to < CONSOLE_PLAYERS && console.choice_turtle[to] >= 0)
+					to++;
+				if (to < CONSOLE_PLAYERS)
+				{
+					console.choice_turtle[to] = *turtle;
+					console.choice_cpu[to] = console.choice_cpu[player];
+					console.choice_picked[to] = *chosen;
+					console.choice_nes[to] = console.choice_nes[player];
+					for (int other = 0; other < CONSOLE_PLAYERS; other++)
+						if (console.choice_editing[other] == player)
+							console.choice_editing[other] = to;
+					console.choice_nes[player] = false;
+					*chosen = false;
+					console.choice_cpu[player] = 0;
+					*turtle = free_turtle(player, (int)mod_player_character[player], 1);
+				}
+				else
+				{
+					console.choice_cpu[player] = 0;
+					*chosen = false;
+				}
 				queue_sound_command(MOVE_SOUND);
 			}
 			continue;
@@ -2189,8 +2211,6 @@ static const char *const tags[CONSOLE_PLAYERS] = { "1P", "2P", "3P", "4P", "5P",
 #define CHANGE_Y            176
 #define CHANGE_STEP         12
 
-#define JOIN_HOLD_SHOWN     8    /* (MOD: the frames a START is held before the line of the CPU player it takes over) */
-
 void turtle_change_overlay(console_picture *frame)
 {
 	int lines = 0, line = 0;
@@ -2198,23 +2218,15 @@ void turtle_change_overlay(console_picture *frame)
 	if (console.page != PAGE_GAME)
 		return;
 	for (int player = 0; player < CONSOLE_PLAYERS; player++)
-		lines += console.turtle_change[player] != 0 || console.join_hold[player] >= JOIN_HOLD_SHOWN;
+		lines += console.turtle_change[player] != 0;
 	if (!lines)
 		return;
 	draw_shade(frame, PICTURE_FIRST(frame), CHANGE_Y - 6, PICTURE_END(frame) - PICTURE_FIRST(frame),
 		lines * CHANGE_STEP + 8, 80);
 	for (int player = 0; player < CONSOLE_PLAYERS; player++)
 	{
-		char text[48];
+		char text[32];
 
-		if (console.join_hold[player] >= JOIN_HOLD_SHOWN && console_cpu_to_take(player) >= 0)
-		{
-			/* (MOD: a START held by a player out of the game: the CPU player it takes over) */
-			snprintf(text, sizeof(text), "%s  HOLD: TAKE OVER %s", tags[player],
-				turtle_names[mod_player_character[console_cpu_to_take(player)]]);
-			draw_game_letters_centred(frame, CHANGE_Y + line++ * CHANGE_STEP, 1, player_colours[player], text);
-			continue;
-		}
 		if (!console.turtle_change[player])
 			continue;
 		const int seat = console_slot_of[player] >= 0 ? console_slot_of[player] : player;    /* (MOD: the seat he plays) */

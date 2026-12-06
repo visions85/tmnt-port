@@ -124,9 +124,6 @@ typedef struct
 	uint8_t starts_held;                   /* MOD: each player's START held (console_starts_held) */
 	int turtle_change[CONSOLE_PLAYERS];    /* a continue's turtle change: the turtle each player has on it, plus 1
 	                                          (0: none; console.c's start_pressed, turtle_change_frame) */
-	int join_hold[CONSOLE_PLAYERS];        /* MOD: frames a player out of the game has held his START, a CPU player in
-	                                          it (0: not): held, he takes that CPU player over (console.c's
-	                                          join_hold_frame) */
 } console_state;
 
 extern console_state console;
@@ -140,8 +137,7 @@ extern int console_same_turtle;
 /* Each player's slot (0-3, the cabinet's: its turtle), -1 for none; and the coins put in on each slot this game */
 extern int console_slot_of[CONSOLE_PLAYERS];
 extern int console_coins_put[CONSOLE_PLAYERS];
-bool console_cpu_may_return(unsigned seat);
-int console_cpu_to_take(int player);    /* (MOD: the CPU player a held START takes over, -1 for none: console.c) */    /* (MOD: a CPU player's continue, as a START's: console.c) */
+bool console_cpu_may_return(unsigned seat);    /* (MOD: a CPU player's continue, as a START's: console.c) */
 
 /* A player starts on 'slot' (with a coin when he has no lives): the coin's and attack's frames on the board */
 void console_join(int slot);

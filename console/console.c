@@ -319,8 +319,9 @@ static bool seat_free(int seat)
 }
 
 /* MOD: the seat a START brings a player not in the game in on, whatever his controller: his own if free, else the
-   first free one (with one player and six CPU players, the eighth); with none free, a CPU player's to take over, his
-   own first, else the last; -1 for none. A LAN game's players stay on their own seats */
+   first free one (with one player and six CPU players, the eighth); with none free (the eight characters all in the
+   game), a CPU player's to take over, his own first, else the last; -1 for none. A LAN game's players stay on their
+   own seats */
 static int seat_to_join(int player)
 {
 	if (console_lan_playing() || seat_free(player))
@@ -336,30 +337,15 @@ static int seat_to_join(int player)
 	return -1;
 }
 
-#define TAKE_OVER_HOLD  40    /* MOD: the frames a START is held to take a CPU player over (as the choice's NES look) */
-
-/* MOD: the CPU player a START held takes over: his own seat's, else the last; -1 for none */
-int console_cpu_to_take(int player)
-{
-	if (player < 0 || player >= CONSOLE_PLAYERS)
-		return -1;
-	if (mod_cpu_level((unsigned)player))
-		return player;
-	for (int seat = CONSOLE_PLAYERS - 1; seat >= 0; seat--)
-		if (mod_cpu_level((unsigned)seat))
-			return seat;
-	return -1;
-}
-
-/* A player out of the game coming in (MOD: on 'seat', -1: seat_to_join's; a CPU player's seat, taken over), or with
-   no lives left, his character chosen again first (turtle_change_frame) */
-static void come_in(int player, int seat)
+/* A player out of the game coming in (MOD: on seat_to_join's seat; a CPU player's, taken over), or with no lives left,
+   his character chosen again first (turtle_change_frame) */
+static void come_in(int player)
 {
 	int slot = console_slot_of[player];
 
 	if (slot < 0)
 	{
-		slot = seat >= 0 ? seat : seat_to_join(player);
+		slot = seat_to_join(player);
 		if (slot < 0)
 			return;    /* (MOD: every seat a player's) */
 		if (mod_cpu_level((unsigned)slot))
@@ -403,10 +389,8 @@ static void come_in(int player, int seat)
 	console_join(slot);
 }
 
-/* A START in a game: the player on his own seat (MOD: on a free one, or a CPU player's: seat_to_join), unless he
-   plays (come_in). MOD: a player out of the game, a seat free and a CPU player in it: his START held TAKE_OVER_HOLD
-   frames takes that CPU player over (console_cpu_to_take), let go before it brings him in on the free seat
-   (join_hold_frame) */
+/* A START in a game: the player on his own seat (MOD: on a free one, or with every seat taken a CPU player's:
+   seat_to_join), unless he plays (come_in) */
 static void start_pressed(int player)
 {
 	int slot = console_slot_of[player];
@@ -418,38 +402,7 @@ static void start_pressed(int player)
 		slot = -1;    /* (MOD: his seat a CPU player's, as the choice gave it: he is not in the game) */
 		console_slot_of[player] = -1;
 	}
-	if (slot < 0 && !console_lan_playing() && console_cpu_to_take(player) >= 0)
-	{
-		const int seat = seat_to_join(player);
-
-		if (seat >= 0 && !mod_cpu_level((unsigned)seat))
-		{
-			console.join_hold[player] = 1;    /* (MOD: a free seat, or a CPU player's: his START held decides) */
-			return;
-		}
-	}
-	come_in(player, -1);
-}
-
-/* MOD: a frame of a START held by a player out of the game (start_pressed): held long enough, the CPU player taken
-   over; let go before, the free seat */
-static void join_hold_frame(int player)
-{
-	if (game_state != GAME_STATE_GAME)
-	{
-		console.join_hold[player] = 0;
-		return;
-	}
-	if (console.starts_held & (1u << player))
-	{
-		if (++console.join_hold[player] < TAKE_OVER_HOLD)
-			return;
-		console.join_hold[player] = 0;
-		come_in(player, console_cpu_to_take(player));
-		return;
-	}
-	console.join_hold[player] = 0;
-	come_in(player, -1);
+	come_in(player);
 }
 
 static void cheats_frame(void);    /* (MOD: OPTIONS > CHEATS, below) */
@@ -513,18 +466,13 @@ void console_controls(const uint8_t pressed[CONSOLE_PLAYERS], uint8_t starts)
 	if (console.page != PAGE_GAME && starts)
 		console.pressed |= ACTION_BIT(ACTION_START);    /* (any player's START, in the menus) */
 	if (console.page != PAGE_GAME || game_state != GAME_STATE_GAME || (scene == SCENE_CONTINUE && scene_step >= 2u))
-	{
 		memset(console.turtle_change, 0, sizeof(console.turtle_change));    /* (GAME OVER: no change open) */
-		memset(console.join_hold, 0, sizeof(console.join_hold));    /* (MOD: nor a START held to take a CPU player over) */
-	}
 	if (console.page == PAGE_GAME)
 	{
 		for (int player = 0; player < CONSOLE_PLAYERS; player++)
 		{
 			if (console.turtle_change[player])
 				turtle_change_frame(player, fresh_of[player], (starts & (1u << player)) != 0);
-			else if (console.join_hold[player])
-				join_hold_frame(player);    /* (MOD) */
 			else if (starts & (1u << player))
 				start_pressed(player);
 			if (console_slot_of[player] >= 0 && !console.turtle_change[player])
