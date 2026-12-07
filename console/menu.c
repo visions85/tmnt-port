@@ -2383,8 +2383,12 @@ static void choice_overlay(void)
 	}
 	for (int turtle = 0; turtle < characters() && console.page == PAGE_CHOICE; turtle++)
 		if (!on[turtle])
-			draw_shade(target, character_x(turtle), character_top(), character_width(), character_height(),
-				PICTURE_DIMMED);
+		{
+			const int out = eight ? 2 : 0;    /* (MOD: the 2 pixels round each portrait kept above, Lisa's hair in them) */
+
+			draw_shade(target, character_x(turtle) - out, character_top() - out, character_width() + 2 * out,
+				character_height() + 2 * out, PICTURE_DIMMED);
+		}
 	draw_game_letters_centred(target, CHOICE_HEADING_Y, 1, GAME_LETTERS_OWN, heading);
 	if (eight)
 		for (int turtle = 0; turtle < characters(); turtle++)    /* (MOD: every one's short name, a row lower by turns;
